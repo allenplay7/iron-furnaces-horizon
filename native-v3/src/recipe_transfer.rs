@@ -5,7 +5,7 @@ use crate::{
     energy_rules::MachineMode,
     inventory::{self, MachineItems},
     rules::{RecipeMode, Tier},
-    state::{self, mode, recipe_mode, same},
+    state::{mode, recipe_mode, same},
 };
 use mod_api::{
     BlockSide, HostTransaction, ItemPlace, ItemResource, ItemStack, MenuTransferEvent,
@@ -87,7 +87,7 @@ pub fn transfer(host: &mut dyn ServerHost, e: &MenuTransferEvent<'_>) -> RecipeT
         }
         let seed = current.or_else(|| inventory.first().map(|(_, s)| s));
         let Some(seed) = seed else { continue };
-        let room = state::maximum(host, seed).saturating_sub(current.map_or(0, ItemStack::count));
+        let room = inventory::limit(host, slot, seed).saturating_sub(current.map_or(0, ItemStack::count));
         let mut left = if e.max { room } else { room.min(1) };
         let mut plan = Vec::new();
         for (place, stack) in &inventory {
