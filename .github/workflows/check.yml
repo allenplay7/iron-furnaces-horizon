@@ -36,6 +36,13 @@ jobs:
           cargo horizon-mod build
           test -f target/horizon-mod/ironfurnaces.hmod
           cargo horizon-mod check target/horizon-mod/ironfurnaces.hmod
+      - name: Check all native compatibility targets in the signed SDK index
+        run: |
+          pin=$(git -C .build/horizon rev-parse HEAD)
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/horizon-rust/horizon/releases/download/sdk-$pin/build-data.tar.xz" \
+            --output .build/build-data.tar.xz
+          python3 tools/check_mixins.py --sdk .build/migration-v3/mod/.horizon/sdk/sdk.json --build-data .build/build-data.tar.xz
       - name: Compile and test the adapter using the downloaded SDK
         working-directory: .build/migration-v3/mod
         run: cargo test
