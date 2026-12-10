@@ -15,7 +15,7 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 # Compatibility hooks for dynamic menu layout; the typed API's Screen event has no data slots.
 [[native.mixin]]
 id = "screen-data"
-target = "horizon_client::game::native_hooks::shared::OpenNativeScreen::set_data"
+target = "horizon_client::game::native_hooks::OpenNativeScreen::set_data"
 kind = "HEAD"
 helper = "src/mixins/screen_data.rs"
 bindings = [
@@ -26,7 +26,7 @@ bindings = [
 ]
 [[native.mixin]]
 id = "hidden-slots"
-target = "horizon_client::game::native_hooks::shared::book_screen::open::Game<'_>::native_hidden_slots"
+target = "horizon_client::game::native_hooks::book_screen::open::Game<'_>::native_hidden_slots"
 kind = "RETURN"
 helper = "src/mixins/hidden.rs"
 bindings = [
@@ -76,7 +76,7 @@ bindings=[
 
 [[native.mixin]]
 id="restore"
-target="horizon_client::game::native_hooks::shared::Game<'_>::put_back_mod_block_entity"
+target="horizon_client::game::native_hooks::Game<'_>::put_back_mod_block_entity"
 kind="RETURN"
 helper="src/mixins/restore.rs"
 bindings=[
