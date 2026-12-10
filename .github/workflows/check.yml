@@ -24,6 +24,13 @@ jobs:
         run: rustup default 1.99.1
       - name: Test typed API adapter and machine rules
         run: python3 tools/check_v3.py --source .build/horizon --test
+      - uses: actions/checkout@v4
+        with:
+          repository: HippedPainter68/hippeds-jei
+          ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
+          path: .build/jei
+      - name: Test optional JEI adapter
+        run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py
       - name: Build unified native package

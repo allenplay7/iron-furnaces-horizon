@@ -53,6 +53,20 @@ Factories and wireless transmitters accept energy through Horizon's shared `ENER
 
 Optional Silver and Allthemodium recipes require mods that provide those materials and tags.
 
+## Optional JEI integration (0.3.3 candidate)
+
+With [Hippeds JEI](https://github.com/HippedPainter68/hippeds-jei) 0.10.12
+or a compatible 0.10.x build, look up Iron Furnaces smelting, blasting and
+smoking through their furnace and augment catalysts. The `+` button moves an
+ingredient from your inventory into the open furnace or an active factory lane.
+Shift-click fills one eligible input lane with matching items, respecting the
+stack limit. Transfer does not change the machine's augment, clear an occupied
+input, or load fuel.
+
+The combined native build must compile both mods against the same Horizon SDK.
+JEI's current public categories require item results, so generator fuel-to-FE
+categories are not included. The older JEI `jei` port is not the same API.
+
 ## Validation and limits
 
 - [0.3.1 validation](VALIDATION-0.3.md)

@@ -18,3 +18,14 @@ release; the new API revision uses LGPL-3.0-or-later. Horizon's own license
 and notices apply to any separately distributed Horizon code or binaries:
 https://github.com/horizon-rust/horizon
 No Minecraft game files or prepared resources are redistributed.
+
+Integration references (no third-party code or assets copied):
+- JEI machine-category API: Hippeds Just Enough Items for Horizon by
+  HippedPainter68 and the Horizon JEI contributors, based on mezz's JEI (MIT).
+  https://github.com/HippedPainter68/hippeds-jei
+- Java JEI feature reference: Iron Furnaces NeoForge 4.4.2 by pizzaatime
+  (Qelifern) and XenoMustache (Apache-2.0).
+  https://github.com/Qelifern/IronFurnacesNeoForge/tree/4.4.2
+- Existing Horizon integration behaviour: IronFurnaces-Horizon by voltzz900
+  (Apache-2.0). Its legacy JEI kit and AE2 hooks are not included here.
+  https://github.com/voltzz900/IronFurnaces-Horizon
