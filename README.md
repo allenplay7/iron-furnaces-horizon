@@ -67,6 +67,8 @@ The combined native build must compile both mods against the same Horizon SDK.
 JEI's current public categories require item results, so generator fuel-to-FE
 categories are not included. The older JEI `jei` port is not the same API.
 
+See the [integration parity audit](docs/INTEGRATION-PARITY.md) for ME setup, known gaps and the multiplayer test checklist.
+
 ## Validation and limits
 
 - [0.3.1 validation](VALIDATION-0.3.md)

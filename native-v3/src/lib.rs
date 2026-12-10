@@ -3,6 +3,7 @@
 // Unofficial adaptation of Astryxion's Iron Furnaces; see LICENSE and NOTICE.
 use mod_api::*;
 
+pub mod automation;
 pub mod config;
 mod cooking;
 pub mod energy_rules;

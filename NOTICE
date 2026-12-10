@@ -29,3 +29,8 @@ Integration references (no third-party code or assets copied):
 - Existing Horizon integration behaviour: IronFurnaces-Horizon by voltzz900
   (Apache-2.0). Its legacy JEI kit and AE2 hooks are not included here.
   https://github.com/voltzz900/IronFurnaces-Horizon
+Automation reference (no code or assets copied): voltzz900's
+IronFurnaces-Horizon and Joeypc6's Applied Energistics 2 for Horizon,
+with credit to AlgorithmX2 and TeamAppliedEnergistics for the original AE2.
+https://github.com/voltzz900/IronFurnaces-Horizon
+https://github.com/Joeypc6/AE2-Horizon
