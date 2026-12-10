@@ -118,7 +118,13 @@ pub fn snapshot(
 ) -> Option<(mod_api::BlockEntityRef, ModBlockEntity)> {
     let handle = host.block_entity(at.level, at.pos)?;
     let id = at.level.block(host, at.pos)?.id(host);
-    let slots = if id == "ironfurnaces:heater" { 1 } else { 19 };
+    let slots = if id == "ironfurnaces:heater" {
+        1
+    } else if Tier::from_block(&id).is_some() {
+        19
+    } else {
+        return None;
+    };
     let mut fields = ModBlockEntityFields::default();
     fields.nbt = handle.data(host)?;
     fields.data = handle.data_slots(host).unwrap_or_default();
@@ -127,23 +133,30 @@ pub fn snapshot(
         .collect();
     Some((handle, ModBlockEntity::new(id, fields)))
 }
+// Keep the handler's stable indices, but do not advertise contents a face
+// cannot access. A storage bus must not index an augment or a disabled lane.
+fn visible_stack(host: &dyn Host, at: BlockSide, index: usize) -> Option<ItemStack> {
+    let (_, mut saved) = snapshot(host, at)?;
+    let e = ModBlockEntityView::new(&mut saved);
+    let s = e.items.get(index)?.as_ref()?;
+    let input = input_face(host, &e, index, at.side)
+        && (mode(host, &e) != MachineMode::Factory
+            || Tier::from_block(e.id()).is_some_and(|tier| {
+                index.checked_sub(7).is_some_and(|lane| config::active_factory_lanes(tier).contains(&lane))
+            }));
+    (input || output_face(host, &e, index, s, at.side)).then(|| s.clone())
+}
+
 pub struct MachineItems(pub BlockSide);
 impl ResourceHandler<ItemResource> for MachineItems {
     fn size(&self, host: &mut dyn ServerHost) -> usize {
         snapshot(host, self.0).map_or(0, |(_, e)| e.items.len())
     }
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
-        snapshot(host, self.0)?
-            .1
-            .items
-            .get(index)?
-            .as_ref()
-            .map(ItemResource::of)
+        visible_stack(host, self.0, index).as_ref().map(ItemResource::of)
     }
     fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
-        snapshot(host, self.0)
-            .and_then(|(_, e)| e.items.get(index).cloned().flatten())
-            .map_or(0, |s| s.count())
+        visible_stack(host, self.0, index).as_ref().map_or(0, ItemStack::count)
     }
     fn capacity(&self, host: &mut dyn ServerHost, index: usize, r: &ItemResource) -> u32 {
         if index < self.size(host) {
@@ -310,5 +323,49 @@ pub fn tick_io(host: &mut dyn ServerHost, pos: [i32; 3], e: &mut ModBlockEntityV
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mod_api::{Identifier, testing::FakeHost};
+
+    #[test]
+    fn processing_network_faces_follow_configuration_in_each_mode() {
+        let mut host = FakeHost::new();
+        host.registries.resolve_items([
+            "minecraft:iron_ingot",
+            "minecraft:bucket",
+            "ironfurnaces:augment_factory",
+            "ironfurnaces:augment_generator",
+        ].map(|id| Identifier::parse(id).unwrap())).unwrap();
+        let ingot = stack(&host, "minecraft:iron_ingot", 1).unwrap();
+        let bucket = stack(&host, "minecraft:bucket", 1).unwrap();
+        let mut saved = ModBlockEntity::new("ironfurnaces:iron_furnace".into(), Default::default());
+        let mut e = ModBlockEntityView::new(&mut saved);
+        initialize(&host, &mut e);
+
+        assert!(input_face(&host, &e, 0, Some(Direction::Up)));
+        assert!(!output_face(&host, &e, 2, &ingot, Some(Direction::Up)));
+        assert!(output_face(&host, &e, 2, &ingot, Some(Direction::Down)));
+        assert!(!input_face(&host, &e, 0, Some(Direction::Down)));
+
+        put(&mut e.nbt, &format!("Side{}", Direction::North as usize), 3);
+        assert!(input_face(&host, &e, 0, Some(Direction::North)));
+        assert!(output_face(&host, &e, 2, &ingot, Some(Direction::North)));
+        assert!(!input_face(&host, &e, 3, Some(Direction::North)));
+
+        e.items[5] = stack(&host, "ironfurnaces:augment_factory", 1);
+        assert!(input_face(&host, &e, 9, Some(Direction::Up)));
+        assert!(!input_face(&host, &e, 0, Some(Direction::Up)));
+        assert!(output_face(&host, &e, 15, &ingot, Some(Direction::Down)));
+        assert!(!output_face(&host, &e, 13, &ingot, Some(Direction::Down)));
+
+        e.items[5] = stack(&host, "ironfurnaces:augment_generator", 1);
+        assert!(!input_face(&host, &e, 6, Some(Direction::Up)));
+        assert!(input_face(&host, &e, 6, Some(Direction::South)));
+        assert!(output_face(&host, &e, 6, &bucket, Some(Direction::South)));
+        assert!(!output_face(&host, &e, 6, &ingot, Some(Direction::South)));
     }
 }

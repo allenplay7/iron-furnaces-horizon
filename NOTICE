@@ -18,3 +18,9 @@ release; the new API revision uses LGPL-3.0-or-later. Horizon's own license
 and notices apply to any separately distributed Horizon code or binaries:
 https://github.com/horizon-rust/horizon
 No Minecraft game files or prepared resources are redistributed.
+
+Automation reference (no code or assets copied): voltzz900's
+IronFurnaces-Horizon and Joeypc6's Applied Energistics 2 for Horizon,
+with credit to AlgorithmX2 and TeamAppliedEnergistics for the original AE2.
+https://github.com/voltzz900/IronFurnaces-Horizon
+https://github.com/Joeypc6/AE2-Horizon
