@@ -107,3 +107,6 @@ bindings=[
  { name="entity", ty="&BlockEntity", value="entity" },
  { name="block", ty="&str", value="block" },
 ]
+
+[dependencies]
+jei_hzn = { version = ">=0.10.12, <0.11", optional = true, reason = "Iron Furnaces recipe categories and transfer", url = "https://github.com/HippedPainter68/hippeds-jei" }

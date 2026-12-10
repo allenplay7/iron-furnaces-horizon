@@ -7,6 +7,9 @@ pub mod config;
 mod cooking;
 pub mod energy_rules;
 mod inventory;
+#[cfg(feature = "jei_hzn")]
+mod jei;
+mod recipe_transfer;
 mod network;
 mod power;
 pub mod rules;
@@ -19,6 +22,9 @@ pub mod ui;
 struct IronFurnaces;
 #[mod_api::horizon_mod]
 impl Hooks for IronFurnaces {
+    fn client_setup(&self, host: &mut dyn ClientHost, _: &mut ClientSetupEvent) {
+        mod_api::if_installed!(host, jei_hzn, { jei::register(); });
+    }
     fn item_tooltip(&self, h: &dyn ClientHost, e: &mut ItemTooltipEvent<'_>) {
         ui::item_tooltip(h, e.stack, e.lines);
     }
@@ -213,6 +219,13 @@ impl BlockEntityPart for Machine {
 struct MachineMenu;
 #[mod_api::horizon_part]
 impl MenuPart for MachineMenu {
+    fn menu_transfer(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut MenuTransferEvent<'_>,
+    ) -> Option<RecipeTransferResult> {
+        (event.menu == "ironfurnaces:machine").then(|| recipe_transfer::transfer(host, event))
+    }
     fn menu_slot_rules(&self, h: &dyn Host, e: &mut MenuSlotRulesEvent<'_>) {
         if e.container != MenuContainer::Main {
             return;
