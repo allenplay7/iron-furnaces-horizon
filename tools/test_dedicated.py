@@ -121,21 +121,21 @@ class Dedicated:
                 return
         raise TimeoutError(("Tick sprint did not finish", before, ticks))
 
-    def seed(self, tier):
+    def seed(self, tier, count=64):
         self.command("setblock " + POS + " minecraft:air")
         self.command("setblock " + POS + f" ironfurnaces:{tier}_furnace")
         self.condition("if block " + POS + f" ironfurnaces:{tier}_furnace")
         self.sprint(1)
-        for slot, item, count in ((0, "raw_iron", 64), (1, "coal", 1)):
+        for slot, item, count in ((0, "raw_iron", count), (1, "coal", 1)):
             self.command(f"item replace block {POS} container.{slot} with minecraft:{item} {count}")
             self.slot(slot, item, count)
 
-    def slot(self, index, item, count):
+    def slot(self, index, item, count, pos=POS):
         if count:
             path = f'Items[{{Slot:{index}b,id:"minecraft:{item}",count:{count}}}]'
-            self.condition(f"if data block {POS} {path}")
+            self.condition(f"if data block {pos} {path}")
         else:
-            self.condition(f"unless data block {POS} Items[{{Slot:{index}b}}]")
+            self.condition(f"unless data block {pos} Items[{{Slot:{index}b}}]")
 
     def stop(self):
         if self.process is None:
@@ -152,6 +152,40 @@ class Dedicated:
             self.reader.join(timeout=5)
             self.process = None
 
+    def hoppers(self):
+        """Use real vanilla hoppers, not direct insertion into the furnace."""
+        furnace = "12 202 10"
+        top = "12 203 10"
+        side = "11 202 10"
+        bottom = "12 201 10"
+        sink = "12 200 10"
+        for pos, block in ((sink, "chest"), (bottom, "hopper[facing=down]"),
+                           (furnace, "ironfurnaces:copper_furnace"),
+                           (top, "hopper[facing=down]"), (side, "hopper[facing=east]")):
+            key = block if ":" in block else "minecraft:" + block
+            self.command(f"setblock {pos} {key}")
+            self.condition(f"if block {pos} {key}")
+        self.sprint(1)
+        # All faces disabled initially; then restore the same placement
+        # defaults used in smoke.py (top input, bottom output, side fuel).
+        self.command(f"data merge block {furnace} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0}}")
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron 8")
+        self.command(f"item replace block {side} container.0 with minecraft:coal 1")
+        self.sprint(40)
+        self.slot(0, "raw_iron", 8, top)
+        self.slot(0, "coal", 1, side)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(1, "coal", 0, furnace)
+        self.command(f"data merge block {furnace} {{Side0:2,Side1:1,Side2:4,Side3:4,Side4:4,Side5:4}}")
+        self.sprint(2000)
+        self.slot(0, "iron_ingot", 8, sink)
+        self.slot(0, "raw_iron", 0, top)
+        self.slot(0, "coal", 0, side)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.results["sided_hoppers"] = {"disabled_input_retained": True, "delivered": 8}
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -163,20 +197,23 @@ class Dedicated:
             self.slot(2, "iron_ingot", batch)
             self.slot(0, "raw_iron", 64 - batch)
             self.results[tier] = {"ticks": ticks, "batch": batch}
-        self.seed("iron")
+        self.seed("iron", count=1)
         self.sprint(40)
         self.slot(2, "iron_ingot", 0)
         self.condition(f"if data block {POS} {{CookTime:40}}")
         self.stop()
         self.start()
         self.condition(f"if data block {POS} {{CookTime:40}}")
-        self.slot(0, "raw_iron", 64)
+        self.slot(0, "raw_iron", 1)
         self.sprint(119)
         self.slot(2, "iron_ingot", 0)
         self.sprint(1)
         self.slot(2, "iron_ingot", 1)
-        self.slot(0, "raw_iron", 63)
-        self.results["restart"] = {"saved_ticks": 40, "result": 1}
+        self.slot(0, "raw_iron", 0)
+        self.sprint(320)
+        self.slot(2, "iron_ingot", 1)
+        self.results["restart"] = {"saved_ticks": 40, "result": 1, "duplicate_check_ticks": 320}
+        self.hoppers()
 
 
 def main():
@@ -199,10 +236,17 @@ def main():
     manifest = args.engine.parent / "native-mods.json"
     if not manifest.is_file():
         parser.error("Use the standalone native server export, not the stock engine")
+    try:
+        provenance = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        parser.error(f"Invalid native export record: {error}")
+    if not isinstance(provenance, dict) or provenance.get("horizon") != PIN or provenance.get("target") != "server":
+        parser.error(f"Native export must record server target and exact Horizon revision {PIN}")
     with args.engine.open("rb") as binary:
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
     session = Dedicated(args)
-    result = {"expected_sdk": PIN, "engine_sha256": digest,
+    result = {"expected_sdk": PIN, "recorded_sdk": provenance["horizon"],
+              "recorded_target": provenance["target"], "engine_sha256": digest,
               "native_export_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
               "classification": "dedicated gameplay, no clients", "cases": session.results}
     try:
