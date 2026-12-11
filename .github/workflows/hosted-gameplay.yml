@@ -116,6 +116,13 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" \
             --resources "$HORIZON_BASE/.local/horizon-client/26.3" \
             --run-dir "$TEST_ROOT/scenario"
+      - name: Verify distant factory chunk eviction and reload
+        run: |
+          set -euo pipefail
+          python3 -u tools/test_chunk_eviction.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" \
+            --resources "$HORIZON_BASE/.local/horizon-client/26.3" \
+            --run-dir "$TEST_ROOT/chunk-scenario"
       - name: Build and connect a native Horizon client
         run: |
           set -euo pipefail
@@ -138,6 +145,9 @@ jobs:
           else
             echo 'No gameplay result recorded. Inspect the first failed setup step.'
           fi
+          if test -f "$TEST_ROOT/chunk-scenario/results.json"; then
+            cat "$TEST_ROOT/chunk-scenario/results.json"
+          fi
           if test -f "$TEST_ROOT/client-scenario/results.json"; then
             cat "$TEST_ROOT/client-scenario/results.json"
           fi
@@ -148,6 +158,8 @@ jobs:
           path: |
             ${{ env.TEST_ROOT }}/evidence/results.json
             ${{ env.TEST_ROOT }}/scenario/server-*.log
+            ${{ env.TEST_ROOT }}/chunk-scenario/results.json
+            ${{ env.TEST_ROOT }}/chunk-scenario/server-*.log
             ${{ env.TEST_ROOT }}/client-scenario/results.json
             ${{ env.TEST_ROOT }}/client-scenario/client.log
             ${{ env.TEST_ROOT }}/client-scenario/server-*.log
