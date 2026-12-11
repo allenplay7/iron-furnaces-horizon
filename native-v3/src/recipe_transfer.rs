@@ -262,7 +262,7 @@ mod tests {
                 target.insert(host, tx, 0, &resource, total)
             })
         };
-        let counts = |host: &FakeHost| {
+        let counts = |host: &mut FakeHost| {
             (
                 source_a.stack(host).map_or(0, |s| s.count()),
                 source_b.stack(host).map_or(0, |s| s.count()),
@@ -273,19 +273,19 @@ mod tests {
 
         // First extraction succeeds, second can only supply three of four.
         assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 4)]), NoRoom));
-        assert_eq!(counts(&host), (2, 3, 15));
+        assert_eq!(counts(&mut host), (2, 3, 15));
 
         // Both sources succeed, but the destination accepts only one of five.
         assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 3)]), NoRoom));
-        assert_eq!(counts(&host), (2, 3, 15));
+        assert_eq!(counts(&mut host), (2, 3, 15));
 
         // The same plan succeeds after capacity is restored, exactly once.
         host.level.block_entity(pos).items.as_mut().unwrap().slots[0] = None;
         assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 3)]), Moves));
-        assert_eq!(counts(&host), (0, 0, 5));
+        assert_eq!(counts(&mut host), (0, 0, 5));
         let saved = host.level.block_entity_at(pos).unwrap().items.as_ref().unwrap();
         assert!(resource.matches(saved.slots[0].as_ref().unwrap()));
         assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 3)]), NoRoom));
-        assert_eq!(counts(&host), (0, 0, 5));
+        assert_eq!(counts(&mut host), (0, 0, 5));
     }
 }
