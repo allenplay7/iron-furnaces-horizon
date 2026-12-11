@@ -655,15 +655,29 @@ class Dedicated:
         self.sprint(100)
         self.condition(f"if data block {generator} {{energy:80000,GeneratorRemaining:31975,GenerationRate:0}}")
         self.condition(f"if data block {factory} {{energy:0}}")
+        # Seed while the container is initialized. The pinned server rejected
+        # /item replace on this second block immediately after frozen startup.
+        # Keep the ingredient across the restart instead of relying on that
+        # command path; no FE is available to process it yet.
+        self.command(f"item replace block {factory} container.9 with minecraft:raw_iron 1")
+        self.slot(9, "raw_iron", 1, factory)
         self.stop()
         self.start()
         self.condition(f"if data block {generator} {{energy:80000,GeneratorRemaining:31975}}")
         self.condition(f"if data block {factory} {{energy:0}}")
+        for pos, augment in ((generator, "generator"), (factory, "factory")):
+            self.condition(f"if block {pos} ironfurnaces:iron_furnace")
+            self.condition(f'if data block {pos} Items[{{Slot:5b,id:"ironfurnaces:augment_{augment}",count:1}}]')
+        self.slot(9, "raw_iron", 1, factory)
+        # Initialize both restored block entities while output is still off.
+        self.sprint(1)
+        self.condition(f"if data block {generator} {{energy:80000,GeneratorRemaining:31975}}")
+        self.condition(f"if data block {factory} {{energy:0,LaneProgress2:0}}")
+        self.slot(9, "raw_iron", 1, factory)
+        self.slot(15, "iron_ingot", 0, factory)
         # Enable the east output face; the adjacent factory consumes one
         # standard operation and leaves all other transferred energy stored.
         self.command(f"data merge block {generator} {{Side5:2}}")
-        self.command(f"item replace block {factory} container.9 with minecraft:raw_iron 1")
-        self.slot(9, "raw_iron", 1, factory)
         self.sprint(1000)
         self.slot(6, "coal", 0, generator)
         self.slot(9, "raw_iron", 0, factory)
@@ -678,6 +692,7 @@ class Dedicated:
             "transport": "native ENERGY capability between two Iron Furnaces, not AE2",
             "initial_injected_fe": 79975, "coal_generated_fe": 32000,
             "full_buffer_remaining_fe": 31975, "full_buffer_pause_ticks": 100,
+            "factory_input_saved_across_restart": True,
             "factory_cost_fe": 4000, "generator_final_fe": 27975,
             "factory_final_fe": 80000, "outputs": 1, "restarts": 1}
 
