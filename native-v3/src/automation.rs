@@ -5,7 +5,7 @@ use crate::{
     config,
     energy_rules::MachineMode,
     inventory,
-    rules::Tier,
+    rules::{self, Tier},
     state::{efficiency, encode_items, item, maximum, mode, number, recipe_mode, same, string},
 };
 use mod_api::{BlockSide, Host, ItemStack, LevelRef, ModBlockEntityView};
@@ -70,7 +70,7 @@ pub fn processing_time(
     let (parallel_lanes, progress) = match machine_mode {
         MachineMode::Furnace => (
             1,
-            progress_for(host, &machine, 0, "", "CookTime", input, &recipe.id),
+            ready_progress(host, &machine, 0, 2, "", "CookTime", input, &recipe.id, result, tier),
         ),
         MachineMode::Factory => {
             let lanes = config::active_factory_lanes(tier);
@@ -81,14 +81,17 @@ pub fn processing_time(
             };
             let progress = lanes
                 .map(|i| {
-                    progress_for(
+                    ready_progress(
                         host,
                         &machine,
                         i + 7,
+                        i + 13,
                         &format!("Lane{i}"),
                         &format!("LaneProgress{i}"),
                         input,
                         &recipe.id,
+                        result,
+                        tier,
                     )
                 })
                 .max()
@@ -104,6 +107,40 @@ pub fn processing_time(
         nominal_ticks: nominal_ticks(count, batch, parallel_lanes, ticks),
         progress_ticks: progress.min(ticks),
     })
+}
+
+// Cooking discards paid progress on a blocked output rather than pausing
+// that batch. Do not advertise soon-to-be-invalid progress to a network
+// between an external inventory change and the next machine tick.
+fn ready_progress(
+    host: &dyn Host,
+    entity: &ModBlockEntityView<'_>,
+    slot: usize,
+    output: usize,
+    prefix: &str,
+    progress_key: &str,
+    input: &ItemStack,
+    recipe_id: &str,
+    result: &ItemStack,
+    tier: Tier,
+) -> u32 {
+    let Some(destination) = entity.items.get(output) else {
+        return 0;
+    };
+    if destination.as_ref().is_some_and(|s| !same(s, result)) {
+        return 0;
+    }
+    let available = rules::batch_count(
+        config::batch_limit(tier),
+        entity.items.get(slot).and_then(Option::as_ref).map_or(0, ItemStack::count),
+        destination.as_ref().map_or(0, ItemStack::count),
+        result.count(),
+        maximum(host, result),
+    );
+    if available == 0 {
+        return 0;
+    }
+    progress_for(host, entity, slot, prefix, progress_key, input, recipe_id)
 }
 
 fn progress_for(
@@ -251,6 +288,48 @@ mod tests {
             assert_eq!(number(&e.nbt, "LaneProgress2"), 42);
             e.items[slot] = None;
             assert_eq!(progress(&e), (42, 42));
+        }
+    }
+
+    #[test]
+    fn processing_progress_rejects_blocked_output_before_next_tick() {
+        use crate::state::{fingerprint, initialize, put, stack};
+        use mod_api::{Identifier, ModBlockEntity, testing::FakeHost};
+
+        let mut host = FakeHost::new();
+        host.registries.resolve_items([
+            "minecraft:iron_ore",
+            "minecraft:iron_ingot",
+            "minecraft:gold_ingot",
+        ].map(|id| Identifier::parse(id).unwrap())).unwrap();
+        let input = stack(&host, "minecraft:iron_ore", 4).unwrap();
+        let result = stack(&host, "minecraft:iron_ingot", 2).unwrap();
+        let mut saved = ModBlockEntity::new("ironfurnaces:iron_furnace".into(), Default::default());
+        let mut e = ModBlockEntityView::new(&mut saved);
+        initialize(&host, &mut e);
+        let recipe = "test:double_iron";
+        for (slot, output, prefix, key) in [
+            (0, 2, "", "CookTime"),
+            (9, 15, "Lane2", "LaneProgress2"),
+        ] {
+            e.items[slot] = Some(input.clone());
+            fingerprint(&host, &mut e, slot, prefix, recipe);
+            put(&mut e.nbt, key, 42);
+            let query = |e: &ModBlockEntityView<'_>| ready_progress(
+                &host, e, slot, output, prefix, key, &input, recipe, &result, Tier::Iron,
+            );
+            assert_eq!(query(&e), 42);
+            e.items[output] = stack(&host, "minecraft:iron_ingot", 62);
+            assert_eq!(query(&e), 42, "one complete result still fits");
+            e.items[output] = stack(&host, "minecraft:iron_ingot", 63);
+            assert_eq!(query(&e), 0, "partial result cannot fit");
+            e.items[output] = stack(&host, "minecraft:iron_ingot", 64);
+            assert_eq!(query(&e), 0, "full output");
+            e.items[output] = stack(&host, "minecraft:gold_ingot", 1);
+            assert_eq!(query(&e), 0, "incompatible output");
+            assert_eq!(number(&e.nbt, key), 42, "query must not mutate saved work");
+            e.items[output] = None;
+            assert_eq!(query(&e), 42, "unblocked before tick retains progress");
         }
     }
 }
