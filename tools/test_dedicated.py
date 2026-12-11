@@ -631,6 +631,56 @@ class Dedicated:
             "preserved_progress": 40, "merged_counter": 3,
             "final_counter": 4, "additional_outputs": 1, "restarts": 1}
 
+    def generator_to_factory_restart(self):
+        """Actual FE capability transfer from a generator to a factory, with backpressure."""
+        generator, factory = POS, "5 200 2"
+        for pos, augment in ((generator, "generator"), (factory, "factory")):
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} ironfurnaces:iron_furnace")
+            self.condition(f"if block {pos} ironfurnaces:iron_furnace")
+            self.sprint(1)
+            item = f"ironfurnaces:augment_{augment}"
+            self.command(f"item replace block {pos} container.5 with {item} 1")
+            self.condition(f'if data block {pos} Items[{{Slot:5b,id:"{item}",count:1}}]')
+            self.sprint(1)
+            self.command(f"data merge block {pos} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0,AutoSplit:0,AutoInput:0,AutoOutput:0,RedstoneMode:0}}")
+        # Start just below capacity to exercise a partial tick. This initial
+        # stored energy is injected, but all subsequent FE moves use the engine.
+        self.command(f"data merge block {generator} {{energy:79975}}")
+        self.command(f"item replace block {generator} container.6 with minecraft:coal 1")
+        self.slot(6, "coal", 1, generator)
+        self.sprint(1)
+        self.slot(6, "coal", 0, generator)
+        self.condition(f"if data block {generator} {{energy:80000,GeneratorTotal:32000,GeneratorRemaining:31975}}")
+        self.sprint(100)
+        self.condition(f"if data block {generator} {{energy:80000,GeneratorRemaining:31975,GenerationRate:0}}")
+        self.condition(f"if data block {factory} {{energy:0}}")
+        self.stop()
+        self.start()
+        self.condition(f"if data block {generator} {{energy:80000,GeneratorRemaining:31975}}")
+        self.condition(f"if data block {factory} {{energy:0}}")
+        # Enable the east output face; the adjacent factory consumes one
+        # standard operation and leaves all other transferred energy stored.
+        self.command(f"data merge block {generator} {{Side5:2}}")
+        self.command(f"item replace block {factory} container.9 with minecraft:raw_iron 1")
+        self.slot(9, "raw_iron", 1, factory)
+        self.sprint(1000)
+        self.slot(6, "coal", 0, generator)
+        self.slot(9, "raw_iron", 0, factory)
+        self.slot(15, "iron_ingot", 1, factory)
+        self.condition(f"if data block {generator} {{energy:27975,GeneratorRemaining:0}}")
+        self.condition(f"if data block {factory} {{energy:80000}}")
+        self.sprint(200)
+        self.slot(15, "iron_ingot", 1, factory)
+        self.condition(f"if data block {generator} {{energy:27975,GeneratorRemaining:0}}")
+        self.condition(f"if data block {factory} {{energy:80000}}")
+        self.results["generator_to_factory_restart"] = {
+            "transport": "native ENERGY capability between two Iron Furnaces, not AE2",
+            "initial_injected_fe": 79975, "coal_generated_fe": 32000,
+            "full_buffer_remaining_fe": 31975, "full_buffer_pause_ticks": 100,
+            "factory_cost_fe": 4000, "generator_final_fe": 27975,
+            "factory_final_fe": 80000, "outputs": 1, "restarts": 1}
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -704,6 +754,7 @@ class Dedicated:
         self.fuel_and_recipe_augments()
         self.factory_changed_ingredient_reservation()
         self.legacy_recipe_id_migration()
+        self.generator_to_factory_restart()
 
 
 def main():
