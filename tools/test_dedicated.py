@@ -220,6 +220,103 @@ class Dedicated:
             self.slot(1, remainder, 1)
             self.results["remainder_" + input_item] = {"output": output_item, "fuel_remainder": remainder}
 
+    def factory_fixture(self, recipe_mode=None):
+        """Install augments via server commands; not a player UI or AE2 test."""
+        self.command(f"setblock {POS} minecraft:air")
+        self.command(f"setblock {POS} ironfurnaces:iron_furnace")
+        self.sprint(1)
+        for slot, augment in [(5, "factory")] + ([(3, recipe_mode)] if recipe_mode else []):
+            item = f"ironfurnaces:augment_{augment}"
+            self.command(f"item replace block {POS} container.{slot} with {item} 1")
+            self.condition(f'if data block {POS} Items[{{Slot:{slot}b,id:"{item}",count:1}}]')
+        self.sprint(1)
+        self.command(f"data merge block {POS} {{AutoSplit:0,AutoInput:0,AutoOutput:0}}")
+
+    def replace_factory_input(self, slot, item):
+        self.command(f"item replace block {POS} container.{slot} with minecraft:{item} 1")
+        self.slot(slot, item, 1)
+
+    def factory_recipe_modes(self):
+        """Actual powered recipe selection, timing and rejection on the server."""
+        for mode, valid, invalid, output, recipe_name in (
+            ("smoking", "beef", "raw_iron", "cooked_beef", "cooked_beef_from_smoking"),
+            ("blasting", "raw_iron", "beef", "iron_ingot", "iron_ingot_from_blasting_raw_iron"),
+        ):
+            recipe = json.loads((self.args.resources / "data/minecraft/recipe" /
+                                 f"{recipe_name}.json").read_text(encoding="utf-8"))
+            require(recipe["type"] == f"minecraft:{mode}", recipe)
+            duration = max(1, 160 * recipe["cookingtime"] // 200)
+            cost = 20 * recipe["cookingtime"]
+            self.factory_fixture(mode)
+            self.command(f"data merge block {POS} {{energy:{cost}}}")
+            self.replace_factory_input(9, valid)
+            self.replace_factory_input(10, invalid)
+            if duration > 1:
+                self.sprint(duration - 1)
+                self.slot(15, output, 0)
+            self.sprint(1)
+            self.slot(9, valid, 0)
+            self.slot(15, output, 1)
+            self.slot(10, invalid, 1)
+            self.slot(16, output, 0)
+            self.condition(f"if data block {POS} {{energy:0,LaneProgress3:0,LaneReserved3:0}}")
+            self.sprint(10)
+            self.slot(15, output, 1)
+            self.slot(10, invalid, 1)
+            self.results["factory_" + mode] = {"recipe": recipe_name, "ticks": duration,
+                                               "energy": cost, "wrong_mode": "retained"}
+
+    def factory_reservation_restart(self):
+        """Two pending lanes share only one operation's FE across a restart."""
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:4000}}")
+        for slot in (9, 10):
+            self.replace_factory_input(slot, "raw_iron")
+        self.sprint(57)
+        def checkpoint(first, second, progress, energy):
+            self.condition(f"if data block {POS} {{energy:{energy},LaneProgress{first}:{progress},"
+                           f"LaneReserved{first}:{energy},LaneProgress{second}:0,LaneReserved{second}:0}}")
+        active = [lane for lane in (2, 3)
+                  if self.probe_condition(f"if data block {POS} {{LaneProgress{lane}:57}}")[0]]
+        require(len(active) == 1, ("Exactly one funded lane", active))
+        first = active[0]
+        second = 5 - first
+        checkpoint(first, second, 57, 2575)
+        for lane in (2, 3):
+            self.slot(7 + lane, "raw_iron", 1)
+            self.slot(13 + lane, "iron_ingot", 0)
+        self.stop()
+        self.start()
+        checkpoint(first, second, 57, 2575)
+        self.sprint(102)
+        checkpoint(first, second, 159, 25)
+        self.sprint(1)
+        self.slot(7 + first, "raw_iron", 0)
+        self.slot(13 + first, "iron_ingot", 1)
+        self.slot(7 + second, "raw_iron", 1)
+        self.slot(13 + second, "iron_ingot", 0)
+        checkpoint(first, second, 0, 0)
+        self.sprint(160)
+        checkpoint(first, second, 0, 0)
+        self.slot(13 + first, "iron_ingot", 1)
+        self.slot(7 + second, "raw_iron", 1)
+        self.slot(13 + second, "iron_ingot", 0)
+        self.command(f"data merge block {POS} {{energy:4000}}")
+        self.sprint(159)
+        checkpoint(second, first, 159, 25)
+        self.slot(13 + second, "iron_ingot", 0)
+        self.sprint(1)
+        self.sprint(160)
+        checkpoint(second, first, 0, 0)
+        for lane in (2, 3):
+            self.slot(7 + lane, "raw_iron", 0)
+            self.slot(13 + lane, "iron_ingot", 1)
+        self.results["factory_reservation_restart"] = {
+            "transport": "direct server fixture, not AE2",
+            "checkpoint_ticks": 57, "checkpoint_energy": 2575,
+            "first_lane": first, "second_lane": second,
+            "total_energy_debit": 8000, "results": 2}
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -284,6 +381,8 @@ class Dedicated:
         self.hoppers()
         self.blocked_and_capacity()
         self.recipe_remainders()
+        self.factory_recipe_modes()
+        self.factory_reservation_restart()
 
 
 def main():
