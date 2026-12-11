@@ -87,16 +87,7 @@ pub fn transfer(host: &mut dyn ServerHost, e: &MenuTransferEvent<'_>) -> RecipeT
         }
         let seed = current.or_else(|| inventory.first().map(|(_, s)| s));
         let Some(seed) = seed else { continue };
-        let room = inventory::limit(host, slot, seed).saturating_sub(current.map_or(0, ItemStack::count));
-        let mut left = if e.max { room } else { room.min(1) };
-        let mut plan = Vec::new();
-        for (place, stack) in &inventory {
-            if left != 0 && same(seed, stack) {
-                let n = left.min(stack.count());
-                left -= n;
-                plan.push((place, n));
-            }
-        }
+        let plan = transfer_plan(host, slot, seed, current, &inventory, e.max);
         if plan.is_empty() {
             continue;
         }
@@ -128,6 +119,32 @@ pub fn transfer(host: &mut dyn ServerHost, e: &MenuTransferEvent<'_>) -> RecipeT
     } else {
         NoRoom
     }
+}
+
+// Shared by the dry-run and committed paths: never mix component variants,
+// overfill a destination, or schedule zero-item extractions.
+fn transfer_plan<'a, P>(
+    host: &dyn mod_api::Host,
+    slot: usize,
+    seed: &ItemStack,
+    current: Option<&ItemStack>,
+    inventory: &'a [(P, ItemStack)],
+    max: bool,
+) -> Vec<(&'a P, u32)> {
+    let room = inventory::limit(host, slot, seed)
+        .saturating_sub(current.map_or(0, ItemStack::count));
+    let mut left = if max { room } else { room.min(1) };
+    let mut plan = Vec::new();
+    for (place, stack) in inventory {
+        if left != 0 && same(seed, stack) {
+            let n = left.min(stack.count());
+            if n != 0 {
+                left -= n;
+                plan.push((place, n));
+            }
+        }
+    }
+    plan
 }
 
 // JEI gives each category its own index key even when it shares a vanilla
@@ -163,5 +180,39 @@ mod tests {
             recipe_id("ironfurnaces:smelting#", RecipeMode::Smelting),
             None
         );
+    }
+
+    #[test]
+    fn ingredient_transfer_plan_respects_components_and_partial_slot_capacity() {
+        use crate::state::stack;
+        use mod_api::{Compound, Identifier, Tag, testing::FakeHost};
+        let mut host = FakeHost::new();
+        host.registries
+            .resolve_items(["minecraft:iron_ore", "minecraft:bucket"]
+                .map(|id| Identifier::parse(id).unwrap()))
+            .unwrap();
+        let make = |count, limit| {
+            let mut s = stack(&host, "minecraft:iron_ore", count).unwrap();
+            let mut patch = Compound::new();
+            patch.insert("minecraft:max_stack_size".into(), Tag::Int(limit));
+            s.set_components(patch).unwrap();
+            s
+        };
+        let seed = make(1, 16);
+        let sources = [(0, make(8, 32)), (1, make(2, 16)), (2, make(12, 16))];
+        assert_eq!(transfer_plan(&host, 0, &seed, None, &sources, false), vec![(&1, 1)]);
+        assert_eq!(transfer_plan(&host, 0, &seed, None, &sources, true), vec![(&1, 2), (&2, 12)]);
+        let partial = make(13, 16);
+        assert_eq!(transfer_plan(&host, 0, &partial, Some(&partial), &sources, true),
+            vec![(&1, 2), (&2, 1)]);
+        let full = make(16, 16);
+        assert!(transfer_plan(&host, 0, &full, Some(&full), &sources, true).is_empty());
+        assert!(transfer_plan(&host, 0, &seed, None, &sources[..1], true).is_empty());
+
+        // A slot-specific cap can be stricter than the registry stack limit.
+        let bucket = stack(&host, "minecraft:bucket", 1).unwrap();
+        let buckets = [(3, stack(&host, "minecraft:bucket", 8).unwrap())];
+        assert_eq!(transfer_plan(&host, 0, &bucket, None, &buckets, true), vec![(&3, 1)]);
+        assert!(transfer_plan(&host, 0, &bucket, Some(&bucket), &buckets, true).is_empty());
     }
 }
