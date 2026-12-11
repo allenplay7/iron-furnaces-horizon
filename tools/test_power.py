@@ -341,6 +341,75 @@ def factory_safety(s):
     return {"auto_split":"balanced without merging components","blocked_output":"input and energy retained"}
 
 
+
+def factory_reservation_restart(s):
+    """Two queued lanes must not promise the same FE, including after reload."""
+    pos = (4, 200, 2)
+    s.machine(pos, mode="factory")
+    s.merge(pos, energy=4000, AutoSplit=0, AutoInput=0, AutoOutput=0)
+    s.replace(pos, 9, "minecraft:raw_iron")
+    s.replace(pos, 10, "minecraft:raw_iron")
+    s.sprint(57)
+    lanes = (2, 3)
+    fields = ("energy",) + tuple(
+        f"Lane{field}{lane}" for lane in lanes
+        for field in ("Progress", "Reserved")
+    )
+    def snapshot():
+        return {key: s.integer(pos, key) for key in fields}
+    before = snapshot()
+    active = [lane for lane in lanes if before[f"LaneProgress{lane}"] == 57]
+    require(len(active) == 1, ("Scarce FE did not fund exactly one lane", before))
+    first = active[0]
+    second = next(lane for lane in lanes if lane != first)
+    require(before["energy"] == 2575
+            and before[f"LaneReserved{first}"] == 2575
+            and before[f"LaneProgress{second}"] == 0
+            and before[f"LaneReserved{second}"] == 0,
+            ("Lanes shared a reservation or spent extra FE", before))
+    for lane in lanes:
+        s.expect_slot(pos, 7 + lane, "minecraft:raw_iron", 1)
+        s.expect_slot(pos, 13 + lane, "minecraft:iron_ingot", 0)
+    s.call("save")
+    s.stop()
+    s.start()
+    require(snapshot() == before, "Reload changed competing lane reservations")
+    s.sprint(102)
+    require(s.integer(pos, f"LaneProgress{first}") == 159,
+            "Funded lane did not resume paid progress")
+    require(s.integer(pos, f"LaneProgress{second}") == 0,
+            "Unfunded lane started after reload")
+    s.sprint(1)
+    s.expect_slot(pos, 7 + first, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 13 + first, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 7 + second, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 13 + second, "minecraft:iron_ingot", 0)
+    require(all(value == 0 for value in snapshot().values()),
+            "Completed job left FE or a stale reservation")
+    s.sprint(160)
+    require(all(value == 0 for value in snapshot().values()),
+            "Unfunded lane advanced or recreated energy")
+    s.expect_slot(pos, 13 + first, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 7 + second, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 13 + second, "minecraft:iron_ingot", 0)
+    s.merge(pos, energy=4000)
+    s.sprint(159)
+    s.expect_slot(pos, 13 + second, "minecraft:iron_ingot", 0)
+    require(s.integer(pos, f"LaneProgress{second}") == 159,
+            "Newly funded lane did not start from zero")
+    s.sprint(1)
+    s.sprint(160)
+    for lane in lanes:
+        s.expect_slot(pos, 7 + lane, "minecraft:raw_iron", 0)
+        s.expect_slot(pos, 13 + lane, "minecraft:iron_ingot", 1)
+    require(all(value == 0 for value in snapshot().values()),
+            "Second completion left FE or a stale reservation")
+    return {"transport": "direct fixture input, not AE2",
+            "paid_checkpoint": before, "first_lane": first,
+            "second_lane": second, "total_energy_debit": 8000,
+            "results": 2, "restart": "reservation retained"}
+
+
 def power_reload(s):
     generator,factory=(4,200,2),(10,200,2)
     s.machine(generator,mode="generator")
@@ -786,6 +855,7 @@ CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "factory_lanes":factory_lanes,"factory_safety":factory_safety,
        "factory_tier_batches":factory_tier_batches,"factory_recipe_modes":factory_recipe_modes,
        "generator_economics":generator_economics,"power_reload":power_reload,
+       "factory_reservation_restart":factory_reservation_restart,
        "special_fuels":special_generator_fuels,"energy_link":generator_factory_link,
        "automation":automation,"processing_retry_restart":processing_retry_restart,
        "factory_hopper_pattern":factory_hopper_pattern,
