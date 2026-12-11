@@ -1,0 +1,89 @@
+name: Hosted Horizon gameplay
+on:
+  push:
+    branches: [ci/hosted-horizon-gameplay]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hosted-horizon-gameplay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dedicated:
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/ci/hosted-horizon-gameplay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      HORIZON_PIN: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+      HORIZON_LAUNCHER_HOME: ${{ runner.temp }}/ironfurnaces-launcher
+      HORIZON_HOME: ${{ runner.temp }}/ironfurnaces-horizon
+      TEST_ROOT: ${{ runner.temp }}/ironfurnaces-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+          path: .build/horizon
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install pinned Horizon launcher and verify the Nightly revision
+        run: |
+          set -euo pipefail
+          mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
+          curl -fsSL --retry 3 https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.109/horizon-launcher-linux-x86_64.tar.gz -o "$TEST_ROOT/launcher.tar.gz"
+          echo "def1febd8f1a30f108d81ae321b9b687d4971150489cc9b4ab8fff4317d8b145  $TEST_ROOT/launcher.tar.gz" | sha256sum -c -
+          tar -xzf "$TEST_ROOT/launcher.tar.gz" -C "$TEST_ROOT/launcher"
+          test -x "$TEST_ROOT/launcher/horizon-launcher"
+          curl -fsSL --retry 3 https://github.com/horizon-rust/horizon/releases/download/nightly/sdk.json -o "$TEST_ROOT/nightly.json"
+          test "$(jq -r .build.commit "$TEST_ROOT/nightly.json")" = "$HORIZON_PIN"
+          test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
+          "$TEST_ROOT/launcher/horizon-launcher" install nightly
+          base=$(find "$HORIZON_LAUNCHER_HOME/versions" -mindepth 2 -maxdepth 2 -name .installed -printf '%h\n')
+          test -d "$base"
+          test -x "$base/horizon-prepare"
+          printf 'HORIZON_BASE=%s\nHORIZON_TAG=%s\n' "$base" "$(basename "$base")" >> "$GITHUB_ENV"
+      - name: Prepare verified Minecraft 26.3 inputs from Mojang
+        run: |
+          set -euo pipefail
+          python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$TEST_ROOT/minecraft"
+          "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --prepare \
+            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar"
+          "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --check
+      - name: Build the native dedicated server export
+        run: |
+          set -euo pipefail
+          python3 tools/package_v3.py
+          "$TEST_ROOT/launcher/horizon-launcher" native-build .build/migration-v3/mod \
+            --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
+      - name: Play disposable furnace tier, restart and hopper scenarios
+        # The repository owner accepted the EULA for this disposable run.
+        run: |
+          set -euo pipefail
+          python3 -u tools/test_dedicated.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" \
+            --resources "$HORIZON_BASE/.local/horizon-client/26.3" \
+            --run-dir "$TEST_ROOT/scenario"
+      - name: Summarize gameplay evidence
+        if: always()
+        run: |
+          if test -f "$TEST_ROOT/scenario/results.json"; then
+            cp "$TEST_ROOT/scenario/results.json" "$TEST_ROOT/evidence/"
+            cat "$TEST_ROOT/evidence/results.json"
+          else
+            echo 'No gameplay result recorded. Inspect the first failed setup step.'
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dedicated-gameplay-evidence
+          path: |
+            ${{ env.TEST_ROOT }}/evidence/results.json
+            ${{ env.TEST_ROOT }}/scenario/server-*.log
+          if-no-files-found: warn
