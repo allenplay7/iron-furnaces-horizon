@@ -25,16 +25,17 @@ POS = "4 200 2"
 
 
 class Dedicated:
-    def __init__(self, args):
+    def __init__(self, args, *, fixture_client=False):
         self.args = args
         self.root = args.run_dir
         self.world = self.root / "server"
         self.world.mkdir(parents=True, exist_ok=False)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
+            self.port = probe.getsockname()[1]
+        online = str(not fixture_client).lower()
         (self.world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=true\n"
+            f"server-ip=127.0.0.1\nserver-port={self.port}\nonline-mode={online}\n"
             "level-name=world\nlevel-seed=5\nview-distance=3\nsimulation-distance=3\n"
             "pause-when-empty-seconds=-1\nspawn-protection=0\n", encoding="ascii")
         (self.world / "eula.txt").write_text("eula=true\n", encoding="ascii")

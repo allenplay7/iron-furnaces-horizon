@@ -116,6 +116,19 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" \
             --resources "$HORIZON_BASE/.local/horizon-client/26.3" \
             --run-dir "$TEST_ROOT/scenario"
+      - name: Build and connect a native Horizon client
+        run: |
+          set -euo pipefail
+          "$TEST_ROOT/launcher/horizon-launcher" native-build .build/migration-v3/mod \
+            --version "$HORIZON_TAG" --trust-native-code
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          python3 -u tools/test_hosted_client.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+            --ctl "$HORIZON_BASE/horizon-ctl" --resources "$HORIZON_BASE/.local/horizon-client/26.3" \
+            --run-dir "$TEST_ROOT/client-scenario"
       - name: Summarize gameplay evidence
         if: always()
         run: |
@@ -125,6 +138,9 @@ jobs:
           else
             echo 'No gameplay result recorded. Inspect the first failed setup step.'
           fi
+          if test -f "$TEST_ROOT/client-scenario/results.json"; then
+            cat "$TEST_ROOT/client-scenario/results.json"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -132,4 +148,7 @@ jobs:
           path: |
             ${{ env.TEST_ROOT }}/evidence/results.json
             ${{ env.TEST_ROOT }}/scenario/server-*.log
+            ${{ env.TEST_ROOT }}/client-scenario/results.json
+            ${{ env.TEST_ROOT }}/client-scenario/client.log
+            ${{ env.TEST_ROOT }}/client-scenario/server-*.log
           if-no-files-found: warn
