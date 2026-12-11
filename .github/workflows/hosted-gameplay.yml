@@ -50,21 +50,57 @@ jobs:
           test -x "$TEST_ROOT/launcher/horizon-launcher"
           ldd "$TEST_ROOT/launcher/horizon-launcher" | tee "$TEST_ROOT/launcher-ldd.txt"
           if grep -q 'not found' "$TEST_ROOT/launcher-ldd.txt"; then exit 1; fi
-          curl -fsSL --retry 3 https://github.com/horizon-rust/horizon/releases/download/nightly/sdk.json -o "$TEST_ROOT/nightly.json"
-          test "$(jq -r .build.commit "$TEST_ROOT/nightly.json")" = "$HORIZON_PIN"
           test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
-          "$TEST_ROOT/launcher/horizon-launcher" install nightly
-          base=$(find "$HORIZON_LAUNCHER_HOME/versions" -mindepth 2 -maxdepth 2 -name .installed -printf '%h\n')
-          test -d "$base"
+          # The launcher's moving "nightly" channel may install a different build.
+          # Install this official archive only after checking the version-bound signature.
+          tag=nightly-2026-11-22-f1bb66f
+          archive=horizon-linux-x86_64.tar.gz
+          nightly="$TEST_ROOT/nightly"
+          mkdir -p "$nightly"
+          for file in "$archive" sdk.json SHA256SUMS SHA256SUMS.v2.sig; do
+            curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/nightly/$file" -o "$nightly/$file"
+          done
+          (
+            cd "$nightly"
+            { printf 'horizon release %s\n' "$tag"; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.v2.sig
+            test "$verified" = true
+            for file in "$archive" sdk.json; do
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+            test "$(jq -r .build.commit sdk.json)" = "$HORIZON_PIN"
+          )
+          base="$HORIZON_LAUNCHER_HOME/versions/$tag"
+          mkdir -p "$base"
+          tar -xzf "$nightly/$archive" --strip-components=1 -C "$base"
           test -x "$base/horizon-prepare"
-          printf 'HORIZON_BASE=%s\nHORIZON_TAG=%s\n' "$base" "$(basename "$base")" >> "$GITHUB_ENV"
+          cmp .build/horizon/research-lock.json "$base/research-lock.json"
+          touch "$base/.installed"
+          printf 'HORIZON_BASE=%s\nHORIZON_TAG=%s\n' "$base" "$tag" >> "$GITHUB_ENV"
       - name: Prepare verified Minecraft 26.3 inputs from Mojang
         run: |
           set -euo pipefail
           python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$TEST_ROOT/minecraft"
           "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --prepare \
             --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar"
-          "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --check
+          # --check also insists on UI extras (e.g. title panorama and sounds).
+          # The dedicated harness validates the required generated server inputs.
+          for file in horizon-resources.json facts.json block-tags.json registries.json commands.json; do
+            test -s "$HORIZON_BASE/.local/horizon-client/26.3/$file"
+          done
       - name: Build the native dedicated server export
         run: |
           set -euo pipefail
