@@ -6,7 +6,7 @@ use crate::{
     energy_rules::MachineMode,
     inventory,
     rules::Tier,
-    state::{efficiency, encode_items, maximum, mode, number, recipe_mode, same, string},
+    state::{efficiency, encode_items, item, maximum, mode, number, recipe_mode, same, string},
 };
 use mod_api::{BlockSide, Host, ItemStack, LevelRef, ModBlockEntityView};
 
@@ -115,6 +115,18 @@ fn progress_for(
     input: &ItemStack,
     recipe_id: &str,
 ) -> u32 {
+    // The runtime resets paid work on the next tick if any installed augment
+    // differs from its last-tick signature. A query between an inventory
+    // change and that tick must not advertise progress that will be discarded.
+    // As in runtime::tick, a legacy entity with no signature is not reset.
+    if entity.nbt.contains_key(&"AugmentMachine".into())
+        && ["AugmentRecipe", "AugmentEfficiency", "AugmentMachine"]
+            .iter()
+            .enumerate()
+            .any(|(i, key)| string(&entity.nbt, key).unwrap_or_default() != item(host, entity, 3 + i))
+    {
+        return 0;
+    }
     let Some(current) = entity.items.get(slot).and_then(Option::as_ref) else {
         return 0;
     };
@@ -190,6 +202,55 @@ mod tests {
             assert!(!fingerprint(&host, &mut e, slot, prefix, recipe));
             put(&mut e.nbt, key, 0);
             assert_eq!(progress_for(&host, &e, slot, prefix, key, &other, recipe), 0);
+        }
+    }
+
+    #[test]
+    fn processing_progress_rejects_pending_augment_resets() {
+        use crate::state::{fingerprint, initialize, put, stack};
+        use mod_api::{Identifier, ModBlockEntity, Tag, testing::FakeHost};
+
+        let mut host = FakeHost::new();
+        host.registries.resolve_items([
+            "minecraft:iron_ore",
+            "ironfurnaces:augment_speed",
+            "ironfurnaces:augment_blasting",
+            "ironfurnaces:augment_factory",
+        ].map(|id| Identifier::parse(id).unwrap())).unwrap();
+        let original = stack(&host, "minecraft:iron_ore", 1).unwrap();
+        let mut saved = ModBlockEntity::new("ironfurnaces:iron_furnace".into(), Default::default());
+        let mut e = ModBlockEntityView::new(&mut saved);
+        initialize(&host, &mut e);
+        let recipe = "test:shared_iron_recipe";
+        for (slot, prefix, key) in [(0, "", "CookTime"), (9, "Lane2", "LaneProgress2")] {
+            e.items[slot] = Some(original.clone());
+            fingerprint(&host, &mut e, slot, prefix, recipe);
+            put(&mut e.nbt, key, 42);
+        }
+        // Match the signature written by the last runtime tick.
+        for key in ["AugmentRecipe", "AugmentEfficiency", "AugmentMachine"] {
+            e.nbt.insert(key.into(), Tag::String("".into()));
+        }
+        let progress = |e: &ModBlockEntityView<'_>| {
+            (
+                progress_for(&host, e, 0, "", "CookTime", &original, recipe),
+                progress_for(&host, e, 9, "Lane2", "LaneProgress2", &original, recipe),
+            )
+        };
+        assert_eq!(progress(&e), (42, 42));
+        // Changing any augment before the next tick invalidates both
+        // progress paths, even if the input and recipe ID still match.
+        for (slot, id) in [
+            (3, "ironfurnaces:augment_blasting"),
+            (4, "ironfurnaces:augment_speed"),
+            (5, "ironfurnaces:augment_factory"),
+        ] {
+            e.items[slot] = stack(&host, id, 1);
+            assert_eq!(progress(&e), (0, 0), "{id}");
+            assert_eq!(number(&e.nbt, "CookTime"), 42);
+            assert_eq!(number(&e.nbt, "LaneProgress2"), 42);
+            e.items[slot] = None;
+            assert_eq!(progress(&e), (42, 42));
         }
     }
 }
