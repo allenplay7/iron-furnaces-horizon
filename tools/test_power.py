@@ -12,7 +12,7 @@ import re
 import time
 import uuid
 
-from smoke import ROOT, Session, require
+from smoke import ROOT, TIERS, Session, require
 
 
 class PowerSession(Session):
@@ -182,6 +182,100 @@ def factory_lanes(s):
         require(s.integer(pos,"energy") == 40_000-cost,(augment,"factory augment cost"))
         found[augment] = {"ticks":ticks,"energy":cost}
     return found
+
+
+def factory_tier_batches(s):
+    """Apply the existing upstream tier timing/batch baseline to powered lanes."""
+    pos = (4, 200, 2)
+    found = {}
+    for tier, ticks, batch in TIERS:
+        # The centred active lane is valid even for two-lane copper/iron.
+        s.machine(pos, tier, "factory")
+        s.merge(pos, energy=3999, AutoSplit=0, AutoInput=0, AutoOutput=0)
+        s.replace(pos, 9, "minecraft:raw_iron", 64)
+        s.sprint(2)
+        s.expect_slot(pos, 9, "minecraft:raw_iron", 64)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+        require(s.integer(pos, "energy") == 3999
+                and s.integer(pos, "LaneProgress2") == 0
+                and s.integer(pos, "LaneReserved2") == 0,
+                (tier, "underfunded lane started"))
+        s.merge(pos, energy=4000)
+        if ticks > 1:
+            s.sprint(ticks - 1)
+            s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+            require(s.integer(pos, "LaneProgress2") == ticks - 1,
+                    (tier, "unexpected pre-completion progress"))
+            stored = s.integer(pos, "energy")
+            reserved = s.integer(pos, "LaneReserved2")
+            require(0 < stored == reserved < 4000,
+                    (tier, "paid work and reservation do not conserve energy", stored, reserved))
+        s.sprint(1)
+        s.expect_slot(pos, 9, "minecraft:raw_iron", 64 - batch)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", batch)
+        require(s.integer(pos, "energy") == 0
+                and s.integer(pos, "LaneProgress2") == 0
+                and s.integer(pos, "LaneReserved2") == 0,
+                (tier, "completion did not consume exactly one 4000 FE operation"))
+        s.sprint(2)
+        s.expect_slot(pos, 9, "minecraft:raw_iron", 64 - batch)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", batch)
+        found[tier] = {"ticks": ticks, "batch": batch, "energy": 4000}
+    # A high-tier batch must shrink to fit the output slot rather than
+    # deleting excess input or overfilling the slot.
+    s.machine(pos, "million", "factory")
+    s.merge(pos, energy=4000, AutoSplit=0, AutoInput=0, AutoOutput=0)
+    s.replace(pos, 9, "minecraft:raw_iron", 64)
+    s.replace(pos, 15, "minecraft:iron_ingot", 63)
+    s.sprint(20)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 63)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 64)
+    require(s.integer(pos, "energy") == 0, "Capacity-limited batch changed recipe cost")
+    found["limited_output"] = {"input_consumed": 1, "output_added": 1, "energy": 4000}
+    return found
+
+
+def factory_recipe_modes(s):
+    """Check actual factory recipes, not just augment icons and ordinary fuel."""
+    pos = (4, 200, 2)
+    results = {}
+    for mode, valid, invalid, output, recipe_name in (
+        ("smoking", "minecraft:beef", "minecraft:raw_iron", "minecraft:cooked_beef",
+         "cooked_beef_from_smoking"),
+        ("blasting", "minecraft:raw_iron", "minecraft:beef", "minecraft:iron_ingot",
+         "iron_ingot_from_blasting_raw_iron"),
+    ):
+        recipe = json.loads((s.args.resources / "data/minecraft/recipe" /
+                             f"{recipe_name}.json").read_text(encoding="utf-8"))
+        require(recipe["type"] == f"minecraft:{mode}", (mode, recipe))
+        duration = max(1, 160 * recipe["cookingtime"] // 200)
+        cost = 20 * recipe["cookingtime"]
+        s.machine(pos, "iron", "factory")
+        s.interact(pos, f"ironfurnaces:augment_{mode}")
+        s.expect_slot(pos, 3, f"ironfurnaces:augment_{mode}", 1)
+        s.expect_slot(pos, 5, "ironfurnaces:augment_factory", 1)
+        s.sprint(1)
+        s.merge(pos, energy=cost, AutoSplit=0, AutoInput=0, AutoOutput=0)
+        s.replace(pos, 9, valid)
+        s.replace(pos, 10, invalid)
+        if duration > 1:
+            s.sprint(duration - 1)
+            s.expect_slot(pos, 15, output, 0)
+        s.sprint(1)
+        s.expect_slot(pos, 9, valid, 0)
+        s.expect_slot(pos, 15, output, 1)
+        s.expect_slot(pos, 10, invalid, 1)
+        s.expect_slot(pos, 16, output, 0)
+        require(s.integer(pos, "energy") == 0
+                and s.integer(pos, "LaneProgress3") == 0
+                and s.integer(pos, "LaneReserved3") == 0,
+                (mode, "wrong-mode ingredient consumed energy or progress"))
+        s.sprint(10)
+        s.expect_slot(pos, 15, output, 1)
+        s.expect_slot(pos, 10, invalid, 1)
+        results[mode] = {"recipe": recipe_name, "ticks": duration, "energy": cost,
+                         "wrong_mode": "not consumed"}
+    return results
 
 
 def generator_economics(s):
@@ -622,6 +716,7 @@ def modes_and_skins(s):
 
 CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "factory_lanes":factory_lanes,"factory_safety":factory_safety,
+       "factory_tier_batches":factory_tier_batches,"factory_recipe_modes":factory_recipe_modes,
        "generator_economics":generator_economics,"power_reload":power_reload,
        "special_fuels":special_generator_fuels,"energy_link":generator_factory_link,
        "automation":automation,"processing_retry_restart":processing_retry_restart,
