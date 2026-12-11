@@ -12,7 +12,7 @@ import re
 import time
 import uuid
 
-from smoke import ROOT, Session, require
+from smoke import ROOT, TIERS, Session, require
 
 
 class PowerSession(Session):
@@ -184,6 +184,100 @@ def factory_lanes(s):
     return found
 
 
+def factory_tier_batches(s):
+    """Apply the existing upstream tier timing/batch baseline to powered lanes."""
+    pos = (4, 200, 2)
+    found = {}
+    for tier, ticks, batch in TIERS:
+        # The centred active lane is valid even for two-lane copper/iron.
+        s.machine(pos, tier, "factory")
+        s.merge(pos, energy=3999, AutoSplit=0, AutoInput=0, AutoOutput=0)
+        s.replace(pos, 9, "minecraft:raw_iron", 64)
+        s.sprint(2)
+        s.expect_slot(pos, 9, "minecraft:raw_iron", 64)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+        require(s.integer(pos, "energy") == 3999
+                and s.integer(pos, "LaneProgress2") == 0
+                and s.integer(pos, "LaneReserved2") == 0,
+                (tier, "underfunded lane started"))
+        s.merge(pos, energy=4000)
+        if ticks > 1:
+            s.sprint(ticks - 1)
+            s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+            require(s.integer(pos, "LaneProgress2") == ticks - 1,
+                    (tier, "unexpected pre-completion progress"))
+            stored = s.integer(pos, "energy")
+            reserved = s.integer(pos, "LaneReserved2")
+            require(0 < stored == reserved < 4000,
+                    (tier, "paid work and reservation do not conserve energy", stored, reserved))
+        s.sprint(1)
+        s.expect_slot(pos, 9, "minecraft:raw_iron", 64 - batch)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", batch)
+        require(s.integer(pos, "energy") == 0
+                and s.integer(pos, "LaneProgress2") == 0
+                and s.integer(pos, "LaneReserved2") == 0,
+                (tier, "completion did not consume exactly one 4000 FE operation"))
+        s.sprint(2)
+        s.expect_slot(pos, 9, "minecraft:raw_iron", 64 - batch)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", batch)
+        found[tier] = {"ticks": ticks, "batch": batch, "energy": 4000}
+    # A high-tier batch must shrink to fit the output slot rather than
+    # deleting excess input or overfilling the slot.
+    s.machine(pos, "million", "factory")
+    s.merge(pos, energy=4000, AutoSplit=0, AutoInput=0, AutoOutput=0)
+    s.replace(pos, 9, "minecraft:raw_iron", 64)
+    s.replace(pos, 15, "minecraft:iron_ingot", 63)
+    s.sprint(20)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 63)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 64)
+    require(s.integer(pos, "energy") == 0, "Capacity-limited batch changed recipe cost")
+    found["limited_output"] = {"input_consumed": 1, "output_added": 1, "energy": 4000}
+    return found
+
+
+def factory_recipe_modes(s):
+    """Check actual factory recipes, not just augment icons and ordinary fuel."""
+    pos = (4, 200, 2)
+    results = {}
+    for mode, valid, invalid, output, recipe_name in (
+        ("smoking", "minecraft:beef", "minecraft:raw_iron", "minecraft:cooked_beef",
+         "cooked_beef_from_smoking"),
+        ("blasting", "minecraft:raw_iron", "minecraft:beef", "minecraft:iron_ingot",
+         "iron_ingot_from_blasting_raw_iron"),
+    ):
+        recipe = json.loads((s.args.resources / "data/minecraft/recipe" /
+                             f"{recipe_name}.json").read_text(encoding="utf-8"))
+        require(recipe["type"] == f"minecraft:{mode}", (mode, recipe))
+        duration = max(1, 160 * recipe["cookingtime"] // 200)
+        cost = 20 * recipe["cookingtime"]
+        s.machine(pos, "iron", "factory")
+        s.interact(pos, f"ironfurnaces:augment_{mode}")
+        s.expect_slot(pos, 3, f"ironfurnaces:augment_{mode}", 1)
+        s.expect_slot(pos, 5, "ironfurnaces:augment_factory", 1)
+        s.sprint(1)
+        s.merge(pos, energy=cost, AutoSplit=0, AutoInput=0, AutoOutput=0)
+        s.replace(pos, 9, valid)
+        s.replace(pos, 10, invalid)
+        if duration > 1:
+            s.sprint(duration - 1)
+            s.expect_slot(pos, 15, output, 0)
+        s.sprint(1)
+        s.expect_slot(pos, 9, valid, 0)
+        s.expect_slot(pos, 15, output, 1)
+        s.expect_slot(pos, 10, invalid, 1)
+        s.expect_slot(pos, 16, output, 0)
+        require(s.integer(pos, "energy") == 0
+                and s.integer(pos, "LaneProgress3") == 0
+                and s.integer(pos, "LaneReserved3") == 0,
+                (mode, "wrong-mode ingredient consumed energy or progress"))
+        s.sprint(10)
+        s.expect_slot(pos, 15, output, 1)
+        s.expect_slot(pos, 10, invalid, 1)
+        results[mode] = {"recipe": recipe_name, "ticks": duration, "energy": cost,
+                         "wrong_mode": "not consumed"}
+    return results
+
+
 def generator_economics(s):
     pos=(4,200,2)
     found={}
@@ -245,6 +339,140 @@ def factory_safety(s):
     s.expect_slot(pos,9,"minecraft:raw_iron",1)
     s.expect_slot(pos,15,"minecraft:iron_ingot",64)
     return {"auto_split":"balanced without merging components","blocked_output":"input and energy retained"}
+
+
+
+def factory_reservation_restart(s):
+    """Two queued lanes must not promise the same FE, including after reload."""
+    pos = (4, 200, 2)
+    s.machine(pos, mode="factory")
+    s.merge(pos, energy=4000, AutoSplit=0, AutoInput=0, AutoOutput=0)
+    s.replace(pos, 9, "minecraft:raw_iron")
+    s.replace(pos, 10, "minecraft:raw_iron")
+    s.sprint(57)
+    lanes = (2, 3)
+    fields = ("energy",) + tuple(
+        f"Lane{field}{lane}" for lane in lanes
+        for field in ("Progress", "Reserved")
+    )
+    def snapshot():
+        return {key: s.integer(pos, key) for key in fields}
+    before = snapshot()
+    active = [lane for lane in lanes if before[f"LaneProgress{lane}"] == 57]
+    require(len(active) == 1, ("Scarce FE did not fund exactly one lane", before))
+    first = active[0]
+    second = next(lane for lane in lanes if lane != first)
+    require(before["energy"] == 2575
+            and before[f"LaneReserved{first}"] == 2575
+            and before[f"LaneProgress{second}"] == 0
+            and before[f"LaneReserved{second}"] == 0,
+            ("Lanes shared a reservation or spent extra FE", before))
+    for lane in lanes:
+        s.expect_slot(pos, 7 + lane, "minecraft:raw_iron", 1)
+        s.expect_slot(pos, 13 + lane, "minecraft:iron_ingot", 0)
+    s.call("save")
+    s.stop()
+    s.start()
+    require(snapshot() == before, "Reload changed competing lane reservations")
+    s.sprint(102)
+    require(s.integer(pos, f"LaneProgress{first}") == 159,
+            "Funded lane did not resume paid progress")
+    require(s.integer(pos, f"LaneProgress{second}") == 0,
+            "Unfunded lane started after reload")
+    s.sprint(1)
+    s.expect_slot(pos, 7 + first, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 13 + first, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 7 + second, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 13 + second, "minecraft:iron_ingot", 0)
+    require(all(value == 0 for value in snapshot().values()),
+            "Completed job left FE or a stale reservation")
+    s.sprint(160)
+    require(all(value == 0 for value in snapshot().values()),
+            "Unfunded lane advanced or recreated energy")
+    s.expect_slot(pos, 13 + first, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 7 + second, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 13 + second, "minecraft:iron_ingot", 0)
+    s.merge(pos, energy=4000)
+    s.sprint(159)
+    s.expect_slot(pos, 13 + second, "minecraft:iron_ingot", 0)
+    require(s.integer(pos, f"LaneProgress{second}") == 159,
+            "Newly funded lane did not start from zero")
+    s.sprint(1)
+    s.sprint(160)
+    for lane in lanes:
+        s.expect_slot(pos, 7 + lane, "minecraft:raw_iron", 0)
+        s.expect_slot(pos, 13 + lane, "minecraft:iron_ingot", 1)
+    require(all(value == 0 for value in snapshot().values()),
+            "Second completion left FE or a stale reservation")
+    return {"transport": "direct fixture input, not AE2",
+            "paid_checkpoint": before, "first_lane": first,
+            "second_lane": second, "total_energy_debit": 8000,
+            "results": 2, "restart": "reservation retained"}
+
+
+def factory_input_replacement(s):
+    """A component-only input change invalidates a paid factory operation.
+
+    Direct inventory fixtures exercise the runtime's fingerprint contract;
+    this is not an AE2 job or a processing-time API call.
+    """
+    pos = (4, 200, 2)
+    s.machine(pos, mode="factory")
+    s.merge(pos, energy=4000, AutoSplit=0, AutoInput=0, AutoOutput=0)
+    first = "minecraft:raw_iron[minecraft:custom_data={marker:1}]"
+    second = "minecraft:raw_iron[minecraft:custom_data={marker:2}]"
+    s.replace(pos, 9, first)
+    def snapshot():
+        return tuple(s.integer(pos, key) for key in
+                     ("energy", "LaneProgress2", "LaneReserved2"))
+    s.sprint(40)
+    require(snapshot() == (3000, 40, 3000),
+            ("Expected 1,000 FE of paid work", snapshot()))
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+
+    # Same recipe, different components. Previously paid energy is not
+    # refunded, but the old unpaid reservation must be released.
+    s.replace(pos, 9, second)
+    s.sprint(1)
+    require(snapshot() == (3000, 0, 0),
+            ("Replaced input inherited progress or reservation", snapshot()))
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    s.sprint(160)
+    require(snapshot() == (3000, 0, 0),
+            "Insufficient energy funded the replacement")
+
+    # A new full operation can start after topping up the unspent balance.
+    s.merge(pos, energy=4000)
+    s.sprint(80)
+    require(snapshot() == (2000, 80, 2000),
+            ("Replacement did not start from zero", snapshot()))
+    # Increasing count alone must not invalidate the saved fingerprint.
+    s.replace(pos, 9, second, 2)
+    s.sprint(79)
+    require(snapshot() == (25, 159, 25),
+            ("Count-only change reset paid progress", snapshot()))
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    s.call("save")
+    s.stop()
+    s.start()
+    require(snapshot() == (25, 159, 25),
+            "Restart changed the replacement operation's paid state")
+    s.sprint(1)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.integer(pos, 'Items[{Slot:9b}].components."minecraft:custom_data".marker') == 2,
+            "Remaining input lost its replacement components")
+    require(snapshot() == (0, 0, 0), "Completion left energy or reserved work")
+    s.sprint(160)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(snapshot() == (0, 0, 0), "Unfunded second operation advanced")
+    return {"transport": "direct fixture input, not AE2",
+            "cancelled_paid_energy": 1000, "completed_energy": 4000,
+            "output_count": 1, "remaining_input": 1,
+            "component_change": "reset", "count_change": "preserved",
+            "restart": "paid replacement state retained"}
 
 
 def power_reload(s):
@@ -345,6 +573,149 @@ def automation(s):
     require(s.count(destination,"minecraft:water_bucket")==1,"Auto-output retained spent water bucket")
     return {"disabled_face":"blocked","auto_pull_push":8,"component_separation":"preserved",
             "fuel_auto_output":"retains fuel and receiver, extracts spent bucket"}
+
+
+def processing_retry_restart(s):
+    """Exercise real storage capabilities as a stand-in for an ME pattern job.
+
+    This is NOT an AE2 integration test: the source and sink are vanilla
+    chests. Direct writes are only fixture setup; the machine must move the
+    actual recipe input and output through its normal automation path.
+    """
+    pos, source, destination = (4,200,2), (3,200,2), (5,200,2)
+    s.machine(pos, mode="factory")
+    s.setblock(source, "minecraft:chest")
+    s.setblock(destination, "minecraft:chest")
+    s.replace(source, 0, 'minecraft:raw_iron[minecraft:custom_data={marker:42}]')
+    for slot in range(27):
+        s.replace(destination, slot, "minecraft:cobblestone", 64)
+    s.merge(pos, energy=8000, Side4=0, Side5=2, AutoInput=1,
+            AutoOutput=1, AutoSplit=0)
+    s.sprint(10)
+    require(s.count(source, "minecraft:raw_iron") == 1, "Disabled input consumed pattern")
+    require(s.integer(pos, "energy") == 8000, "Disabled input spent energy")
+    s.merge(pos, Side4=1)
+    s.sprint(57)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    require(s.count(source, "minecraft:raw_iron") == 0, "Pattern input did not move")
+    marker = 'Items[{Slot:9b}].components."minecraft:custom_data".marker'
+    require(s.integer(pos, marker) == 42, "Transfer lost input components")
+    fields = ("energy", "LaneProgress2", "LaneReserved2", "Side4", "Side5",
+              "AutoInput", "AutoOutput")
+    before = {key: s.integer(pos, key) for key in fields}
+    require(before["LaneProgress2"] == 57 and before["energy"] == 6575
+            and before["LaneReserved2"] == 2575, ("Unexpected paid work", before))
+    s.call("save")
+    s.stop()
+    s.start()
+    require({key: s.integer(pos, key) for key in fields} == before,
+            "Restart changed paid progress, reservation, or routes")
+    require(s.integer(pos, marker) == 42, "Restart lost pattern input components")
+    s.sprint(102)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    s.sprint(1)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.integer(pos, "energy") == 4000, "Pattern energy debit was not exactly 4000")
+    s.sprint(200)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.count(destination, "minecraft:iron_ingot") == 0, "Full sink accepted output")
+    require(s.count(destination, "minecraft:cobblestone") == 27 * 64,
+            "Blocked transfers displaced unrelated items")
+    require(s.integer(pos, "energy") == 4000, "Output retries spent recipe energy")
+    s.call("save")
+    s.stop()
+    s.start()
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    s.merge(pos, Side5=0)
+    s.replace(destination, 0, "minecraft:air")
+    s.sprint(10)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.count(destination, "minecraft:iron_ingot") == 0, "Disabled output leaked result")
+    s.merge(pos, Side5=2)
+    s.sprint(1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    require(s.count(destination, "minecraft:iron_ingot") == 1, "Result was not delivered")
+    s.sprint(200)
+    require(s.count(destination, "minecraft:iron_ingot") == 1, "Retry duplicated result")
+    require(s.count(destination, "minecraft:cobblestone") == 26 * 64,
+            "Retry altered unrelated inventory")
+    require(s.count(pos, "minecraft:iron_ingot") == 0
+            and s.count(pos, "minecraft:raw_iron") == 0
+            and s.count(source, "minecraft:raw_iron") == 0,
+            "Pattern left duplicate items")
+    require(s.integer(pos, "energy") == 4000, "Repeated ticks charged a second operation")
+    return {"transport": "vanilla chests, not AE2", "input": 1, "delivered": 1,
+            "energy_debit": 4000, "blocked_retry_ticks": 200, "restarts": 2,
+            "disabled_input_and_output": "blocked", "input_components": "preserved until processing"}
+
+
+def factory_hopper_pattern(s):
+    """Drive external push/pull, not the machine's own Auto Input/Output.
+
+    Vanilla hoppers exercise the sided inventory adapter from the outside.
+    They are not an AE2 pattern provider and cannot validate ME job tracking.
+    """
+    pos, source = (10,202,5), (9,202,5)
+    outlet, sink = (10,201,5), (10,200,5)
+    s.machine(pos, mode="factory")
+    s.setblock(source, "minecraft:hopper[facing=east]")
+    s.setblock(outlet, "minecraft:hopper[facing=down]")
+    s.setblock(sink, "minecraft:chest")
+    s.replace(source, 0, "minecraft:raw_iron[minecraft:custom_data={marker:73}]")
+    s.replace(source, 1, "minecraft:dirt")
+    s.merge(pos, energy=0, Side4=0, Side0=0, AutoInput=0,
+            AutoOutput=0, AutoSplit=0)
+
+    # A pusher cannot insert on disabled or output-only faces.
+    for route in (0, 2):
+        s.merge(pos, Side4=route)
+        s.sprint(40)
+        require(s.count(source, "minecraft:raw_iron") == 1
+                and s.count(pos, "minecraft:raw_iron") == 0,
+                ("External insertion escaped side policy", route))
+    s.merge(pos, Side4=1)
+    s.sprint(40)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    require(s.count(source, "minecraft:raw_iron") == 0,
+            "Hopper failed to insert into an active factory lane")
+    require(s.integer(pos, 'Items[{Slot:9b}].components."minecraft:custom_data".marker') == 73,
+            "External insertion lost item components")
+    require(s.count(source, "minecraft:dirt") == 1
+            and s.count(pos, "minecraft:dirt") == 0,
+            "External insertion bypassed the recipe filter")
+    require(s.integer(pos, "LaneProgress2") == 0,
+            "Unpowered factory advanced")
+
+    s.merge(pos, energy=4000)
+    s.sprint(160)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.integer(pos, "energy") == 0, "External input changed the FE cost")
+    # Pulling must respect disabled and input-only faces even with a result
+    # waiting. The hopper has a live empty destination throughout.
+    for route in (0, 1):
+        s.merge(pos, Side0=route)
+        s.sprint(40)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+        require(s.count(outlet, "minecraft:iron_ingot")
+                + s.count(sink, "minecraft:iron_ingot") == 0,
+                ("External extraction escaped side policy", route))
+    s.merge(pos, Side0=2)
+    s.sprint(80)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    require(s.count(outlet, "minecraft:iron_ingot") == 0
+            and s.count(sink, "minecraft:iron_ingot") == 1,
+            "External extraction did not deliver exactly one result")
+    s.sprint(160)
+    require(s.count(sink, "minecraft:iron_ingot") == 1
+            and s.count(pos, "minecraft:raw_iron") == 0
+            and s.count(source, "minecraft:dirt") == 1
+            and s.integer(pos, "energy") == 0,
+            "Repeated external transfers changed item or FE totals")
+    return {"transport": "vanilla hoppers, not AE2", "energy_debit": 4000,
+            "delivered": 1, "disabled_and_wrong_direction": "blocked",
+            "invalid_ingredient": "rejected", "input_components": "preserved"}
 
 
 def hopper_routes(s):
@@ -547,9 +918,14 @@ def modes_and_skins(s):
 
 CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "factory_lanes":factory_lanes,"factory_safety":factory_safety,
+       "factory_tier_batches":factory_tier_batches,"factory_recipe_modes":factory_recipe_modes,
        "generator_economics":generator_economics,"power_reload":power_reload,
+       "factory_reservation_restart":factory_reservation_restart,
+       "factory_input_replacement":factory_input_replacement,
        "special_fuels":special_generator_fuels,"energy_link":generator_factory_link,
-       "automation":automation,"hopper_routes":hopper_routes,"redstone":redstone,"wireless":wireless,
+       "automation":automation,"processing_retry_restart":processing_retry_restart,
+       "factory_hopper_pattern":factory_hopper_pattern,
+       "hopper_routes":hopper_routes,"redstone":redstone,"wireless":wireless,
        "wireless_unloaded":wireless_unloaded,
        "rainbow_network":rainbow_network,"modes_skins":modes_and_skins,"copy_reload":copy_and_reload}
 

@@ -1,0 +1,269 @@
+"""Run real furnace tests on a disposable, loopback-only dedicated Horizon server.
+
+Requires a matching native server export and privately prepared Minecraft 26.3
+resources. No client is connected: this checks the dedicated simulation, not
+multiplayer synchronization or JEI. Never upload the export, resources or world.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import threading
+import time
+import uuid
+
+from smoke import TIERS, require
+
+PIN = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+POS = "4 200 2"
+
+
+class Dedicated:
+    def __init__(self, args):
+        self.args = args
+        self.root = args.run_dir
+        self.world = self.root / "server"
+        self.world.mkdir(parents=True, exist_ok=False)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        (self.world / "server.properties").write_text(
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=true\n"
+            "level-name=world\nlevel-seed=5\nview-distance=3\nsimulation-distance=3\n"
+            "pause-when-empty-seconds=-1\nspawn-protection=0\n", encoding="ascii")
+        (self.world / "eula.txt").write_text("eula=true\n", encoding="ascii")
+        self.env = {k:v for k,v in os.environ.items()
+                    if not k.startswith("HORIZON_") and k not in ("XDG_RUNTIME_DIR",)}
+        for key in ("HORIZON_HOME", "HORIZON_LAUNCHER_HOME", "XDG_DATA_HOME",
+                    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
+            folder = self.root / key.lower()
+            folder.mkdir(mode=0o700)
+            self.env[key] = str(folder)
+        self.env.update(HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1")
+        self.generation = 0
+        self.process = None
+        self.results = {}
+
+    def wait(self, pattern, start=0, timeout=60):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for line in self.lines[start:]:
+                if re.search(pattern, line):
+                    return line
+            if self.process.poll() is not None:
+                raise RuntimeError(("Dedicated server exited", self.process.returncode, self.lines[-20:]))
+            time.sleep(.05)
+        raise TimeoutError((pattern, self.lines[-20:]))
+
+    def start(self):
+        self.generation += 1
+        self.lines = []
+        log = self.root / f"server-{self.generation}.log"
+        self.process = subprocess.Popen(
+            [str(self.args.engine), "--resources", str(self.args.resources), "--dedicated", "--nogui"],
+            cwd=self.world, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        def collect():
+            with log.open("w", encoding="utf-8") as out:
+                for line in self.process.stdout:
+                    self.lines.append(line.rstrip())
+                    out.write(line)
+                    out.flush()
+        self.reader = threading.Thread(target=collect, daemon=True)
+        self.reader.start()
+        self.wait(r"Done \(", timeout=300)
+        self.command("tick freeze")
+        self.command("forceload add 4 2")
+        self.condition("if loaded " + POS)
+
+    def send(self, command):
+        self.process.stdin.write(command + "\n")
+        self.process.stdin.flush()
+
+    def command(self, command):
+        start = len(self.lines)
+        marker = "if_test_barrier_" + uuid.uuid4().hex
+        self.send(command)
+        self.send("say " + marker)
+        self.wait(r"\[Server\] " + marker + r"$", start)
+        return self.lines[start:]
+
+    def condition(self, expression):
+        marker = "if_test_assert_" + uuid.uuid4().hex
+        output = self.command("execute " + expression + " run say " + marker)
+        require(any(line.endswith("[Server] " + marker) for line in output),
+                (expression, output))
+
+    def number(self, command, pattern):
+        for line in self.command(command):
+            match = re.search(pattern, line)
+            if match:
+                return int(match.group(1))
+        raise AssertionError(("Missing numeric response", command))
+
+    def game_time(self):
+        return self.number("time query gametime", r"The game time is (-?\d+) tick")
+
+    def sprint(self, ticks):
+        before = self.game_time()
+        self.command(f"tick sprint {ticks}")
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            current = self.game_time()
+            if current >= before + ticks:
+                require(current == before + ticks, ("Unexpected tick count", before, current, ticks))
+                return
+        raise TimeoutError(("Tick sprint did not finish", before, ticks))
+
+    def seed(self, tier, count=64):
+        self.command("setblock " + POS + " minecraft:air")
+        self.command("setblock " + POS + f" ironfurnaces:{tier}_furnace")
+        self.condition("if block " + POS + f" ironfurnaces:{tier}_furnace")
+        self.sprint(1)
+        for slot, item, count in ((0, "raw_iron", count), (1, "coal", 1)):
+            self.command(f"item replace block {POS} container.{slot} with minecraft:{item} {count}")
+            self.slot(slot, item, count)
+
+    def slot(self, index, item, count, pos=POS):
+        if count:
+            path = f'Items[{{Slot:{index}b,id:"minecraft:{item}",count:{count}}}]'
+            self.condition(f"if data block {pos} {path}")
+        else:
+            self.condition(f"unless data block {pos} Items[{{Slot:{index}b}}]")
+
+    def stop(self):
+        if self.process is None:
+            return
+        try:
+            if self.process.poll() is None:
+                self.send("stop")
+                self.process.wait(timeout=120)
+            require(self.process.returncode == 0, ("Server exit", self.process.returncode))
+        finally:
+            if self.process.poll() is None:
+                self.process.kill()
+                self.process.wait()
+            self.reader.join(timeout=5)
+            self.process = None
+
+    def hoppers(self):
+        """Use real vanilla hoppers, not direct insertion into the furnace."""
+        furnace = "12 202 10"
+        top = "12 203 10"
+        side = "11 202 10"
+        bottom = "12 201 10"
+        sink = "12 200 10"
+        for pos, block in ((sink, "chest"), (bottom, "hopper[facing=down]"),
+                           (furnace, "ironfurnaces:copper_furnace"),
+                           (top, "hopper[facing=down]"), (side, "hopper[facing=east]")):
+            key = block if ":" in block else "minecraft:" + block
+            self.command(f"setblock {pos} {key}")
+            self.condition(f"if block {pos} {key}")
+        self.sprint(1)
+        # All faces disabled initially; then restore the same placement
+        # defaults used in smoke.py (top input, bottom output, side fuel).
+        self.command(f"data merge block {furnace} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0}}")
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron 8")
+        self.command(f"item replace block {side} container.0 with minecraft:coal 1")
+        self.sprint(40)
+        self.slot(0, "raw_iron", 8, top)
+        self.slot(0, "coal", 1, side)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(1, "coal", 0, furnace)
+        self.command(f"data merge block {furnace} {{Side0:2,Side1:1,Side2:4,Side3:4,Side4:4,Side5:4}}")
+        self.sprint(2000)
+        self.slot(0, "iron_ingot", 8, sink)
+        self.slot(0, "raw_iron", 0, top)
+        self.slot(0, "coal", 0, side)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.results["sided_hoppers"] = {"disabled_input_retained": True, "delivered": 8}
+
+    def run(self):
+        self.start()
+        for tier, ticks, batch in TIERS:
+            self.seed(tier)
+            if ticks > 1:
+                self.sprint(ticks - 1)
+                self.slot(2, "iron_ingot", 0)
+            self.sprint(1)
+            self.slot(2, "iron_ingot", batch)
+            self.slot(0, "raw_iron", 64 - batch)
+            self.results[tier] = {"ticks": ticks, "batch": batch}
+        self.seed("iron", count=1)
+        self.sprint(40)
+        self.slot(2, "iron_ingot", 0)
+        self.condition(f"if data block {POS} {{CookTime:40}}")
+        self.stop()
+        self.start()
+        self.condition(f"if data block {POS} {{CookTime:40}}")
+        self.slot(0, "raw_iron", 1)
+        self.sprint(119)
+        self.slot(2, "iron_ingot", 0)
+        self.sprint(1)
+        self.slot(2, "iron_ingot", 1)
+        self.slot(0, "raw_iron", 0)
+        self.sprint(320)
+        self.slot(2, "iron_ingot", 1)
+        self.results["restart"] = {"saved_ticks": 40, "result": 1, "duplicate_check_ticks": 320}
+        self.hoppers()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("engine", "resources", "run-dir"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--accept-eula", action="store_true",
+                        help="Only pass if you have accepted the Minecraft EULA.")
+    args = parser.parse_args()
+    if not args.accept_eula:
+        parser.error("Explicit --accept-eula is required; see https://aka.ms/MinecraftEULA")
+    for key in ("engine", "resources"):
+        setattr(args, key, getattr(args, key).resolve(strict=True))
+    args.run_dir = args.run_dir.resolve()
+    if args.run_dir.exists() or args.run_dir.is_relative_to(args.resources) or args.run_dir.is_relative_to(args.engine.parent):
+        parser.error("Use a fresh run directory outside the resources and exported engine folders")
+    for name in ("horizon-resources.json", "facts.json", "block-tags.json", "registries.json", "commands.json"):
+        if not (args.resources / name).is_file():
+            parser.error("Missing prepared resource: " + name)
+    manifest = args.engine.parent / "native-mods.json"
+    if not manifest.is_file():
+        parser.error("Use the standalone native server export, not the stock engine")
+    try:
+        provenance = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        parser.error(f"Invalid native export record: {error}")
+    if not isinstance(provenance, dict) or provenance.get("horizon") != PIN or provenance.get("target") != "server":
+        parser.error(f"Native export must record server target and exact Horizon revision {PIN}")
+    with args.engine.open("rb") as binary:
+        digest = hashlib.file_digest(binary, "sha256").hexdigest()
+    session = Dedicated(args)
+    result = {"expected_sdk": PIN, "recorded_sdk": provenance["horizon"],
+              "recorded_target": provenance["target"], "engine_sha256": digest,
+              "native_export_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+              "classification": "dedicated gameplay, no clients", "cases": session.results}
+    try:
+        session.run()
+        result["status"] = "passed"
+    except Exception as error:
+        result.update(status="failed", error=str(error))
+        raise
+    finally:
+        try:
+            session.stop()
+        except Exception as error:
+            result.update(status="failed", cleanup_error=str(error))
+            raise
+        finally:
+            (session.root / "results.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
