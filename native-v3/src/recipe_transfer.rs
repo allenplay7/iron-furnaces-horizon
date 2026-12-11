@@ -96,21 +96,9 @@ pub fn transfer(host: &mut dyn ServerHost, e: &MenuTransferEvent<'_>) -> RecipeT
         }
         let target = MachineItems(at);
         let resource = ItemResource::of(seed);
-        return host
-            .transaction(|host, tx| {
-                let mut total = 0;
-                for (place, n) in plan {
-                    if place.extract(host, tx, &resource, n) != n {
-                        return Err(());
-                    }
-                    total += n;
-                }
-                if target.insert(host, tx, slot, &resource, total) != total {
-                    return Err(());
-                }
-                Ok(())
-            })
-            .map_or(NoRoom, |_| Moves);
+        return commit_transfer(host, &resource, plan, |host, tx, total| {
+            target.insert(host, tx, slot, &resource, total)
+        });
     }
     if already_present {
         Moves
@@ -119,6 +107,30 @@ pub fn transfer(host: &mut dyn ServerHost, e: &MenuTransferEvent<'_>) -> RecipeT
     } else {
         NoRoom
     }
+}
+
+// A stale source or a partial destination write must abort the whole transfer,
+// including any earlier source extractions and any partial destination insertion.
+fn commit_transfer(
+    host: &mut dyn ServerHost,
+    resource: &ItemResource,
+    plan: Vec<(&ItemPlace, u32)>,
+    insert: impl FnOnce(&mut dyn ServerHost, &mod_api::Transaction, u32) -> u32,
+) -> RecipeTransferResult {
+    host.transaction(|host, tx| {
+        let mut total = 0u32;
+        for (place, n) in plan {
+            if place.extract(host, tx, resource, n) != n {
+                return Err(());
+            }
+            total = total.checked_add(n).ok_or(())?;
+        }
+        if insert(host, tx, total) != total {
+            return Err(());
+        }
+        Ok(())
+    })
+    .map_or(NoRoom, |_| Moves)
 }
 
 // Shared by the dry-run and committed paths: never mix component variants,
@@ -214,5 +226,66 @@ mod tests {
         let buckets = [(3, stack(&host, "minecraft:bucket", 8).unwrap())];
         assert_eq!(transfer_plan(&host, 0, &bucket, None, &buckets, true), vec![(&3, 1)]);
         assert!(transfer_plan(&host, 0, &bucket, Some(&bucket), &buckets, true).is_empty());
+    }
+
+    #[test]
+    fn committed_transfer_rolls_back_stale_sources_and_partial_destination() {
+        use crate::state::stack;
+        use mod_api::{Compound, Identifier, Tag, ITEMS, testing::FakeHost};
+
+        let mut host = FakeHost::new();
+        host.registries
+            .resolve_items([Identifier::parse("minecraft:iron_ore").unwrap()])
+            .unwrap();
+        let make = |count| {
+            let mut s = stack(&host, "minecraft:iron_ore", count).unwrap();
+            let mut patch = Compound::new();
+            patch.insert("minecraft:max_stack_size".into(), Tag::Int(16));
+            s.set_components(patch).unwrap();
+            s
+        };
+        let (first, second, occupied) = (make(2), make(3), make(15));
+        let resource = ItemResource::of(&first);
+        let player = host.join(1, 1);
+        player.slots.insert(0, first);
+        player.slots.insert(1, second);
+        let pos = [0, 64, 0];
+        let level = host.level.level();
+        host.level.block_entity(pos).with_items(1);
+        host.level.block_entity(pos).items.as_mut().unwrap().slots[0] = Some(occupied);
+        let source_a = ItemPlace::PlayerSlot { player: 1, slot: 0 };
+        let source_b = ItemPlace::PlayerSlot { player: 1, slot: 1 };
+        let run = |host: &mut FakeHost, plan| {
+            let server: &mut dyn ServerHost = host;
+            let target = level.capability(server, &ITEMS, pos, None).unwrap();
+            commit_transfer(server, &resource, plan, |host, tx, total| {
+                target.insert(host, tx, 0, &resource, total)
+            })
+        };
+        let counts = |host: &FakeHost| {
+            (
+                source_a.stack(host).map_or(0, |s| s.count()),
+                source_b.stack(host).map_or(0, |s| s.count()),
+                host.level.block_entity_at(pos).unwrap().items.as_ref().unwrap()
+                    .slots[0].as_ref().map_or(0, ItemStack::count),
+            )
+        };
+
+        // First extraction succeeds, second can only supply three of four.
+        assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 4)]), NoRoom));
+        assert_eq!(counts(&host), (2, 3, 15));
+
+        // Both sources succeed, but the destination accepts only one of five.
+        assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 3)]), NoRoom));
+        assert_eq!(counts(&host), (2, 3, 15));
+
+        // The same plan succeeds after capacity is restored, exactly once.
+        host.level.block_entity(pos).items.as_mut().unwrap().slots[0] = None;
+        assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 3)]), Moves));
+        assert_eq!(counts(&host), (0, 0, 5));
+        let saved = host.level.block_entity_at(pos).unwrap().items.as_ref().unwrap();
+        assert!(resource.matches(saved.slots[0].as_ref().unwrap()));
+        assert!(matches!(run(&mut host, vec![(&source_a, 2), (&source_b, 3)]), NoRoom));
+        assert_eq!(counts(&host), (0, 0, 5));
     }
 }
