@@ -166,6 +166,60 @@ class Dedicated:
             self.reader.join(timeout=5)
             self.process = None
 
+    def blocked_and_capacity(self):
+        """Exercise actual server recipes with blocked and partially full outputs."""
+        for label, stack, item, count in (
+            ("full", "minecraft:iron_ingot", "iron_ingot", 64),
+            ("different_item", "minecraft:diamond", "diamond", 1),
+            ("different_components",
+             "minecraft:iron_ingot[minecraft:custom_data={ironfurnaces_test:1}]",
+             "iron_ingot", 1),
+        ):
+            self.seed("iron", count=9)
+            self.command(f"item replace block {POS} container.2 with {stack} {count}")
+            self.slot(2, item, count)
+            if label == "different_components":
+                self.condition(f'if data block {POS} Items[{{Slot:2b}}].components."minecraft:custom_data".ironfurnaces_test')
+            self.sprint(400)
+            self.slot(0, "raw_iron", 9)
+            self.slot(1, "coal", 1)
+            self.slot(2, item, count)
+            if label == "different_components":
+                self.condition(f'if data block {POS} Items[{{Slot:2b}}].components."minecraft:custom_data".ironfurnaces_test')
+            self.results["blocked_" + label] = {"ticks": 400, "input": 9, "fuel": 1,
+                                                 "output": count}
+
+        self.seed("million")
+        self.command(f"item replace block {POS} container.2 with minecraft:iron_ingot 61")
+        self.slot(2, "iron_ingot", 61)
+        self.sprint(20)
+        self.slot(2, "iron_ingot", 64)
+        self.slot(0, "raw_iron", 61)
+        self.sprint(40)
+        self.slot(2, "iron_ingot", 64)
+        self.slot(0, "raw_iron", 61)
+        self.results["partial_batch_capacity"] = {"produced": 3, "remaining_input": 61,
+                                                  "blocked_ticks": 40}
+
+    def recipe_remainders(self):
+        """Check the vanilla lava fuel and wet sponge container remainders."""
+        for input_item, output_item, remainder in (
+            ("raw_iron", "iron_ingot", "bucket"),
+            ("wet_sponge", "sponge", "water_bucket"),
+        ):
+            self.seed("iron", count=1)
+            self.command(f"item replace block {POS} container.0 with minecraft:{input_item} 1")
+            self.command(f"item replace block {POS} container.1 with minecraft:lava_bucket 1")
+            self.slot(0, input_item, 1)
+            self.slot(1, "lava_bucket", 1)
+            self.sprint(1)
+            self.slot(1, "bucket", 1)
+            self.sprint(159)
+            self.slot(0, input_item, 0)
+            self.slot(2, output_item, 1)
+            self.slot(1, remainder, 1)
+            self.results["remainder_" + input_item] = {"output": output_item, "fuel_remainder": remainder}
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -228,6 +282,8 @@ class Dedicated:
         self.slot(2, "iron_ingot", 1)
         self.results["restart"] = {"saved_ticks": 40, "result": 1, "duplicate_check_ticks": 320}
         self.hoppers()
+        self.blocked_and_capacity()
+        self.recipe_remainders()
 
 
 def main():
