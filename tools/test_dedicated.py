@@ -554,6 +554,83 @@ class Dedicated:
                 "recipe": recipe_name, "ticks": duration, "wrong_mode": "retained",
                 "wrong_mode_fuel": "preserved"}
 
+    def factory_changed_ingredient_reservation(self):
+        """Changing components invalidates paid progress; release only unused FE."""
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:4000}}")
+        self.replace_factory_input(9, "raw_iron")
+        self.sprint(57)
+        self.condition(f"if data block {POS} {{energy:2575,LaneProgress2:57,LaneReserved2:2575}}")
+        self.slot(15, "iron_ingot", 0)
+        # Same item ID, different component identity. The old work cannot be
+        # applied to the replacement; spent energy must not be refunded.
+        self.command(f"item replace block {POS} container.9 with "
+                     "minecraft:raw_iron[minecraft:custom_data={marker:73}] 1")
+        self.sprint(1)
+        self.condition(f"if data block {POS} {{energy:2575,LaneProgress2:0,LaneReserved2:0}}")
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 0)
+        marker = 'Items[{Slot:9b}].components."minecraft:custom_data"{marker:73}'
+        self.condition(f"if data block {POS} {marker}")
+        self.sprint(200)
+        self.condition(f"if data block {POS} {{energy:2575,LaneProgress2:0,LaneReserved2:0}}")
+        self.stop()
+        self.start()
+        self.condition(f"if data block {POS} {{energy:2575,LaneProgress2:0,LaneReserved2:0}}")
+        self.condition(f"if data block {POS} {marker}")
+        self.slot(15, "iron_ingot", 0)
+        # Top up only the spent 1,425 FE. A complete new operation is required.
+        self.command(f"data merge block {POS} {{energy:4000}}")
+        self.sprint(159)
+        self.condition(f"if data block {POS} {{energy:25,LaneProgress2:159,LaneReserved2:25}}")
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 0)
+        self.sprint(1)
+        self.sprint(200)
+        self.slot(9, "raw_iron", 0)
+        self.slot(15, "iron_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0}}")
+        self.results["factory_changed_ingredient_reservation"] = {
+            "initial_paid_ticks": 57, "spent_before_replacement": 1425,
+            "unused_reservation_released": 2575, "new_operation_cost": 4000,
+            "restarts": 1, "outputs": 1, "transport": "direct server fixture, not AE2"}
+
+    def legacy_recipe_id_migration(self):
+        """Inject the old save schema into a real machine, then verify migration."""
+        self.seed("iron", count=2)
+        self.sprint(160)
+        self.slot(2, "iron_ingot", 1)
+        self.sprint(40)
+        self.slot(0, "raw_iron", 1)
+        recipe = "iron_ingot_from_smelting_raw_iron"
+        qualified = "minecraft:" + recipe
+        self.condition(f'if data block {POS} {{CookTime:40,Recipe:"{qualified}",RecipeIdsVersion:1}}')
+        self.condition(f'if data block {POS} RecipesUsed."{qualified}"')
+        # Represent the old 0.2 bare recipe ID and an existing qualified
+        # counter. The next tick must merge counters, not discard or duplicate.
+        self.command(f'data merge block {POS} {{RecipeIdsVersion:0,Recipe:"{recipe}",'
+                     f'RecipesUsed:{{"{recipe}":2,"{qualified}":1}}}}')
+        self.sprint(1)
+        self.condition(f'if data block {POS} {{CookTime:41,Recipe:"{qualified}",RecipeIdsVersion:1,'
+                       f'RecipesUsed:{{"{qualified}":3}}}}')
+        self.condition(f'unless data block {POS} RecipesUsed."{recipe}"')
+        self.stop()
+        self.start()
+        self.condition(f'if data block {POS} {{CookTime:41,RecipeIdsVersion:1,RecipesUsed:{{"{qualified}":3}}}}')
+        self.sprint(118)
+        self.slot(2, "iron_ingot", 1)
+        self.sprint(1)
+        self.slot(0, "raw_iron", 0)
+        self.slot(2, "iron_ingot", 2)
+        self.sprint(200)
+        self.slot(2, "iron_ingot", 2)
+        self.condition(f'if data block {POS} {{RecipeIdsVersion:1,RecipesUsed:{{"{qualified}":4}}}}')
+        self.condition(f'unless data block {POS} RecipesUsed."{recipe}"')
+        self.results["legacy_recipe_id_migration"] = {
+            "fixture": "injected legacy NBT, not an original 0.2 world",
+            "preserved_progress": 40, "merged_counter": 3,
+            "final_counter": 4, "additional_outputs": 1, "restarts": 1}
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -625,6 +702,8 @@ class Dedicated:
         self.factory_redstone_pause_restart()
         self.ordinary_fuel_economy()
         self.fuel_and_recipe_augments()
+        self.factory_changed_ingredient_reservation()
+        self.legacy_recipe_id_migration()
 
 
 def main():
