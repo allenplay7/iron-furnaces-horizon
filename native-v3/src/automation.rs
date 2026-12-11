@@ -6,7 +6,7 @@ use crate::{
     energy_rules::MachineMode,
     inventory,
     rules::Tier,
-    state::{efficiency, maximum, mode, number, recipe_mode, same, string},
+    state::{efficiency, encode_items, maximum, mode, number, recipe_mode, same, string},
 };
 use mod_api::{BlockSide, Host, ItemStack, LevelRef, ModBlockEntityView};
 
@@ -53,6 +53,9 @@ pub fn processing_time(
         r.ingredients.len() == 1 && r.results.len() == 1 && r.ingredients[0].test(host, input)
     })?;
     let result = &recipe.results[0];
+    if result.count() == 0 {
+        return None;
+    }
     let batch = config::batch_limit(tier)
         .min(maximum(host, input))
         .min(maximum(host, result) / result.count());
@@ -67,7 +70,7 @@ pub fn processing_time(
     let (parallel_lanes, progress) = match machine_mode {
         MachineMode::Furnace => (
             1,
-            progress_for(&machine, 0, "Recipe", "CookTime", input, &recipe.id),
+            progress_for(host, &machine, 0, "", "CookTime", input, &recipe.id),
         ),
         MachineMode::Factory => {
             let lanes = config::active_factory_lanes(tier);
@@ -79,9 +82,10 @@ pub fn processing_time(
             let progress = lanes
                 .map(|i| {
                     progress_for(
+                        host,
                         &machine,
                         i + 7,
-                        &format!("Lane{i}Recipe"),
+                        &format!("Lane{i}"),
                         &format!("LaneProgress{i}"),
                         input,
                         &recipe.id,
@@ -103,22 +107,36 @@ pub fn processing_time(
 }
 
 fn progress_for(
+    host: &dyn Host,
     entity: &ModBlockEntityView<'_>,
     slot: usize,
-    recipe_key: &str,
+    prefix: &str,
     progress_key: &str,
     input: &ItemStack,
     recipe_id: &str,
 ) -> u32 {
-    if entity.items[slot]
-        .as_ref()
-        .is_some_and(|stack| same(stack, input))
-        && string(&entity.nbt, recipe_key).as_deref() == Some(recipe_id)
+    let Some(current) = entity.items.get(slot).and_then(Option::as_ref) else {
+        return 0;
+    };
+    if !same(current, input)
+        || string(&entity.nbt, &format!("{prefix}Recipe")).as_deref() != Some(recipe_id)
     {
-        number(&entity.nbt, progress_key).max(0) as u32
-    } else {
-        0
+        return 0;
     }
+    // An external insert/replace may have changed the input since the last
+    // machine tick. Match the same count-independent saved fingerprint that
+    // cooking uses, without mutating the live machine or its snapshot.
+    let mut normalized = current.clone();
+    if normalized.set_count(1).is_err() {
+        return 0;
+    }
+    let Some(expected) = encode_items(host, &[Some(normalized)]) else {
+        return 0;
+    };
+    if entity.nbt.get(&(format!("{prefix}Input").as_str().into())) != Some(&expected) {
+        return 0;
+    }
+    number(&entity.nbt, progress_key).max(0) as u32
 }
 
 fn nominal_ticks(count: u32, per_lane: u32, lanes: u32, ticks: u32) -> u64 {
@@ -137,5 +155,41 @@ mod tests {
             nominal_ticks(u32::MAX, 1, 1, u32::MAX),
             u64::from(u32::MAX).pow(2)
         );
+    }
+
+    #[test]
+    fn processing_progress_matches_paid_input_fingerprint_not_only_recipe() {
+        use crate::state::{fingerprint, initialize, put, stack};
+        use mod_api::{Identifier, ModBlockEntity, testing::FakeHost};
+
+        let mut host = FakeHost::new();
+        host.registries.resolve_items([
+            "minecraft:iron_ore",
+            "minecraft:deepslate_iron_ore",
+        ].map(|id| Identifier::parse(id).unwrap())).unwrap();
+        let original = stack(&host, "minecraft:iron_ore", 1).unwrap();
+        let other = stack(&host, "minecraft:deepslate_iron_ore", 1).unwrap();
+        let mut saved = ModBlockEntity::new("ironfurnaces:iron_furnace".into(), Default::default());
+        let mut e = ModBlockEntityView::new(&mut saved);
+        initialize(&host, &mut e);
+        // A modded recipe can accept both items. Replacing the input must
+        // invalidate paid progress even though the recipe identifier is unchanged.
+        let recipe = "test:shared_iron_recipe";
+        for (slot, prefix, key) in [(0, "", "CookTime"), (9, "Lane2", "LaneProgress2")] {
+            e.items[slot] = Some(original.clone());
+            assert!(!fingerprint(&host, &mut e, slot, prefix, recipe));
+            put(&mut e.nbt, key, 42);
+            assert_eq!(progress_for(&host, &e, slot, prefix, key, &original, recipe), 42);
+            let mut more = original.clone();
+            more.set_count(8).unwrap();
+            e.items[slot] = Some(more);
+            assert_eq!(progress_for(&host, &e, slot, prefix, key, &original, recipe), 42);
+            e.items[slot] = Some(other.clone());
+            assert_eq!(progress_for(&host, &e, slot, prefix, key, &other, recipe), 0);
+            assert_eq!(number(&e.nbt, key), 42, "query must not mutate paid state");
+            assert!(!fingerprint(&host, &mut e, slot, prefix, recipe));
+            put(&mut e.nbt, key, 0);
+            assert_eq!(progress_for(&host, &e, slot, prefix, key, &other, recipe), 0);
+        }
     }
 }
