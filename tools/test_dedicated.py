@@ -78,10 +78,20 @@ class Dedicated:
                     out.flush()
         self.reader = threading.Thread(target=collect, daemon=True)
         self.reader.start()
+        # Queue before the main loop to preserve exact paid ticks on restart.
+        self.send("tick freeze")
         self.wait(r"Done \(", timeout=300)
         self.command("tick freeze")
         self.command("forceload add 4 2")
-        self.condition("if loaded " + POS)
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            loaded, output = self.probe_condition("if loaded " + POS)
+            if loaded:
+                break
+            # Forced chunks are loaded asynchronously. Keep game time frozen.
+            time.sleep(0.20)
+        else:
+            raise AssertionError(("Forced test chunk did not load", POS, output))
 
     def send(self, command):
         self.process.stdin.write(command + "\n")
@@ -95,11 +105,14 @@ class Dedicated:
         self.wait(r"\[Server\] " + marker + r"$", start)
         return self.lines[start:]
 
-    def condition(self, expression):
+    def probe_condition(self, expression):
         marker = "if_test_assert_" + uuid.uuid4().hex
         output = self.command("execute " + expression + " run say " + marker)
-        require(any(line.endswith("[Server] " + marker) for line in output),
-                (expression, output))
+        return any(line.endswith("[Server] " + marker) for line in output), output
+
+    def condition(self, expression):
+        passed, output = self.probe_condition(expression)
+        require(passed, (expression, output))
 
     def number(self, command, pattern):
         for line in self.command(command):
