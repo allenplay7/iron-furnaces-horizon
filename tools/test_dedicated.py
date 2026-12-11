@@ -317,6 +317,114 @@ class Dedicated:
             "first_lane": first, "second_lane": second,
             "total_energy_debit": 8000, "results": 2}
 
+
+    def factory_auto_split_safety(self):
+        """Port the existing local-world factory safety fixture to dedicated CI."""
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:8000,AutoSplit:1}}")
+        self.command(f"item replace block {POS} container.9 with minecraft:raw_iron 64")
+        self.slot(9, "raw_iron", 64)
+        self.sprint(1)
+        for slot in (9, 10):
+            self.slot(slot, "raw_iron", 32)
+        self.sprint(159)
+        for slot in (9, 10):
+            self.slot(slot, "raw_iron", 31)
+            self.slot(slot + 6, "iron_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:0,LaneReserved2:0,LaneReserved3:0}}")
+
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:0,AutoSplit:1}}")
+        for slot, count, marker in ((9, 5, 1), (10, 3, 2)):
+            self.command(f"item replace block {POS} container.{slot} with "
+                         f"minecraft:raw_iron[minecraft:custom_data={{marker:{marker}}}] {count}")
+        self.sprint(1)
+        for slot, count, marker in ((9, 5, 1), (10, 3, 2)):
+            self.slot(slot, "raw_iron", count)
+            self.condition(f'if data block {POS} Items[{{Slot:{slot}b}}].components."minecraft:custom_data"{{marker:{marker}}}')
+
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:4000}}")
+        self.replace_factory_input(9, "raw_iron")
+        self.command(f"item replace block {POS} container.15 with minecraft:iron_ingot 64")
+        self.slot(15, "iron_ingot", 64)
+        self.sprint(160)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 64)
+        self.condition(f"if data block {POS} {{energy:4000,LaneProgress2:0,LaneReserved2:0}}")
+        self.results["factory_auto_split_safety"] = {
+            "input_distribution": [32, 32], "outputs": 2, "energy_debit": 8000,
+            "distinct_components": "retained", "blocked_output_energy": 4000}
+
+    def factory_storage_retry_restart(self):
+        """Actual transactional ITEMS I/O into chests, not an AE2 network."""
+        source, destination = "3 200 2", "5 200 2"
+        self.factory_fixture()
+        for pos in (source, destination):
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} minecraft:chest")
+            self.condition(f"if block {pos} minecraft:chest")
+        self.sprint(1)
+        self.command(f"item replace block {source} container.0 with "
+                     "minecraft:raw_iron[minecraft:custom_data={marker:42}] 1")
+        self.slot(0, "raw_iron", 1, source)
+        for slot in range(27):
+            self.command(f"item replace block {destination} container.{slot} with minecraft:cobblestone 64")
+            self.slot(slot, "cobblestone", 64, destination)
+        self.command(f"data merge block {POS} {{energy:8000,Side4:0,Side5:2,"
+                     "AutoInput:1,AutoOutput:1,AutoSplit:0}")
+        self.sprint(10)
+        self.slot(0, "raw_iron", 1, source)
+        self.condition(f"if data block {POS} {{energy:8000,LaneProgress2:0}}")
+        self.command(f"data merge block {POS} {{Side4:1}}")
+        self.sprint(57)
+        self.slot(0, "raw_iron", 0, source)
+        self.slot(9, "raw_iron", 1)
+        marker = 'Items[{Slot:9b}].components."minecraft:custom_data"{marker:42}'
+        fields = "energy:6575,LaneProgress2:57,LaneReserved2:2575,Side4:1,Side5:2,AutoInput:1,AutoOutput:1"
+        self.condition(f"if data block {POS} {marker}")
+        self.condition(f"if data block {POS} {{{fields}}}")
+        self.stop()
+        self.start()
+        self.condition(f"if data block {POS} {{{fields}}}")
+        self.condition(f"if data block {POS} {marker}")
+        self.sprint(102)
+        self.slot(15, "iron_ingot", 0)
+        self.sprint(1)
+        self.slot(9, "raw_iron", 0)
+        self.slot(15, "iron_ingot", 1)
+        self.sprint(200)
+        self.slot(15, "iron_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:4000,LaneProgress2:0,LaneReserved2:0}}")
+        for slot in range(27):
+            self.slot(slot, "cobblestone", 64, destination)
+        self.stop()
+        self.start()
+        self.slot(15, "iron_ingot", 1)
+        self.command(f"data merge block {POS} {{Side5:0}}")
+        self.command(f"item replace block {destination} container.0 with minecraft:air")
+        self.slot(0, "iron_ingot", 0, destination)
+        self.sprint(10)
+        self.slot(15, "iron_ingot", 1)
+        self.slot(0, "iron_ingot", 0, destination)
+        self.command(f"data merge block {POS} {{Side5:2}}")
+        self.sprint(1)
+        self.slot(15, "iron_ingot", 0)
+        self.slot(0, "iron_ingot", 1, destination)
+        self.sprint(200)
+        self.slot(0, "iron_ingot", 1, destination)
+        for slot in range(1, 27):
+            self.slot(slot, "cobblestone", 64, destination)
+        self.condition(f'unless data block {POS} Items[{{id:"minecraft:iron_ingot"}}]')
+        self.condition(f'unless data block {POS} Items[{{id:"minecraft:raw_iron"}}]')
+        self.condition(f'unless data block {source} Items[{{id:"minecraft:raw_iron"}}]')
+        self.condition(f"if data block {POS} {{energy:4000,LaneProgress2:0,LaneReserved2:0}}")
+        self.results["factory_storage_retry_restart"] = {
+            "transport": "vanilla chests, not AE2", "input": 1, "delivered": 1,
+            "energy_debit": 4000, "restarts": 2, "retry_ticks": 200,
+            "disabled_input_and_output": "blocked", "input_components": "preserved"}
+
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -383,6 +491,8 @@ class Dedicated:
         self.recipe_remainders()
         self.factory_recipe_modes()
         self.factory_reservation_restart()
+        self.factory_auto_split_safety()
+        self.factory_storage_retry_restart()
 
 
 def main():
