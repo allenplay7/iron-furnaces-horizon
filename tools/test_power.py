@@ -516,6 +516,74 @@ def processing_retry_restart(s):
             "disabled_input_and_output": "blocked", "input_components": "preserved until processing"}
 
 
+def factory_hopper_pattern(s):
+    """Drive external push/pull, not the machine's own Auto Input/Output.
+
+    Vanilla hoppers exercise the sided inventory adapter from the outside.
+    They are not an AE2 pattern provider and cannot validate ME job tracking.
+    """
+    pos, source = (10,202,5), (9,202,5)
+    outlet, sink = (10,201,5), (10,200,5)
+    s.machine(pos, mode="factory")
+    s.setblock(source, "minecraft:hopper[facing=east]")
+    s.setblock(outlet, "minecraft:hopper[facing=down]")
+    s.setblock(sink, "minecraft:chest")
+    s.replace(source, 0, "minecraft:raw_iron[minecraft:custom_data={marker:73}]")
+    s.replace(source, 1, "minecraft:dirt")
+    s.merge(pos, energy=0, Side4=0, Side0=0, AutoInput=0,
+            AutoOutput=0, AutoSplit=0)
+
+    # A pusher cannot insert on disabled or output-only faces.
+    for route in (0, 2):
+        s.merge(pos, Side4=route)
+        s.sprint(40)
+        require(s.count(source, "minecraft:raw_iron") == 1
+                and s.count(pos, "minecraft:raw_iron") == 0,
+                ("External insertion escaped side policy", route))
+    s.merge(pos, Side4=1)
+    s.sprint(40)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    require(s.count(source, "minecraft:raw_iron") == 0,
+            "Hopper failed to insert into an active factory lane")
+    require(s.integer(pos, 'Items[{Slot:9b}].components."minecraft:custom_data".marker') == 73,
+            "External insertion lost item components")
+    require(s.count(source, "minecraft:dirt") == 1
+            and s.count(pos, "minecraft:dirt") == 0,
+            "External insertion bypassed the recipe filter")
+    require(s.integer(pos, "LaneProgress2") == 0,
+            "Unpowered factory advanced")
+
+    s.merge(pos, energy=4000)
+    s.sprint(160)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.integer(pos, "energy") == 0, "External input changed the FE cost")
+    # Pulling must respect disabled and input-only faces even with a result
+    # waiting. The hopper has a live empty destination throughout.
+    for route in (0, 1):
+        s.merge(pos, Side0=route)
+        s.sprint(40)
+        s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+        require(s.count(outlet, "minecraft:iron_ingot")
+                + s.count(sink, "minecraft:iron_ingot") == 0,
+                ("External extraction escaped side policy", route))
+    s.merge(pos, Side0=2)
+    s.sprint(80)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    require(s.count(outlet, "minecraft:iron_ingot") == 0
+            and s.count(sink, "minecraft:iron_ingot") == 1,
+            "External extraction did not deliver exactly one result")
+    s.sprint(160)
+    require(s.count(sink, "minecraft:iron_ingot") == 1
+            and s.count(pos, "minecraft:raw_iron") == 0
+            and s.count(source, "minecraft:dirt") == 1
+            and s.integer(pos, "energy") == 0,
+            "Repeated external transfers changed item or FE totals")
+    return {"transport": "vanilla hoppers, not AE2", "energy_debit": 4000,
+            "delivered": 1, "disabled_and_wrong_direction": "blocked",
+            "invalid_ingredient": "rejected", "input_components": "preserved"}
+
+
 def hopper_routes(s):
     pos,hopper,chest=(10,202,5),(10,201,5),(10,200,5)
     s.setblock(chest,"minecraft:chest")
@@ -720,6 +788,7 @@ CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "generator_economics":generator_economics,"power_reload":power_reload,
        "special_fuels":special_generator_fuels,"energy_link":generator_factory_link,
        "automation":automation,"processing_retry_restart":processing_retry_restart,
+       "factory_hopper_pattern":factory_hopper_pattern,
        "hopper_routes":hopper_routes,"redstone":redstone,"wireless":wireless,
        "wireless_unloaded":wireless_unloaded,
        "rainbow_network":rainbow_network,"modes_skins":modes_and_skins,"copy_reload":copy_and_reload}
