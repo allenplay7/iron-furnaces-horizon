@@ -425,6 +425,75 @@ class Dedicated:
             "disabled_input_and_output": "blocked", "input_components": "preserved"}
 
 
+
+    def factory_redstone_pause_restart(self):
+        """Exercise actual neighbour power, preserving paid factory progress."""
+        powered = "4 200 3"
+        self.command(f"setblock {powered} minecraft:air")
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:8000,RedstoneMode:1}}")
+        self.replace_factory_input(9, "raw_iron")
+
+        def checkpoint(energy, progress, remaining, mode):
+            self.condition(f"if data block {POS} {{energy:{energy},LaneProgress2:{progress},"
+                           f"LaneReserved2:{remaining},RedstoneMode:{mode}}}")
+
+        # Requires a signal: no reservation or debit while the neighbour is off.
+        self.sprint(40)
+        checkpoint(8000, 0, 0, 1)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 0)
+        self.command(f"setblock {powered} minecraft:redstone_block")
+        self.condition(f"if block {powered} minecraft:redstone_block")
+        self.sprint(57)
+        checkpoint(6575, 57, 2575, 1)
+
+        # Removing real neighbour power pauses the paid operation, including
+        # across a server restart; no input or output may change while paused.
+        self.command(f"setblock {powered} minecraft:air")
+        self.condition(f"if block {powered} minecraft:air")
+        self.sprint(200)
+        checkpoint(6575, 57, 2575, 1)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 0)
+        self.stop()
+        self.start()
+        checkpoint(6575, 57, 2575, 1)
+        self.sprint(40)
+        checkpoint(6575, 57, 2575, 1)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 0)
+        self.command(f"setblock {powered} minecraft:redstone_block")
+        self.sprint(102)
+        checkpoint(4025, 159, 25, 1)
+        self.slot(15, "iron_ingot", 0)
+        self.sprint(1)
+        checkpoint(4000, 0, 0, 1)
+        self.slot(9, "raw_iron", 0)
+        self.slot(15, "iron_ingot", 1)
+
+        # Invert the control: the same neighbour must now prevent a fresh
+        # operation, and removing it must permit exactly one further result.
+        self.command(f"data merge block {POS} {{RedstoneMode:2}}")
+        self.replace_factory_input(9, "raw_iron")
+        self.sprint(200)
+        checkpoint(4000, 0, 0, 2)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 1)
+        self.command(f"setblock {powered} minecraft:air")
+        self.sprint(159)
+        checkpoint(25, 159, 25, 2)
+        self.slot(15, "iron_ingot", 1)
+        self.sprint(1)
+        self.sprint(200)
+        checkpoint(0, 0, 0, 2)
+        self.slot(9, "raw_iron", 0)
+        self.slot(15, "iron_ingot", 2)
+        self.results["factory_redstone_pause_restart"] = {
+            "paused_progress": 57, "paused_energy": 6575, "paused_reservation": 2575,
+            "unpowered_pause_ticks": 240, "powered_inverted_pause_ticks": 200,
+            "restarts": 1, "outputs": 2, "total_energy_debit": 8000}
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -493,6 +562,7 @@ class Dedicated:
         self.factory_reservation_restart()
         self.factory_auto_split_safety()
         self.factory_storage_retry_restart()
+        self.factory_redstone_pause_restart()
 
 
 def main():
