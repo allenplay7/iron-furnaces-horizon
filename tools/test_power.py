@@ -347,6 +347,81 @@ def automation(s):
             "fuel_auto_output":"retains fuel and receiver, extracts spent bucket"}
 
 
+def processing_retry_restart(s):
+    """Exercise real storage capabilities as a stand-in for an ME pattern job.
+
+    This is NOT an AE2 integration test: the source and sink are vanilla
+    chests. Direct writes are only fixture setup; the machine must move the
+    actual recipe input and output through its normal automation path.
+    """
+    pos, source, destination = (4,200,2), (3,200,2), (5,200,2)
+    s.machine(pos, mode="factory")
+    s.setblock(source, "minecraft:chest")
+    s.setblock(destination, "minecraft:chest")
+    s.replace(source, 0, 'minecraft:raw_iron[minecraft:custom_data={marker:42}]')
+    for slot in range(27):
+        s.replace(destination, slot, "minecraft:cobblestone", 64)
+    s.merge(pos, energy=8000, Side4=0, Side5=2, AutoInput=1,
+            AutoOutput=1, AutoSplit=0)
+    s.sprint(10)
+    require(s.count(source, "minecraft:raw_iron") == 1, "Disabled input consumed pattern")
+    require(s.integer(pos, "energy") == 8000, "Disabled input spent energy")
+    s.merge(pos, Side4=1)
+    s.sprint(57)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    require(s.count(source, "minecraft:raw_iron") == 0, "Pattern input did not move")
+    marker = 'Items[{Slot:9b}].components."minecraft:custom_data".marker'
+    require(s.integer(pos, marker) == 42, "Transfer lost input components")
+    fields = ("energy", "LaneProgress2", "LaneReserved2", "Side4", "Side5",
+              "AutoInput", "AutoOutput")
+    before = {key: s.integer(pos, key) for key in fields}
+    require(before["LaneProgress2"] == 57 and before["energy"] == 6575
+            and before["LaneReserved2"] == 2575, ("Unexpected paid work", before))
+    s.call("save")
+    s.stop()
+    s.start()
+    require({key: s.integer(pos, key) for key in fields} == before,
+            "Restart changed paid progress, reservation, or routes")
+    require(s.integer(pos, marker) == 42, "Restart lost pattern input components")
+    s.sprint(102)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    s.sprint(1)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.integer(pos, "energy") == 4000, "Pattern energy debit was not exactly 4000")
+    s.sprint(200)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.count(destination, "minecraft:iron_ingot") == 0, "Full sink accepted output")
+    require(s.count(destination, "minecraft:cobblestone") == 27 * 64,
+            "Blocked transfers displaced unrelated items")
+    require(s.integer(pos, "energy") == 4000, "Output retries spent recipe energy")
+    s.call("save")
+    s.stop()
+    s.start()
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    s.merge(pos, Side5=0)
+    s.replace(destination, 0, "minecraft:air")
+    s.sprint(10)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.count(destination, "minecraft:iron_ingot") == 0, "Disabled output leaked result")
+    s.merge(pos, Side5=2)
+    s.sprint(1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    require(s.count(destination, "minecraft:iron_ingot") == 1, "Result was not delivered")
+    s.sprint(200)
+    require(s.count(destination, "minecraft:iron_ingot") == 1, "Retry duplicated result")
+    require(s.count(destination, "minecraft:cobblestone") == 26 * 64,
+            "Retry altered unrelated inventory")
+    require(s.count(pos, "minecraft:iron_ingot") == 0
+            and s.count(pos, "minecraft:raw_iron") == 0
+            and s.count(source, "minecraft:raw_iron") == 0,
+            "Pattern left duplicate items")
+    require(s.integer(pos, "energy") == 4000, "Repeated ticks charged a second operation")
+    return {"transport": "vanilla chests, not AE2", "input": 1, "delivered": 1,
+            "energy_debit": 4000, "blocked_retry_ticks": 200, "restarts": 2,
+            "disabled_input_and_output": "blocked", "input_components": "preserved until processing"}
+
+
 def hopper_routes(s):
     pos,hopper,chest=(10,202,5),(10,201,5),(10,200,5)
     s.setblock(chest,"minecraft:chest")
@@ -549,7 +624,8 @@ CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "factory_lanes":factory_lanes,"factory_safety":factory_safety,
        "generator_economics":generator_economics,"power_reload":power_reload,
        "special_fuels":special_generator_fuels,"energy_link":generator_factory_link,
-       "automation":automation,"hopper_routes":hopper_routes,"redstone":redstone,"wireless":wireless,
+       "automation":automation,"processing_retry_restart":processing_retry_restart,
+       "hopper_routes":hopper_routes,"redstone":redstone,"wireless":wireless,
        "wireless_unloaded":wireless_unloaded,
        "rainbow_network":rainbow_network,"modes_skins":modes_and_skins,"copy_reload":copy_and_reload}
 
