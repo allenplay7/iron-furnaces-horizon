@@ -410,6 +410,71 @@ def factory_reservation_restart(s):
             "results": 2, "restart": "reservation retained"}
 
 
+def factory_input_replacement(s):
+    """A component-only input change invalidates a paid factory operation.
+
+    Direct inventory fixtures exercise the runtime's fingerprint contract;
+    this is not an AE2 job or a processing-time API call.
+    """
+    pos = (4, 200, 2)
+    s.machine(pos, mode="factory")
+    s.merge(pos, energy=4000, AutoSplit=0, AutoInput=0, AutoOutput=0)
+    first = "minecraft:raw_iron[minecraft:custom_data={marker:1}]"
+    second = "minecraft:raw_iron[minecraft:custom_data={marker:2}]"
+    s.replace(pos, 9, first)
+    def snapshot():
+        return tuple(s.integer(pos, key) for key in
+                     ("energy", "LaneProgress2", "LaneReserved2"))
+    s.sprint(40)
+    require(snapshot() == (3000, 40, 3000),
+            ("Expected 1,000 FE of paid work", snapshot()))
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+
+    # Same recipe, different components. Previously paid energy is not
+    # refunded, but the old unpaid reservation must be released.
+    s.replace(pos, 9, second)
+    s.sprint(1)
+    require(snapshot() == (3000, 0, 0),
+            ("Replaced input inherited progress or reservation", snapshot()))
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    s.sprint(160)
+    require(snapshot() == (3000, 0, 0),
+            "Insufficient energy funded the replacement")
+
+    # A new full operation can start after topping up the unspent balance.
+    s.merge(pos, energy=4000)
+    s.sprint(80)
+    require(snapshot() == (2000, 80, 2000),
+            ("Replacement did not start from zero", snapshot()))
+    # Increasing count alone must not invalidate the saved fingerprint.
+    s.replace(pos, 9, second, 2)
+    s.sprint(79)
+    require(snapshot() == (25, 159, 25),
+            ("Count-only change reset paid progress", snapshot()))
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 0)
+    s.call("save")
+    s.stop()
+    s.start()
+    require(snapshot() == (25, 159, 25),
+            "Restart changed the replacement operation's paid state")
+    s.sprint(1)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(s.integer(pos, 'Items[{Slot:9b}].components."minecraft:custom_data".marker') == 2,
+            "Remaining input lost its replacement components")
+    require(snapshot() == (0, 0, 0), "Completion left energy or reserved work")
+    s.sprint(160)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 1)
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    require(snapshot() == (0, 0, 0), "Unfunded second operation advanced")
+    return {"transport": "direct fixture input, not AE2",
+            "cancelled_paid_energy": 1000, "completed_energy": 4000,
+            "output_count": 1, "remaining_input": 1,
+            "component_change": "reset", "count_change": "preserved",
+            "restart": "paid replacement state retained"}
+
+
 def power_reload(s):
     generator,factory=(4,200,2),(10,200,2)
     s.machine(generator,mode="generator")
@@ -856,6 +921,7 @@ CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "factory_tier_batches":factory_tier_batches,"factory_recipe_modes":factory_recipe_modes,
        "generator_economics":generator_economics,"power_reload":power_reload,
        "factory_reservation_restart":factory_reservation_restart,
+       "factory_input_replacement":factory_input_replacement,
        "special_fuels":special_generator_fuels,"energy_link":generator_factory_link,
        "automation":automation,"processing_retry_restart":processing_retry_restart,
        "factory_hopper_pattern":factory_hopper_pattern,
