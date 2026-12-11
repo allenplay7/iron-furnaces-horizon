@@ -494,6 +494,66 @@ class Dedicated:
             "unpowered_pause_ticks": 240, "powered_inverted_pause_ticks": 200,
             "restarts": 1, "outputs": 2, "total_energy_debit": 8000}
 
+    def ordinary_fuel_economy(self):
+        """Compare each non-batch tier with the existing local-world coal fixture."""
+        tested = []
+        for tier, _, batch in TIERS:
+            if batch != 1:
+                continue
+            self.seed(tier, count=9)
+            self.sprint(2000)
+            self.slot(0, "raw_iron", 1)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", 8)
+            self.condition(f"if data block {POS} {{BurnTime:0}}")
+            tested.append(tier)
+        self.results["ordinary_fuel_economy"] = {
+            "tiers": tested, "outputs_per_coal": 8, "remaining_input": 1}
+
+    def fuel_and_recipe_augments(self):
+        """Dedicated recipe and fuel economics; direct slot setup, not a GUI test."""
+        for augment, expected in (("speed", 4), ("fuel", 16)):
+            self.seed("iron", count=32)
+            item = f"ironfurnaces:augment_{augment}"
+            self.command(f"item replace block {POS} container.4 with {item} 1")
+            self.condition(f'if data block {POS} Items[{{Slot:4b,id:"{item}",count:1}}]')
+            self.sprint(4000)
+            self.slot(0, "raw_iron", 32 - expected)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", expected)
+            self.condition(f"if data block {POS} {{BurnTime:0}}")
+            self.results["fuel_augment_" + augment] = {
+                "outputs_per_coal": expected, "remaining_input": 32 - expected}
+
+        for mode, valid, invalid, output, recipe_name in (
+            ("smoking", "beef", "raw_iron", "cooked_beef", "cooked_beef_from_smoking"),
+            ("blasting", "raw_iron", "beef", "iron_ingot", "iron_ingot_from_blasting_raw_iron"),
+        ):
+            recipe = json.loads((self.args.resources / "data/minecraft/recipe" /
+                                 f"{recipe_name}.json").read_text(encoding="utf-8"))
+            require(recipe["type"] == f"minecraft:{mode}", recipe)
+            duration = max(1, 160 * recipe["cookingtime"] // 200)
+            self.seed("iron", count=1)
+            item = f"ironfurnaces:augment_{mode}"
+            self.command(f"item replace block {POS} container.3 with {item} 1")
+            self.condition(f'if data block {POS} Items[{{Slot:3b,id:"{item}",count:1}}]')
+            self.command(f"item replace block {POS} container.0 with minecraft:{invalid} 1")
+            self.sprint(200)
+            self.slot(0, invalid, 1)
+            self.slot(1, "coal", 1)
+            self.slot(2, output, 0)
+            self.condition(f"if data block {POS} {{BurnTime:0}}")
+            self.command(f"item replace block {POS} container.0 with minecraft:{valid} 1")
+            self.sprint(duration - 1)
+            self.slot(0, valid, 1)
+            self.slot(2, output, 0)
+            self.sprint(1)
+            self.slot(0, valid, 0)
+            self.slot(2, output, 1)
+            self.results["fuel_recipe_" + mode] = {
+                "recipe": recipe_name, "ticks": duration, "wrong_mode": "retained",
+                "wrong_mode_fuel": "preserved"}
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -563,6 +623,8 @@ class Dedicated:
         self.factory_auto_split_safety()
         self.factory_storage_retry_restart()
         self.factory_redstone_pause_restart()
+        self.ordinary_fuel_economy()
+        self.fuel_and_recipe_augments()
 
 
 def main():
