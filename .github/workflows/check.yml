@@ -23,7 +23,7 @@ jobs:
       - name: Use Horizon's pinned Rust
         run: rustup default 1.99.1
       - name: Syntax-check disposable game test harnesses
-        run: python3 -m py_compile tools/smoke.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py
+        run: python3 -m py_compile tools/smoke.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py
       - name: Test typed API adapter and machine rules
         run: python3 tools/check_v3.py --source .build/horizon --test
       - uses: actions/checkout@v4
