@@ -2,16 +2,28 @@
 
 An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryxion/Iron-Furnaces) for Horizon. It keeps the original textures, progression and credits. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [MODIFICATIONS.md](MODIFICATIONS.md).
 
+## Development and completion tracker
+
+See [the master completion checklist (#6)](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for feature parity, integration tests and upcoming releases. The 0.3.3 development candidate and [draft PRs](https://github.com/allenplay7/iron-furnaces-horizon/pulls) are not published releases. Do not assume compatibility with a moving Nightly channel.
+
 ## Choose your version
 
 Use the version that matches your Horizon installation. Do not install both versions in the same instance.
 
 | Version | Horizon requirement | Files | Download |
 | --- | --- | --- | --- |
+| **0.3.2 — unified Mod API 0.2** | Nightly pinned to `0b14f8acfd97fa2c750e42795249dcc981178ca4` (Minecraft 26.3) | single `.hmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.3.2) |
 | **0.2.0 — legacy API** | Nightly 2026-11-13, commit `9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0` | `.hmod` + `.hnmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.2.0) |
 | **0.3.1 — registry-compatible** | Nightly 2026-11-13, commit `9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0` | `.hmod` + `.hnmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.3.1) |
 
 ## Install
+
+### 0.3.2 unified package
+
+1. Select the exact compatible Horizon Nightly in the launcher.
+2. Download `ironfurnaces-0.3.2.hmod` from its release page and install it using the launcher Mods page.
+3. Enable the mod and allow the launcher to compile native code locally. No separate `.hnmod` is needed.
+4. Test in a disposable world before migrating existing saves.
 
 ### 0.2.0 legacy API
 
@@ -44,7 +56,7 @@ Optional Silver and Allthemodium recipes require mods that provide those materia
 - [0.3.1 validation](VALIDATION-0.3.md)
 - [0.2.0 validation](VALIDATION.md)
 
-The validated scope is Windows integrated-server play on the pinned Horizon builds. Dedicated servers, independent multiplayer, other operating systems and interoperability with other native mods remain unvalidated.
+Historical releases were validated within their documented scope. Development-only dedicated-server test evidence on SDK `f1bb66f353cf67f2aa4665293fc75c8d91186fc7` is tracked in [PR #5](https://github.com/allenplay7/iron-furnaces-horizon/pull/5) and [issue #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6); it does not retroactively validate published packages. Actual JEI and AE2 integration and independent multiplayer remain outstanding.
 
 ## License
 
