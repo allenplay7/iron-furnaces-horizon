@@ -191,12 +191,18 @@ jobs:
       - name: Verify runner and isolate all test paths
         run: |
           $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TEMP ("ironfurnaces-win-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          # GCC and Cargo build scripts can hit legacy Windows path limits in nested runner directories.
+          # Use the shortest existing temporary directory, with a unique job-only child.
+          $parents = @($env:RUNNER_TEMP, [IO.Path]::GetTempPath()) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') } | Sort-Object -Property Length
+          $parent = @($parents)[0]
+          if (!$parent) { throw 'No existing scratch parent' }
+          $root = Join-Path $parent ("if-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          Write-Host "Isolated Windows scratch path length: $($root.Length)"
           if (Test-Path -LiteralPath $root) { throw 'Expected fresh scratch directory' }
           New-Item -ItemType Directory -Path $root | Out-Null
           "TEST_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $paths = @{
-            HORIZON_HOME = 'home'; HORIZON_LAUNCHER_HOME = 'launcher-home'
+            HORIZON_HOME = 'home'; HORIZON_LAUNCHER_HOME = 'l'
             HORIZON_LAUNCHER_LOCATION_FILE = 'launcher-location.json'
             HORIZON_LAUNCHER_TRASH = 'trash'; HORIZON_LAUNCHER_CLIPBOARD = 'clipboard'
             HORIZON_LAUNCHER_DESKTOP = 'desktop'; HORIZON_CONTROL = 'control.json'
@@ -393,7 +399,19 @@ jobs:
           # Explicit inherited pipes also preserve CLI diagnostics in the service runner.
           # The launcher uses an isolated account-free home; exclude sensitive diagnostic lines.
           python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
-          if ($LASTEXITCODE -ne 0) { throw 'Windows native client build failed' }
+          $buildExit = $LASTEXITCODE
+          if ($buildExit -ne 0) {
+            # Inspect only the managed scratch toolchain, never the user's toolchain or credentials.
+            $rust = Join-Path $env:HORIZON_LAUNCHER_HOME 'rust'
+            if (Test-Path -LiteralPath $rust -PathType Container) {
+              $plugins = @(Get-ChildItem -LiteralPath $rust -Recurse -File -Filter liblto_plugin.dll -ErrorAction SilentlyContinue)
+              Write-Host "Managed MinGW LTO plugin files found: $($plugins.Count)"
+              foreach ($plugin in $plugins) {
+                Write-Host "Managed LTO plugin path length: $($plugin.FullName.Length)"
+              }
+            }
+            throw "Windows native client build failed ($buildExit)"
+          }
           $records = @(Get-ChildItem "$env:HORIZON_LAUNCHER_HOME/versions" -Recurse -File -Filter native-mods.json)
           if ($records.Count -ne 1) { throw 'Expected exactly one client build record' }
           $record = Get-Content $records[0].FullName -Raw | ConvertFrom-Json
