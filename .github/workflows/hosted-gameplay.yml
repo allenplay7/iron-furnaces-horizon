@@ -384,6 +384,8 @@ jobs:
             throw 'Launcher diagnostic wrapper failed output filtering or exit-code propagation'
           }
           Write-Host 'Standalone wrapper smoke test passed.'
+          # The probe intentionally returns 7; GitHub's PowerShell shell otherwise propagates it.
+          exit 0
       - name: Build exact native Windows client
         id: win_client
         run: |
