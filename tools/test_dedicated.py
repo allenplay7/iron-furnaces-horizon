@@ -1071,6 +1071,76 @@ class Dedicated:
             "restarts": 1, "delivered": "2 iron_ingot", "duplicate_check_ticks": 160,
         }
 
+    def hopper_output_backpressure_restart(self):
+        """Actual hopper/chest backpressure, with output retried after reopen."""
+        furnace, top, fuel = "14 202 12", "14 203 12", "13 202 12"
+        bottom, sink = "14 201 12", "14 200 12"
+        for pos, block in (
+            (sink, "minecraft:chest"),
+            (bottom, "minecraft:hopper[facing=down]"),
+            (furnace, "ironfurnaces:copper_furnace"),
+            (top, "minecraft:hopper[facing=down]"),
+            (fuel, "minecraft:hopper[facing=east]"),
+        ):
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        self.command(f"data merge block {furnace} {{Side0:2,Side1:1,Side2:4,Side3:4,Side4:4,Side5:4,AutoInput:0,AutoOutput:0}}")
+        for pos, size in ((bottom, 5), (sink, 27)):
+            for slot in range(size):
+                self.command(f"item replace block {pos} container.{slot} with minecraft:cobblestone 64")
+                self.slot(slot, "cobblestone", 64, pos)
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron 2")
+        self.command(f"item replace block {fuel} container.0 with minecraft:coal 1")
+        self.sprint(600)
+        self.slot(0, "raw_iron", 0, top)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(2, "iron_ingot", 2, furnace)
+
+        def full_transport():
+            for pos, size in ((bottom, 5), (sink, 27)):
+                for slot in range(size):
+                    self.slot(slot, "cobblestone", 64, pos)
+            self.slot(2, "iron_ingot", 2, furnace)
+
+        full_transport()
+        self.stop()
+        self.start()
+        full_transport()
+        self.sprint(80)
+        full_transport()
+
+        # Free one hopper slot but leave the destination full. Both ingots
+        # may move into the hopper, but cannot reach the chest yet.
+        self.command(f"item replace block {bottom} container.0 with minecraft:air")
+        self.sprint(80)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 2, bottom)
+        self.stop()
+        self.start()
+        self.slot(0, "iron_ingot", 2, bottom)
+        self.slot(2, "iron_ingot", 0, furnace)
+        # Admit exactly one ingot at a time; do not clear the destination.
+        for remaining in (1, 0):
+            self.command(f"item replace block {sink} container.0 with minecraft:iron_ingot 63")
+            self.sprint(80)
+            self.slot(0, "iron_ingot", 64, sink)
+            self.slot(0, "iron_ingot", remaining, bottom)
+            self.slot(2, "iron_ingot", 0, furnace)
+        self.sprint(160)
+        self.slot(0, "iron_ingot", 64, sink)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.slot(2, "iron_ingot", 0, furnace)
+        for pos, size in ((bottom, 5), (sink, 27)):
+            for slot in range(1, size):
+                self.slot(slot, "cobblestone", 64, pos)
+        self.results["hopper_output_backpressure_restart"] = {
+            "transport": "real vanilla hoppers and chest, not AE2",
+            "retained_in_furnace": 2, "retained_in_hopper": 2,
+            "restarts": 2, "delivered": 2, "destination_capacity_per_retry": 1,
+            "duplicate_check_ticks": 160,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -1104,6 +1174,7 @@ class Dedicated:
         self.hopper_blasting_recipe_filter()
         self.hopper_wet_sponge_remainder()
         self.hopper_component_identity_restart()
+        self.hopper_output_backpressure_restart()
         self.blocked_and_capacity()
         self.recipe_remainders()
         self.factory_tier_batches()
