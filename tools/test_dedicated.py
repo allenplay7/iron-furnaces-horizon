@@ -228,10 +228,11 @@ class Dedicated:
             self.slot(1, remainder, 1)
             self.results["remainder_" + input_item] = {"output": output_item, "fuel_remainder": remainder}
 
-    def factory_fixture(self, recipe_mode=None):
+    def factory_fixture(self, recipe_mode=None, *, tier="iron"):
         """Install augments via server commands; not a player UI or AE2 test."""
         self.command(f"setblock {POS} minecraft:air")
-        self.command(f"setblock {POS} ironfurnaces:iron_furnace")
+        self.command(f"setblock {POS} ironfurnaces:{tier}_furnace")
+        self.condition(f"if block {POS} ironfurnaces:{tier}_furnace")
         self.sprint(1)
         for slot, augment in [(5, "factory")] + ([(3, recipe_mode)] if recipe_mode else []):
             item = f"ironfurnaces:augment_{augment}"
@@ -243,6 +244,52 @@ class Dedicated:
     def replace_factory_input(self, slot, item):
         self.command(f"item replace block {POS} container.{slot} with minecraft:{item} 1")
         self.slot(slot, item, 1)
+
+    def factory_tier_batches(self):
+        """Real powered lanes across all tiers, using the existing Java timing baseline."""
+        found = {}
+        for tier, ticks, batch in TIERS:
+            self.factory_fixture(tier=tier)
+            self.command(f"data merge block {POS} {{energy:3999}}")
+            self.command(f"item replace block {POS} container.9 with minecraft:raw_iron 64")
+            self.slot(9, "raw_iron", 64)
+            self.sprint(2)
+            self.slot(9, "raw_iron", 64)
+            self.slot(15, "iron_ingot", 0)
+            self.condition(f"if data block {POS} {{energy:3999,LaneProgress2:0,LaneReserved2:0}}")
+            self.command(f"data merge block {POS} {{energy:4000}}")
+            if ticks > 1:
+                self.sprint(ticks - 1)
+                self.slot(15, "iron_ingot", 0)
+                self.condition(f"if data block {POS} {{LaneProgress2:{ticks - 1}}}")
+                stored = self.number(f"data get block {POS} energy",
+                                     r"has the following block data: (-?\d+)")
+                reserved = self.number(f"data get block {POS} LaneReserved2",
+                                       r"has the following block data: (-?\d+)")
+                require(0 < stored == reserved < 4000, (tier, stored, reserved))
+            self.sprint(1)
+            self.slot(9, "raw_iron", 64 - batch)
+            self.slot(15, "iron_ingot", batch)
+            self.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0}}")
+            self.sprint(2)
+            self.slot(9, "raw_iron", 64 - batch)
+            self.slot(15, "iron_ingot", batch)
+            found[tier] = {"ticks": ticks, "batch": batch, "energy_debit": 4000}
+        self.factory_fixture(tier="million")
+        self.command(f"data merge block {POS} {{energy:4000}}")
+        self.command(f"item replace block {POS} container.9 with minecraft:raw_iron 64")
+        self.command(f"item replace block {POS} container.15 with minecraft:iron_ingot 63")
+        self.slot(9, "raw_iron", 64)
+        self.slot(15, "iron_ingot", 63)
+        self.sprint(20)
+        self.slot(9, "raw_iron", 63)
+        self.slot(15, "iron_ingot", 64)
+        self.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0}}")
+        self.sprint(20)
+        self.slot(9, "raw_iron", 63)
+        self.slot(15, "iron_ingot", 64)
+        found["capacity_limited"] = {"input_consumed": 1, "output_added": 1, "energy_debit": 4000}
+        self.results["factory_tier_batches"] = found
 
     def factory_recipe_modes(self):
         """Actual powered recipe selection, timing and rejection on the server."""
@@ -768,6 +815,7 @@ class Dedicated:
         self.hoppers()
         self.blocked_and_capacity()
         self.recipe_remainders()
+        self.factory_tier_batches()
         self.factory_recipe_modes()
         self.factory_reservation_restart()
         self.factory_auto_split_safety()
