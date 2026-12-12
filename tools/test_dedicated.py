@@ -822,11 +822,11 @@ class Dedicated:
         Seed the three inventory states explicitly; extraction uses real
         vanilla hoppers and the native sided ITEMS handler.
         """
-        furnace, bottom, sink = "12 202 10", "12 201 10", "12 200 10"
-        # Reuse the isolated hopper fixture, but reset its furnace and sink.
-        for pos, block in ((furnace, "ironfurnaces:copper_furnace"),
-                           (sink, "minecraft:chest")):
-            self.command(f"setblock {pos} minecraft:air")
+        furnace, bottom, sink = "10 202 12", "10 201 12", "10 200 12"
+        # Fresh fixture in the forced chunk; no dropped stacks from the
+        # preceding hopper regression can contaminate this inventory.
+        for pos, block in ((sink, "minecraft:chest"), (bottom, "minecraft:hopper[facing=down]"),
+                           (furnace, "ironfurnaces:copper_furnace")):
             self.command(f"setblock {pos} {block}")
             self.condition(f"if block {pos} {block}")
         self.sprint(1)
