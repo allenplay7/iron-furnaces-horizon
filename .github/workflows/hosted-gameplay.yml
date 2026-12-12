@@ -217,8 +217,15 @@ jobs:
           path: .build/horizon
           persist-credentials: false
       - name: Verify signed portable launcher and exact Windows Nightly
-        shell: bash
+        # Invoke Git for Windows explicitly; System32 bash.exe is WSL, not Git Bash.
         run: |
+          $ErrorActionPreference = 'Stop'
+          $git = (Get-Command git.exe -ErrorAction Stop).Source
+          $bash = Join-Path (Split-Path (Split-Path $git -Parent) -Parent) 'bin/bash.exe'
+          if (!(Test-Path -LiteralPath $bash -PathType Leaf)) { throw 'Git for Windows Bash is required' }
+          $script = Join-Path $env:TEST_ROOT 'verify-release.sh'
+          $body = @'
+          export PATH="/usr/bin:/mingw64/bin:$PATH"
           set -euo pipefail
           root=$(cygpath -u "$TEST_ROOT")
           launcher_home=$(cygpath -u "$HORIZON_LAUNCHER_HOME")
@@ -266,6 +273,10 @@ jobs:
           git -C .build/horizon show HEAD:research-lock.json | cmp - "$base/research-lock.json"
           touch "$base/.installed"
           printf 'HORIZON_BASE=%s\nLAUNCHER_EXE=%s\n' "$(cygpath -w "$base")" "$(cygpath -w "${launchers[0]}")" >> "$GITHUB_ENV"
+          '@
+          [IO.File]::WriteAllText($script, ($body.Replace("`r`n", "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+          & $bash --noprofile --norc ($script.Replace('\','/'))
+          if ($LASTEXITCODE -ne 0) { throw "Signed release verification failed ($LASTEXITCODE)" }
       - name: Prepare pinned Minecraft inputs without account access
         run: |
           python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
