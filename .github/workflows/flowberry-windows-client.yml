@@ -10,6 +10,8 @@ jobs:
     if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/ci/flowberry-windows-client' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
     timeout-minutes: 25
+    env:
+      FLOWBERRY_HORIZON_LAUNCHER: ${{ vars.FLOWBERRY_HORIZON_LAUNCHER }}
     steps:
       - uses: actions/checkout@v4
         with:

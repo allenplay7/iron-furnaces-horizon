@@ -1,5 +1,6 @@
 """Smoke test a pinned native client through the signed-in local launcher."""
 import argparse
+import getpass
 import json
 import os
 from pathlib import Path
@@ -72,9 +73,21 @@ class Flowberry(Session):
 
 
 def find_launcher():
-    for value in (os.environ.get("HORIZON_LAUNCHER_EXE"), shutil.which("horizon-launcher.exe")):
+    account = getpass.getuser().lower()
+    service = account in {"system", "localsystem", "local service", "network service"}
+    for value in (os.environ.get("FLOWBERRY_HORIZON_LAUNCHER"),
+                  os.environ.get("HORIZON_LAUNCHER_EXE"), shutil.which("horizon-launcher.exe")):
         if value and Path(value).is_file():
             return Path(value).resolve()
+    if os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Horizon\Launcher") as key:
+                installed = Path(winreg.QueryValueEx(key, "InstallDir")[0]) / "horizon-launcher.exe"
+                if installed.is_file():
+                    return installed.resolve()
+        except OSError:
+            pass
     for root in (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA")):
         if not root:
             continue
@@ -83,7 +96,9 @@ def find_launcher():
             program = Path(root) / subdir / "horizon-launcher.exe"
             if program.is_file():
                 return program.resolve()
-    raise RuntimeError("Local launcher not found. Set HORIZON_LAUNCHER_EXE for the runner account.")
+    if service:
+        raise RuntimeError("Local launcher not found. The runner is using a Windows service account; use an account with its own Horizon installation and sign-in.")
+    raise RuntimeError("Local launcher not found. Set the FLOWBERRY_HORIZON_LAUNCHER repository variable to its full .exe path.")
 
 
 def run(options, evidence):
