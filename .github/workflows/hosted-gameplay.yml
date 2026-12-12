@@ -212,12 +212,58 @@ jobs:
           }
           if (!$root) { throw 'Flowberry needs a writable job-only scratch parent allowing a root path of 40 characters or less; no system settings changed' }
           Write-Host "Isolated Windows scratch path length: $($root.Length)"
+          # Mark the fresh root before any downloads so even a failed setup can clean it.
+          $env:TEST_ROOT = $root
+          "TEST_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $owner = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+          [IO.File]::WriteAllText((Join-Path $root '.ironfurnaces-ci-owner'), $owner)
+          # Reclaim only exact, previously completed Flowberry job roots with matching
+          # workflow-script and SDK provenance. No wildcard deletion or user paths.
+          $cleanup = @'
+          import json, os, pathlib, shutil, stat
+          import sys
+          assert sys.version_info >= (3, 11), "Python 3.11+ required for cleanup"
+          root = pathlib.Path(os.environ["TEST_ROOT"])
+          drive = pathlib.Path(root.anchor)
+          pin = os.environ["HORIZON_PIN"]
+          def plain(path):
+              try:
+                  return not (path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+              except FileNotFoundError:
+                  return False
+          # These runs completed before this change; all used the short-root workflow.
+          for run in (48965963853, 48971431841, 48976974839, 48988158504,
+                      48993908690, 49000262179, 49006803302, 49013144812):
+              p = drive / f"if-{run}-1"
+              script = p / "verify-release.sh"
+              index = p / "nightly-download" / "sdk.json"
+              if p == root or not all(plain(x) for x in (p, script, index.parent, index)):
+                  continue
+              if not p.is_dir() or not script.is_file() or not index.is_file():
+                  continue
+              try:
+                  body = script.read_text(encoding="utf-8")
+                  sdk = json.loads(index.read_text(encoding="utf-8"))
+              except (OSError, ValueError):
+                  continue
+              if ('root=$(cygpath -u "$TEST_ROOT")' not in body or
+                  'verify_release "$root/nightly-download" nightly "$HORIZON_TAG"' not in body or
+                  sdk.get("build", {}).get("commit") != pin):
+                  continue
+              shutil.rmtree(p)  # Python 3.11 does not traverse Windows directory junctions.
+              print(f"Removed completed isolated Flowberry scratch run {run}.")
+          free = shutil.disk_usage(root).free
+          print(f"Free scratch space: {free / 2**30:.1f} GiB")
+          if free < 15 * 2**30:
+              raise SystemExit("Insufficient isolated scratch space (15 GiB conservative preflight); no user files removed.")
+          '@
+          $cleanup | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Scratch cleanup/preflight failed; no native build attempted' }
           # Also isolate temporary compiler files; no global environment or policy changes.
           $jobTemp = Join-Path $root 'tmp'
           New-Item -ItemType Directory -Path $jobTemp | Out-Null
           "TEMP=$jobTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "TMP=$jobTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "TEST_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $paths = @{
             HORIZON_HOME = 'home'; HORIZON_LAUNCHER_HOME = 'l'
             HORIZON_LAUNCHER_LOCATION_FILE = 'launcher-location.json'
@@ -475,3 +521,25 @@ jobs:
               $summary | ConvertTo-Json -Depth 20
             }
           }
+      - name: Remove this job's marked disposable Windows scratch
+        if: always()
+        run: |
+          if (!$env:TEST_ROOT) { exit 0 }
+          $cleanup = @'
+          import os, pathlib, shutil, stat
+          root = pathlib.Path(os.environ["TEST_ROOT"])
+          expected_name = "if-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+          expected_owner = "/".join(os.environ[k] for k in ("GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+          if not root.exists():
+              raise SystemExit(0)
+          marker = root / ".ironfurnaces-ci-owner"
+          def plain(p):
+              return not (p.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+          if (not root.is_absolute() or root.name != expected_name or not plain(root) or
+              not marker.is_file() or not plain(marker) or marker.read_text(encoding="utf-8") != expected_owner):
+              raise SystemExit("Refusing to remove unverified scratch root.")
+          shutil.rmtree(root)
+          print("Removed this job's marked disposable Windows scratch.")
+          '@
+          $cleanup | python -
+          exit $LASTEXITCODE
