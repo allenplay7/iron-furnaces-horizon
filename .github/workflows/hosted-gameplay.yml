@@ -313,35 +313,73 @@ jobs:
         run: |
           python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Minecraft input preparation failed' }
-          & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar"
+          & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar" --java-home "$env:JAVA_HOME"
           if ($LASTEXITCODE -ne 0) { throw 'Horizon preparation failed; check Java/runtime availability' }
           $resources = "$env:HORIZON_BASE/.local/horizon-client/26.3"
           foreach ($file in @('horizon-resources.json','facts.json','block-tags.json','registries.json','commands.json')) {
             if (!(Test-Path -LiteralPath "$resources/$file" -PathType Leaf)) { throw "Missing prepared resource: $file" }
           }
           "RESOURCES=$resources" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build exact native Windows server and client
+      - name: Package and inspect signed Windows SDK route availability
         run: |
+          $ErrorActionPreference = 'Stop'
           python tools/package_v3.py
           if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
-          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
-          if ($LASTEXITCODE -ne 0) { throw 'Windows native server build failed' }
-          $server = Get-Content "$env:TEST_ROOT/export/native-mods.json" -Raw | ConvertFrom-Json
-          if ($server.horizon -ne $env:HORIZON_PIN -or $server.target -ne 'server') { throw 'Wrong server build provenance' }
-          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --version $env:HORIZON_TAG --trust-native-code
+          $package = (Resolve-Path 'dist/ironfurnaces-0.3.3.hmod').Path
+          $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = (Get-Content -LiteralPath "$package.sha256" -Raw).Split(' ')[0]
+          if ($actual -ne $expected) { throw 'Package checksum mismatch' }
+          $bundle = Join-Path $env:TEST_ROOT 'exact-package'
+          python -m zipfile -e $package $bundle
+          if ($LASTEXITCODE -ne 0) { throw 'Package extraction failed' }
+          "EXACT_BUNDLE=$bundle" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Exact Windows package SHA-256: $actual"
+          # sdk.json was already authenticated and hash-checked above.
+          $sdk = Get-Content -LiteralPath "$env:TEST_ROOT/nightly-download/sdk.json" -Raw | ConvertFrom-Json
+          if ($sdk.build.commit -ne $env:HORIZON_PIN) { throw 'Wrong SDK index' }
+          foreach ($side in @('client','server')) {
+            $suffix = if ($side -eq 'server') { '-server' } else { '' }
+            foreach ($kind in $sdk.inputs.routes.engine.sdk) {
+              $name = "$kind-x86_64-pc-windows-gnu$suffix.tar.xz"
+              $listed = $null -ne $sdk.assets.PSObject.Properties[$name]
+              Write-Host "Signed SDK engine route ${side}: $name listed=$listed"
+            }
+          }
+      - name: Build exact native Windows client
+        id: win_client
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Python waits for Windows GUI-subsystem executables even when PowerShell does not.
+          python -c 'import subprocess,sys; sys.exit(subprocess.call(sys.argv[1:]))' $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
           if ($LASTEXITCODE -ne 0) { throw 'Windows native client build failed' }
           $records = @(Get-ChildItem "$env:HORIZON_LAUNCHER_HOME/versions" -Recurse -File -Filter native-mods.json)
           if ($records.Count -ne 1) { throw 'Expected exactly one client build record' }
           $record = Get-Content $records[0].FullName -Raw | ConvertFrom-Json
           if ($record.horizon -ne $env:HORIZON_PIN -or $record.target -ne 'client') { throw 'Wrong client build provenance' }
-          "CLIENT_EXE=$(Join-Path $records[0].DirectoryName 'horizon-client.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host 'Pinned Windows server/client compile checks passed (not gameplay).'
+          $client = Join-Path $records[0].DirectoryName 'horizon-client.exe'
+          if (!(Test-Path -LiteralPath $client -PathType Leaf)) { throw 'Client executable missing' }
+          "CLIENT_EXE=$client" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Play disposable integrated Windows regressions (headless)
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/integrated-scenario" --only processing_retry_restart
+          exit $LASTEXITCODE
+      - name: Build exact native Windows dedicated server
+        id: win_server
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -c 'import subprocess,sys; sys.exit(subprocess.call(sys.argv[1:]))' $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native server build failed' }
+          $server = Get-Content "$env:TEST_ROOT/export/native-mods.json" -Raw | ConvertFrom-Json
+          if ($server.horizon -ne $env:HORIZON_PIN -or $server.target -ne 'server') { throw 'Wrong server build provenance' }
       - name: Play disposable loopback client scenario
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' && steps.win_server.outcome == 'success' }}
         run: |
           python -u tools/test_hosted_client.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --client "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/client-scenario"
           exit $LASTEXITCODE
       - name: Play disposable dedicated Windows regressions
-        if: ${{ !cancelled() && env.CLIENT_EXE != '' }}
+        if: ${{ !cancelled() && steps.win_server.outcome == 'success' }}
         run: |
           python -u tools/test_dedicated.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/scenario"
           exit $LASTEXITCODE
@@ -349,7 +387,7 @@ jobs:
         if: always()
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
-          foreach ($case in @('client-scenario','scenario')) {
+          foreach ($case in @('client-scenario','scenario','integrated-scenario')) {
             $file = Join-Path $env:TEST_ROOT "$case/results.json"
             if (Test-Path -LiteralPath $file) {
               $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
