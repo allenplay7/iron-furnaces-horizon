@@ -1,0 +1,50 @@
+name: Flowberry Windows Horizon client
+on:
+  push:
+    branches: [ci/flowberry-windows-client]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-client:
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/ci/flowberry-windows-client' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, windows, flowberry-windows]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Find the installed Horizon launcher
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $command = Get-Command horizon-launcher.exe -ErrorAction SilentlyContinue
+          $choices = @(
+            $env:HORIZON_LAUNCHER_EXE
+            $(if ($command) { $command.Source })
+            (Join-Path $env:LOCALAPPDATA 'Programs\Horizon\horizon-launcher.exe')
+            (Join-Path $env:LOCALAPPDATA 'Programs\Horizon Launcher\horizon-launcher.exe')
+            (Join-Path $env:LOCALAPPDATA 'Horizon Launcher\horizon-launcher.exe')
+            (Join-Path $env:LOCALAPPDATA 'horizon-launcher\horizon-launcher.exe')
+          )
+          $launcher = $choices | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+          if (-not $launcher) { throw 'The Windows runner account cannot locate Horizon Launcher. Define HORIZON_LAUNCHER_EXE or place it on the runner account PATH.' }
+          Add-Content $env:GITHUB_ENV "FLOWBERRY_LAUNCHER=$launcher"
+          Write-Output 'Local Horizon Launcher found.'
+      - name: Build and play a disposable Iron Furnaces instance
+        shell: powershell
+        run: |
+          python tools/package_v3.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $runDir = Join-Path $env:RUNNER_TEMP "ironfurnaces-client-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          python -u tools/test_flowberry_client.py --launcher "$env:FLOWBERRY_LAUNCHER" --content .build/migration-v3/mod --run-dir "$runDir" --evidence "$env:GITHUB_WORKSPACE\flowberry-result.json"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flowberry-client-evidence
+          path: flowberry-result.json
+          if-no-files-found: ignore
