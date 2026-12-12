@@ -182,7 +182,7 @@ jobs:
       HORIZON_NO_DISCORD: '1'
     defaults:
       run:
-        shell: pwsh
+        shell: powershell
     steps:
       - name: Verify runner and isolate all test paths
         run: |
@@ -190,7 +190,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP ("ironfurnaces-win-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
           if (Test-Path -LiteralPath $root) { throw 'Expected fresh scratch directory' }
           New-Item -ItemType Directory -Path $root | Out-Null
-          "TEST_ROOT=$root" >> $env:GITHUB_ENV
+          "TEST_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $paths = @{
             HORIZON_HOME = 'home'; HORIZON_LAUNCHER_HOME = 'launcher-home'
             HORIZON_LAUNCHER_LOCATION_FILE = 'launcher-location.json'
@@ -199,7 +199,7 @@ jobs:
             XDG_DATA_HOME = 'data'; XDG_CONFIG_HOME = 'config'; XDG_CACHE_HOME = 'cache'
           }
           foreach ($key in $paths.Keys) {
-            "$key=$(Join-Path $root $paths[$key])" >> $env:GITHUB_ENV
+            "$key=$(Join-Path $root $paths[$key])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
           python -c "import sys; assert sys.version_info >= (3, 11); print(sys.version.split()[0])"
           if ($LASTEXITCODE -ne 0) { throw 'Python 3.11+ is required on the Windows runner' }
@@ -261,7 +261,7 @@ jobs:
           test -f "$root/unpacked/horizon-windows-x64/horizon-prepare.exe"
           mkdir -p "$(dirname "$base")"
           mv "$root/unpacked/horizon-windows-x64" "$base"
-          cmp .build/horizon/research-lock.json "$base/research-lock.json"
+          git -C .build/horizon show HEAD:research-lock.json | cmp - "$base/research-lock.json"
           touch "$base/.installed"
           printf 'HORIZON_BASE=%s\nLAUNCHER_EXE=%s\n' "$(cygpath -w "$base")" "$(cygpath -w "${launchers[0]}")" >> "$GITHUB_ENV"
       - name: Prepare pinned Minecraft inputs without account access
@@ -274,7 +274,7 @@ jobs:
           foreach ($file in @('horizon-resources.json','facts.json','block-tags.json','registries.json','commands.json')) {
             if (!(Test-Path -LiteralPath "$resources/$file" -PathType Leaf)) { throw "Missing prepared resource: $file" }
           }
-          "RESOURCES=$resources" >> $env:GITHUB_ENV
+          "RESOURCES=$resources" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build exact native Windows server and client
         run: |
           python tools/package_v3.py
@@ -289,7 +289,7 @@ jobs:
           if ($records.Count -ne 1) { throw 'Expected exactly one client build record' }
           $record = Get-Content $records[0].FullName -Raw | ConvertFrom-Json
           if ($record.horizon -ne $env:HORIZON_PIN -or $record.target -ne 'client') { throw 'Wrong client build provenance' }
-          "CLIENT_EXE=$(Join-Path $records[0].DirectoryName 'horizon-client.exe')" >> $env:GITHUB_ENV
+          "CLIENT_EXE=$(Join-Path $records[0].DirectoryName 'horizon-client.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host 'Pinned Windows server/client compile checks passed (not gameplay).'
       - name: Play disposable loopback client scenario
         run: |
