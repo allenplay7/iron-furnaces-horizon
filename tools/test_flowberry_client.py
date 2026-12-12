@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
 from types import SimpleNamespace
@@ -70,7 +71,23 @@ class Flowberry(Session):
         self.call("fill", -2, 199, -2, 6, 199, 4, "minecraft:bedrock")
 
 
+def find_launcher():
+    for value in (os.environ.get("HORIZON_LAUNCHER_EXE"), shutil.which("horizon-launcher.exe")):
+        if value and Path(value).is_file():
+            return Path(value).resolve()
+    for root in (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA")):
+        if not root:
+            continue
+        for subdir in ("Programs/Horizon", "Programs/Horizon Launcher",
+                       "Horizon Launcher", "horizon-launcher"):
+            program = Path(root) / subdir / "horizon-launcher.exe"
+            if program.is_file():
+                return program.resolve()
+    raise RuntimeError("Local launcher not found. Set HORIZON_LAUNCHER_EXE for the runner account.")
+
+
 def run(options, evidence):
+    options.launcher = options.launcher or find_launcher()
     home = Path(os.environ.get("HORIZON_LAUNCHER_HOME") or
                 (Path(os.environ["APPDATA"]) / "horizon-launcher"))
     base = home / "versions" / BASE
@@ -112,7 +129,8 @@ def run(options, evidence):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("launcher", "content", "run-dir", "evidence"):
+    parser.add_argument("--launcher", type=lambda p: Path(p).resolve())
+    for field in ("content", "run-dir", "evidence"):
         parser.add_argument("--" + field, type=lambda p: Path(p).resolve(), required=True)
     opts = parser.parse_args()
     data = {"sdk": PIN, "stage": "preflight", "status": "failed"}
