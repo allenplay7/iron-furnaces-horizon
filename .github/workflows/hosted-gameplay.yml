@@ -280,6 +280,135 @@ jobs:
           [IO.File]::WriteAllText($script, ($body.Replace("`r`n", "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
           & $bash --noprofile --norc ($script.Replace('\','/'))
           if ($LASTEXITCODE -ne 0) { throw "Signed release verification failed ($LASTEXITCODE)" }
+      - name: Provision verified portable Java 25 in scratch directory
+        # Do not install an MSI or change the owner's existing JDK, registry or Maven settings.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $uri = 'https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse'
+          $assets = @(Invoke-RestMethod -Uri $uri)
+          if ($assets.Count -ne 1) { throw 'Expected one official Temurin 25 Windows x64 JDK' }
+          $asset = $assets[0]
+          $package = $asset.binary.package
+          if ($asset.binary.architecture -ne 'x64' -or $asset.binary.os -ne 'windows' -or $asset.binary.image_type -ne 'jdk' -or $asset.version.major -ne 25) { throw 'Unexpected JDK metadata' }
+          if ($package.link -notmatch '^https://github\.com/adoptium/temurin25-binaries/releases/download/' -or $package.name -notmatch '\.zip        run: |
+          python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Minecraft input preparation failed' }
+          & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar"
+          if ($LASTEXITCODE -ne 0) { throw 'Horizon preparation failed; check Java/runtime availability' }
+          $resources = "$env:HORIZON_BASE/.local/horizon-client/26.3"
+          foreach ($file in @('horizon-resources.json','facts.json','block-tags.json','registries.json','commands.json')) {
+            if (!(Test-Path -LiteralPath "$resources/$file" -PathType Leaf)) { throw "Missing prepared resource: $file" }
+          }
+          "RESOURCES=$resources" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build exact native Windows server and client
+        run: |
+          python tools/package_v3.py
+          if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
+          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native server build failed' }
+          $server = Get-Content "$env:TEST_ROOT/export/native-mods.json" -Raw | ConvertFrom-Json
+          if ($server.horizon -ne $env:HORIZON_PIN -or $server.target -ne 'server') { throw 'Wrong server build provenance' }
+          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native client build failed' }
+          $records = @(Get-ChildItem "$env:HORIZON_LAUNCHER_HOME/versions" -Recurse -File -Filter native-mods.json)
+          if ($records.Count -ne 1) { throw 'Expected exactly one client build record' }
+          $record = Get-Content $records[0].FullName -Raw | ConvertFrom-Json
+          if ($record.horizon -ne $env:HORIZON_PIN -or $record.target -ne 'client') { throw 'Wrong client build provenance' }
+          "CLIENT_EXE=$(Join-Path $records[0].DirectoryName 'horizon-client.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host 'Pinned Windows server/client compile checks passed (not gameplay).'
+      - name: Play disposable loopback client scenario
+        run: |
+          python -u tools/test_hosted_client.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --client "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/client-scenario"
+          exit $LASTEXITCODE
+      - name: Play disposable dedicated Windows regressions
+        if: ${{ !cancelled() && env.CLIENT_EXE != '' }}
+        run: |
+          python -u tools/test_dedicated.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/scenario"
+          exit $LASTEXITCODE
+      - name: Report gameplay evidence without logs or credentials
+        if: always()
+        run: |
+          if (!$env:TEST_ROOT) { exit 0 }
+          foreach ($case in @('client-scenario','scenario')) {
+            $file = Join-Path $env:TEST_ROOT "$case/results.json"
+            if (Test-Path -LiteralPath $file) {
+              $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+              $summary = [ordered]@{classification=$result.classification; status=$result.status; sdk=$env:HORIZON_PIN}
+              foreach ($key in @('engine_sha256','server_sha256','client_sha256','joined','synchronized_hotbar','cases')) {
+                if ($null -ne $result.$key) { $summary[$key] = $result.$key }
+              }
+              $summary | ConvertTo-Json -Depth 20
+            }
+          }
+ -or $package.checksum -notmatch '^[0-9a-fA-F]{64}        run: |
+          python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Minecraft input preparation failed' }
+          & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar"
+          if ($LASTEXITCODE -ne 0) { throw 'Horizon preparation failed; check Java/runtime availability' }
+          $resources = "$env:HORIZON_BASE/.local/horizon-client/26.3"
+          foreach ($file in @('horizon-resources.json','facts.json','block-tags.json','registries.json','commands.json')) {
+            if (!(Test-Path -LiteralPath "$resources/$file" -PathType Leaf)) { throw "Missing prepared resource: $file" }
+          }
+          "RESOURCES=$resources" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build exact native Windows server and client
+        run: |
+          python tools/package_v3.py
+          if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
+          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native server build failed' }
+          $server = Get-Content "$env:TEST_ROOT/export/native-mods.json" -Raw | ConvertFrom-Json
+          if ($server.horizon -ne $env:HORIZON_PIN -or $server.target -ne 'server') { throw 'Wrong server build provenance' }
+          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native client build failed' }
+          $records = @(Get-ChildItem "$env:HORIZON_LAUNCHER_HOME/versions" -Recurse -File -Filter native-mods.json)
+          if ($records.Count -ne 1) { throw 'Expected exactly one client build record' }
+          $record = Get-Content $records[0].FullName -Raw | ConvertFrom-Json
+          if ($record.horizon -ne $env:HORIZON_PIN -or $record.target -ne 'client') { throw 'Wrong client build provenance' }
+          "CLIENT_EXE=$(Join-Path $records[0].DirectoryName 'horizon-client.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host 'Pinned Windows server/client compile checks passed (not gameplay).'
+      - name: Play disposable loopback client scenario
+        run: |
+          python -u tools/test_hosted_client.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --client "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/client-scenario"
+          exit $LASTEXITCODE
+      - name: Play disposable dedicated Windows regressions
+        if: ${{ !cancelled() && env.CLIENT_EXE != '' }}
+        run: |
+          python -u tools/test_dedicated.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/scenario"
+          exit $LASTEXITCODE
+      - name: Report gameplay evidence without logs or credentials
+        if: always()
+        run: |
+          if (!$env:TEST_ROOT) { exit 0 }
+          foreach ($case in @('client-scenario','scenario')) {
+            $file = Join-Path $env:TEST_ROOT "$case/results.json"
+            if (Test-Path -LiteralPath $file) {
+              $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+              $summary = [ordered]@{classification=$result.classification; status=$result.status; sdk=$env:HORIZON_PIN}
+              foreach ($key in @('engine_sha256','server_sha256','client_sha256','joined','synchronized_hotbar','cases')) {
+                if ($null -ne $result.$key) { $summary[$key] = $result.$key }
+              }
+              $summary | ConvertTo-Json -Depth 20
+            }
+          }
+) { throw 'Unexpected JDK download metadata' }
+          $zip = Join-Path $env:TEST_ROOT 'temurin25.zip'
+          $dest = Join-Path $env:TEST_ROOT 'jdk'
+          Invoke-WebRequest -UseBasicParsing -Uri $package.link -OutFile $zip
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ($actual -ne $package.checksum) { throw 'Temurin JDK SHA-256 mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          $homes = @(Get-ChildItem -LiteralPath $dest -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin/java.exe') -PathType Leaf })
+          if ($homes.Count -ne 1) { throw 'Expected exactly one extracted JDK' }
+          $homePath = $homes[0].FullName
+          $release = Get-Content -LiteralPath (Join-Path $homePath 'release') -Raw
+          if ($release -notmatch '(?m)^JAVA_VERSION="25(?:[."+-])') { throw 'Expected Java 25 release metadata' }
+          & (Join-Path $homePath 'bin/java.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Java startup failed' }
+          "JAVA_HOME=$homePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $homePath 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "Verified portable Temurin 25 archive SHA-256: $actual"
       - name: Prepare pinned Minecraft inputs without account access
         run: |
           python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
