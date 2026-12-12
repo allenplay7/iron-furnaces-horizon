@@ -46,7 +46,15 @@ class Dedicated:
             folder = self.root / key.lower()
             folder.mkdir(mode=0o700)
             self.env[key] = str(folder)
-        self.env.update(HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1")
+        # Do not let the Windows engine resolve launcher settings, trash, or
+        # desktop paths against the interactive user's installation.
+        for key, name in (("HORIZON_LAUNCHER_LOCATION_FILE", "launcher-location.json"),
+                          ("HORIZON_LAUNCHER_TRASH", "launcher-trash"),
+                          ("HORIZON_LAUNCHER_CLIPBOARD", "launcher-clipboard"),
+                          ("HORIZON_LAUNCHER_DESKTOP", "launcher-desktop")):
+            self.env[key] = str(self.root / name)
+        self.env.update(HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1",
+                        HORIZON_LAUNCHER_NO_SELF_UPDATE="1")
         self.generation = 0
         self.process = None
         self.results = {}
