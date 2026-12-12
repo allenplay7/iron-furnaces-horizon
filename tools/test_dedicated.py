@@ -816,6 +816,61 @@ class Dedicated:
             "sink_after_enable": 9, "duplicate_check_ticks": 160,
         }
 
+    def hopper_fuel_face_remainders(self):
+        """Java fuel faces expose empty buckets, not fuel or cooked outputs.
+
+        Seed the three inventory states explicitly; extraction uses real
+        vanilla hoppers and the native sided ITEMS handler.
+        """
+        furnace, bottom, sink = "12 202 10", "12 201 10", "12 200 10"
+        # Reuse the isolated hopper fixture, but reset its furnace and sink.
+        for pos, block in ((furnace, "ironfurnaces:copper_furnace"),
+                           (sink, "minecraft:chest")):
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        self.command(f"data merge block {furnace} {{Side0:4,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0}}")
+        self.command(f"item replace block {furnace} container.2 with minecraft:iron_ingot 1")
+        self.command(f"item replace block {furnace} container.1 with minecraft:coal 1")
+        self.sprint(40)
+        self.slot(1, "coal", 1, furnace)
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.slot(0, "coal", 0, sink)
+
+        self.command(f"item replace block {furnace} container.1 with minecraft:water_bucket 1")
+        self.sprint(40)
+        self.slot(1, "water_bucket", 1, furnace)
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.slot(0, "water_bucket", 0, sink)
+
+        self.command(f"item replace block {furnace} container.1 with minecraft:bucket 1")
+        self.sprint(80)
+        self.slot(1, "bucket", 0, furnace)
+        self.slot(0, "bucket", 0, bottom)
+        self.slot(0, "bucket", 1, sink)
+        self.slot(2, "iron_ingot", 1, furnace)
+
+        # Switching to combined input/output permits the retained ingot
+        # to leave, without extracting a newly seeded fuel stack.
+        self.command(f"item replace block {furnace} container.1 with minecraft:coal 1")
+        self.command(f"data merge block {furnace} {{Side0:3}}")
+        self.sprint(80)
+        self.slot(1, "coal", 1, furnace)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "bucket", 1, sink)
+        self.slot(1, "iron_ingot", 1, sink)
+        self.sprint(160)
+        self.slot(0, "bucket", 1, sink)
+        self.slot(1, "iron_ingot", 1, sink)
+        self.results["hopper_fuel_face_remainders"] = {
+            "fixture": "seeded inventory, real vanilla hopper extraction",
+            "fuel_face_retained": ["coal", "water_bucket", "iron_ingot"],
+            "fuel_face_extracted": "empty bucket",
+            "combined_face_extracted": "iron_ingot",
+            "duplicate_check_ticks": 160,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -844,6 +899,7 @@ class Dedicated:
         self.slot(2, "iron_ingot", 1)
         self.results["restart"] = {"saved_ticks": 40, "result": 1, "duplicate_check_ticks": 320}
         self.hoppers()
+        self.hopper_fuel_face_remainders()
         self.blocked_and_capacity()
         self.recipe_remainders()
         self.factory_tier_batches()
