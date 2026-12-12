@@ -785,6 +785,37 @@ class Dedicated:
         self.slot(0, "iron_ingot", 0, bottom)
         self.results["sided_hoppers"] = {"disabled_input_retained": True, "delivered": 8}
 
+        # Disable only extraction while allowing another real hopper-fed
+        # recipe. A restart must preserve the disabled face and its output.
+        self.command(f"data merge block {furnace} {{Side0:0}}")
+        self.condition(f"if data block {furnace} {{Side0:0,Side1:1}}")
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron 1")
+        self.command(f"item replace block {side} container.0 with minecraft:coal 1")
+        self.sprint(400)
+        self.slot(0, "raw_iron", 0, top)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.slot(0, "iron_ingot", 8, sink)
+        self.stop()
+        self.start()
+        self.condition(f"if data block {furnace} {{Side0:0,Side1:1}}")
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.sprint(40)
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.slot(0, "iron_ingot", 8, sink)
+        self.command(f"data merge block {furnace} {{Side0:2}}")
+        self.sprint(80)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.slot(0, "iron_ingot", 9, sink)
+        self.sprint(160)
+        self.slot(0, "iron_ingot", 9, sink)
+        self.results["sided_output_restart"] = {
+            "disabled_output_retained": 1, "sink_before_enable": 8,
+            "sink_after_enable": 9, "duplicate_check_ticks": 160,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
