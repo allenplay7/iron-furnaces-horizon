@@ -915,6 +915,50 @@ class Dedicated:
             "duplicate_check_ticks": 160, "transport": "real vanilla hoppers",
         }
 
+    def hopper_blasting_recipe_filter(self):
+        """Blasting must reject food and accept ore through real hoppers."""
+        furnace, top, side = "6 202 12", "6 203 12", "5 202 12"
+        bottom, sink = "6 201 12", "6 200 12"
+        for pos, block in (
+            (sink, "minecraft:chest"),
+            (bottom, "minecraft:hopper[facing=down]"),
+            (furnace, "ironfurnaces:copper_furnace"),
+            (top, "minecraft:hopper[facing=down]"),
+            (side, "minecraft:hopper[facing=east]"),
+        ):
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        self.command(f"item replace block {furnace} container.3 with ironfurnaces:augment_blasting 1")
+        self.condition(f'if data block {furnace} Items[{{Slot:3b,id:"ironfurnaces:augment_blasting",count:1}}]')
+        self.command(f"data merge block {furnace} {{Side0:2,Side1:1,Side2:4,Side3:4,Side4:4,Side5:4,AutoInput:0,AutoOutput:0}}")
+        self.command(f"item replace block {top} container.0 with minecraft:beef 1")
+        self.command(f"item replace block {side} container.0 with minecraft:dirt 1")
+        self.sprint(80)
+        self.slot(0, "beef", 1, top)
+        self.slot(0, "dirt", 1, side)
+        self.slot(0, "beef", 0, furnace)
+        self.slot(1, "dirt", 0, furnace)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 0, sink)
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron 1")
+        self.command(f"item replace block {side} container.0 with minecraft:coal 1")
+        self.sprint(400)
+        self.slot(0, "raw_iron", 0, top)
+        self.slot(0, "coal", 0, side)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.slot(0, "iron_ingot", 1, sink)
+        self.sprint(160)
+        self.slot(0, "iron_ingot", 1, sink)
+        self.condition(f"unless data block {sink} Items[{{Slot:1b}}]")
+        self.results["hopper_blasting_recipe_filter"] = {
+            "recipe_mode": "blasting", "rejected_recipe": "beef",
+            "rejected_fuel": "dirt", "delivered": "1 iron_ingot",
+            "duplicate_check_ticks": 160, "transport": "real vanilla hoppers",
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -945,6 +989,7 @@ class Dedicated:
         self.hoppers()
         self.hopper_fuel_face_remainders()
         self.hopper_recipe_filter()
+        self.hopper_blasting_recipe_filter()
         self.blocked_and_capacity()
         self.recipe_remainders()
         self.factory_tier_batches()
