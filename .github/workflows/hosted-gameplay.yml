@@ -270,7 +270,10 @@ jobs:
           test -f "$root/unpacked/horizon-windows-x64/horizon-prepare.exe"
           mkdir -p "$(dirname "$base")"
           mv "$root/unpacked/horizon-windows-x64" "$base"
-          git -C .build/horizon show HEAD:research-lock.json | cmp - "$base/research-lock.json"
+          # Windows release packaging may convert LF to CRLF. Accept only that
+          # representation change; compare every other byte to the pinned Git blob.
+          python -c 'import pathlib,subprocess,sys; norm=lambda b:b.replace(bytes([13,10]),bytes([10])); expected=norm(subprocess.check_output(["git","-C",".build/horizon","show","HEAD:research-lock.json"])); actual=norm(pathlib.Path(sys.argv[1]).read_bytes()); checked=norm(pathlib.Path(".build/horizon/research-lock.json").read_bytes()); sys.exit(0 if expected == actual == checked else "research-lock mismatch beyond CRLF")' "$(cygpath -w "$base/research-lock.json")"
+          echo 'Pinned research lock verified (LF/CRLF normalized only).'
           touch "$base/.installed"
           printf 'HORIZON_BASE=%s\nLAUNCHER_EXE=%s\n' "$(cygpath -w "$base")" "$(cygpath -w "${launchers[0]}")" >> "$GITHUB_ENV"
           '@
