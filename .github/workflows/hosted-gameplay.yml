@@ -182,7 +182,9 @@ jobs:
       HORIZON_NO_DISCORD: '1'
     defaults:
       run:
-        shell: powershell
+        # Runner-generated local scripts need a process-scoped policy; leave machine/user policy unchanged.
+        # Group Policy still takes precedence. Do not use Bypass or Unrestricted.
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File {0}
     steps:
       - name: Verify runner and isolate all test paths
         run: |
