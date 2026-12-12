@@ -164,3 +164,154 @@ jobs:
             ${{ env.TEST_ROOT }}/client-scenario/client.log
             ${{ env.TEST_ROOT }}/client-scenario/server-*.log
           if-no-files-found: warn
+
+  windows-gameplay:
+    # Only owner pushes and dispatches on this exact draft branch may use the personal runner.
+    if: >-
+      github.repository == 'allenplay7/iron-furnaces-horizon' &&
+      github.ref == 'refs/heads/ci/hosted-horizon-gameplay' &&
+      github.actor == 'allenplay7' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, windows, flowberry-windows]
+    timeout-minutes: 60
+    env:
+      HORIZON_PIN: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+      HORIZON_TAG: nightly-2026-11-22-f1bb66f
+      HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+      HORIZON_NO_AUDIO: '1'
+      HORIZON_NO_DISCORD: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Verify runner and isolate all test paths
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP ("ironfurnaces-win-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          if (Test-Path -LiteralPath $root) { throw 'Expected fresh scratch directory' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          "TEST_ROOT=$root" >> $env:GITHUB_ENV
+          $paths = @{
+            HORIZON_HOME = 'home'; HORIZON_LAUNCHER_HOME = 'launcher-home'
+            HORIZON_LAUNCHER_LOCATION_FILE = 'launcher-location.json'
+            HORIZON_LAUNCHER_TRASH = 'trash'; HORIZON_LAUNCHER_CLIPBOARD = 'clipboard'
+            HORIZON_LAUNCHER_DESKTOP = 'desktop'; HORIZON_CONTROL = 'control.json'
+            XDG_DATA_HOME = 'data'; XDG_CONFIG_HOME = 'config'; XDG_CACHE_HOME = 'cache'
+          }
+          foreach ($key in $paths.Keys) {
+            "$key=$(Join-Path $root $paths[$key])" >> $env:GITHUB_ENV
+          }
+          python -c "import sys; assert sys.version_info >= (3, 11); print(sys.version.split()[0])"
+          if ($LASTEXITCODE -ne 0) { throw 'Python 3.11+ is required on the Windows runner' }
+          Write-Host 'Windows runner acquired; Horizon test homes isolated.'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: horizon-rust/horizon
+          ref: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+          path: .build/horizon
+          persist-credentials: false
+      - name: Verify signed portable launcher and exact Windows Nightly
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(cygpath -u "$TEST_ROOT")
+          launcher_home=$(cygpath -u "$HORIZON_LAUNCHER_HOME")
+          test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
+          verify_release() (
+            set -euo pipefail
+            folder="$1"; url_tag="$2"; signed_tag="$3"; sigfile="$4"
+            shift 4
+            mkdir -p "$folder"
+            cd "$folder"
+            for file in SHA256SUMS "$sigfile" "$@"; do
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/$url_tag/$file" -o "$file"
+            done
+            { printf 'horizon release %s\n' "$signed_tag"; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < "$sigfile"
+            test "$verified" = true
+            for file in "$@"; do
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+          )
+          verify_release "$root/launcher-download" launcher%400.2.109 launcher@0.2.109 SHA256SUMS.sig horizon-launcher-windows-x64.zip
+          verify_release "$root/nightly-download" nightly "$HORIZON_TAG" SHA256SUMS.v2.sig horizon-windows-x64.zip sdk.json
+          python -c 'import json,sys; assert json.load(open(sys.argv[1]))["build"]["commit"] == sys.argv[2]' "$(cygpath -w "$root/nightly-download/sdk.json")" "$HORIZON_PIN"
+          python -m zipfile -e "$(cygpath -w "$root/launcher-download/horizon-launcher-windows-x64.zip")" "$(cygpath -w "$root/portable-launcher")"
+          python -m zipfile -e "$(cygpath -w "$root/nightly-download/horizon-windows-x64.zip")" "$(cygpath -w "$root/unpacked")"
+          mapfile -t launchers < <(find "$root/portable-launcher" -type f -name horizon-launcher.exe)
+          test "${#launchers[@]}" -eq 1
+          base="$launcher_home/versions/$HORIZON_TAG"
+          test -f "$root/unpacked/horizon-windows-x64/horizon-prepare.exe"
+          mkdir -p "$(dirname "$base")"
+          mv "$root/unpacked/horizon-windows-x64" "$base"
+          cmp .build/horizon/research-lock.json "$base/research-lock.json"
+          touch "$base/.installed"
+          printf 'HORIZON_BASE=%s\nLAUNCHER_EXE=%s\n' "$(cygpath -w "$base")" "$(cygpath -w "${launchers[0]}")" >> "$GITHUB_ENV"
+      - name: Prepare pinned Minecraft inputs without account access
+        run: |
+          python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Minecraft input preparation failed' }
+          & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar"
+          if ($LASTEXITCODE -ne 0) { throw 'Horizon preparation failed; check Java/runtime availability' }
+          $resources = "$env:HORIZON_BASE/.local/horizon-client/26.3"
+          foreach ($file in @('horizon-resources.json','facts.json','block-tags.json','registries.json','commands.json')) {
+            if (!(Test-Path -LiteralPath "$resources/$file" -PathType Leaf)) { throw "Missing prepared resource: $file" }
+          }
+          "RESOURCES=$resources" >> $env:GITHUB_ENV
+      - name: Build exact native Windows server and client
+        run: |
+          python tools/package_v3.py
+          if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
+          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native server build failed' }
+          $server = Get-Content "$env:TEST_ROOT/export/native-mods.json" -Raw | ConvertFrom-Json
+          if ($server.horizon -ne $env:HORIZON_PIN -or $server.target -ne 'server') { throw 'Wrong server build provenance' }
+          & $env:LAUNCHER_EXE native-build .build/migration-v3/mod --version $env:HORIZON_TAG --trust-native-code
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native client build failed' }
+          $records = @(Get-ChildItem "$env:HORIZON_LAUNCHER_HOME/versions" -Recurse -File -Filter native-mods.json)
+          if ($records.Count -ne 1) { throw 'Expected exactly one client build record' }
+          $record = Get-Content $records[0].FullName -Raw | ConvertFrom-Json
+          if ($record.horizon -ne $env:HORIZON_PIN -or $record.target -ne 'client') { throw 'Wrong client build provenance' }
+          "CLIENT_EXE=$(Join-Path $records[0].DirectoryName 'horizon-client.exe')" >> $env:GITHUB_ENV
+          Write-Host 'Pinned Windows server/client compile checks passed (not gameplay).'
+      - name: Play disposable loopback client scenario
+        run: |
+          python -u tools/test_hosted_client.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --client "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/client-scenario"
+          exit $LASTEXITCODE
+      - name: Play disposable dedicated Windows regressions
+        if: ${{ !cancelled() && env.CLIENT_EXE != '' }}
+        run: |
+          python -u tools/test_dedicated.py --accept-eula --engine "$env:TEST_ROOT/export/horizon-engine.exe" --resources "$env:RESOURCES" --run-dir "$env:TEST_ROOT/scenario"
+          exit $LASTEXITCODE
+      - name: Report gameplay evidence without logs or credentials
+        if: always()
+        run: |
+          if (!$env:TEST_ROOT) { exit 0 }
+          foreach ($case in @('client-scenario','scenario')) {
+            $file = Join-Path $env:TEST_ROOT "$case/results.json"
+            if (Test-Path -LiteralPath $file) {
+              $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+              $summary = [ordered]@{classification=$result.classification; status=$result.status; sdk=$env:HORIZON_PIN}
+              foreach ($key in @('engine_sha256','server_sha256','client_sha256','joined','synchronized_hotbar','cases')) {
+                if ($null -ne $result.$key) { $summary[$key] = $result.$key }
+              }
+              $summary | ConvertTo-Json -Depth 20
+            }
+          }
