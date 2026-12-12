@@ -200,7 +200,11 @@ class Session:
                 if log_path.is_file():
                     with log_path.open(encoding="utf-8", errors="replace") as output:
                         for line in output:
-                            if "Horizon: cannot acquire launcher cache leases:" in line:
+                            # Pinned Horizon distinguishes a typed refusal from an I/O error.
+                            # The former deliberately omits the generic cache-lease prefix.
+                            if ("Horizon: cannot acquire launcher cache leases:" in line
+                                    or (line.startswith("Horizon: ")
+                                        and " isn\'t registered by the launcher. Start Horizon with the launcher\'s Play button." in line)):
                                 diagnostic = "launcher_cache_lease_refusal"
                                 break
                 raise RuntimeError(
