@@ -1141,6 +1141,69 @@ class Dedicated:
             "duplicate_check_ticks": 160,
         }
 
+    def auto_io_chest_backpressure_restart(self):
+        """Furnace-owned transactional I/O against real passive chests."""
+        furnace, source, fuel, sink = "8 206 8", "8 207 8", "7 206 8", "8 205 8"
+        for pos, block in ((furnace, "ironfurnaces:copper_furnace"),
+                           (source, "minecraft:chest"), (fuel, "minecraft:chest"),
+                           (sink, "minecraft:chest")):
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        self.command(f"data merge block {furnace} {{Side0:2,Side1:1,Side2:0,Side3:0,Side4:4,Side5:0,AutoInput:0,AutoOutput:0}}")
+        self.command(f"item replace block {source} container.0 with minecraft:raw_iron 2")
+        self.command(f"item replace block {source} container.1 with minecraft:dirt 1")
+        self.command(f"item replace block {fuel} container.0 with minecraft:coal 1")
+        for slot in range(27):
+            self.command(f"item replace block {sink} container.{slot} with minecraft:cobblestone 64")
+        self.sprint(40)
+        self.slot(0, "raw_iron", 2, source)
+        self.slot(0, "coal", 1, fuel)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.command(f"data merge block {furnace} {{AutoInput:1}}")
+        self.sprint(600)
+        self.slot(0, "raw_iron", 0, source)
+        self.slot(1, "dirt", 1, source)
+        self.slot(0, "coal", 0, fuel)
+        self.slot(2, "iron_ingot", 2, furnace)
+        # One unit of destination capacity exists, but AutoOutput is off.
+        self.command(f"item replace block {sink} container.0 with minecraft:iron_ingot 63")
+        self.sprint(40)
+        self.slot(0, "iron_ingot", 63, sink)
+        self.slot(2, "iron_ingot", 2, furnace)
+        self.stop()
+        self.start()
+        self.condition(f"if data block {furnace} {{AutoInput:1,AutoOutput:0,Side0:2,Side1:1,Side4:4}}")
+        self.slot(2, "iron_ingot", 2, furnace)
+        self.slot(0, "iron_ingot", 63, sink)
+        self.command(f"data merge block {furnace} {{AutoOutput:1}}")
+        self.sprint(40)
+        self.slot(0, "iron_ingot", 64, sink)
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.stop()
+        self.start()
+        self.condition(f"if data block {furnace} {{AutoInput:1,AutoOutput:1}}")
+        self.sprint(80)
+        self.slot(2, "iron_ingot", 1, furnace)
+        self.slot(0, "iron_ingot", 64, sink)
+        self.command(f"item replace block {sink} container.0 with minecraft:iron_ingot 63")
+        self.sprint(40)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 64, sink)
+        self.sprint(160)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 64, sink)
+        self.slot(1, "dirt", 1, source)
+        for slot in range(1, 27):
+            self.slot(slot, "cobblestone", 64, sink)
+        self.results["auto_io_chest_backpressure_restart"] = {
+            "transport": "furnace AutoInput/AutoOutput and passive chests, not AE2",
+            "disabled_input_retained": 2, "invalid_input_retained": 1,
+            "disabled_output_retained": 2, "restarts": 2,
+            "destination_capacity_per_retry": 1, "delivered": 2,
+            "duplicate_check_ticks": 160,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -1175,6 +1238,7 @@ class Dedicated:
         self.hopper_wet_sponge_remainder()
         self.hopper_component_identity_restart()
         self.hopper_output_backpressure_restart()
+        self.auto_io_chest_backpressure_restart()
         self.blocked_and_capacity()
         self.recipe_remainders()
         self.factory_tier_batches()
