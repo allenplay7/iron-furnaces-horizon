@@ -959,6 +959,61 @@ class Dedicated:
             "duplicate_check_ticks": 160, "transport": "real vanilla hoppers",
         }
 
+
+    def hopper_wet_sponge_remainder(self):
+        """Real hopper-fed lava and wet sponge; retain the water remainder."""
+        furnace, top, side = "4 202 12", "4 203 12", "3 202 12"
+        bottom, sink = "4 201 12", "4 200 12"
+        for pos, block in (
+            (sink, "minecraft:chest"),
+            (bottom, "minecraft:hopper[facing=down]"),
+            (furnace, "ironfurnaces:copper_furnace"),
+            (top, "minecraft:hopper[facing=down]"),
+            (side, "minecraft:hopper[facing=east]"),
+        ):
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        # Keep the empty fuel bucket inside until the sponge finishes.
+        self.command(f"data merge block {furnace} {{Side0:0,Side1:1,Side2:4,Side3:4,Side4:4,Side5:4,AutoInput:0,AutoOutput:0}}")
+        self.command(f"item replace block {top} container.0 with minecraft:wet_sponge 1")
+        self.command(f"item replace block {side} container.0 with minecraft:lava_bucket 1")
+        self.sprint(400)
+        self.slot(0, "wet_sponge", 0, top)
+        self.slot(0, "lava_bucket", 0, side)
+        self.slot(0, "wet_sponge", 0, furnace)
+        self.slot(1, "water_bucket", 1, furnace)
+        self.slot(2, "sponge", 1, furnace)
+        self.slot(0, "sponge", 0, sink)
+
+        # Restart with the actual recipe-generated water bucket and output.
+        self.stop()
+        self.start()
+        self.condition(f"if data block {furnace} {{Side0:0,Side1:1}}")
+        self.slot(1, "water_bucket", 1, furnace)
+        self.slot(2, "sponge", 1, furnace)
+        # A fuel-only face cannot drain either the filled bucket or output.
+        self.command(f"data merge block {furnace} {{Side0:4}}")
+        self.sprint(80)
+        self.slot(1, "water_bucket", 1, furnace)
+        self.slot(2, "sponge", 1, furnace)
+        self.slot(0, "sponge", 0, sink)
+        self.command(f"data merge block {furnace} {{Side0:3}}")
+        self.sprint(80)
+        self.slot(1, "water_bucket", 1, furnace)
+        self.slot(2, "sponge", 0, furnace)
+        self.slot(0, "sponge", 0, bottom)
+        self.slot(0, "sponge", 1, sink)
+        self.sprint(160)
+        self.slot(0, "sponge", 1, sink)
+        self.condition(f"unless data block {sink} Items[{{Slot:1b}}]")
+        self.slot(1, "water_bucket", 1, furnace)
+        self.results["hopper_wet_sponge_remainder"] = {
+            "transport": "real vanilla hoppers", "fuel": "lava_bucket",
+            "input": "wet_sponge", "retained_remainder": "water_bucket",
+            "restarts": 1, "delivered": "1 sponge", "duplicate_check_ticks": 160,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -990,6 +1045,7 @@ class Dedicated:
         self.hopper_fuel_face_remainders()
         self.hopper_recipe_filter()
         self.hopper_blasting_recipe_filter()
+        self.hopper_wet_sponge_remainder()
         self.blocked_and_capacity()
         self.recipe_remainders()
         self.factory_tier_batches()
