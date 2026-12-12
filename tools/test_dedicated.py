@@ -1014,6 +1014,63 @@ class Dedicated:
             "restarts": 1, "delivered": "1 sponge", "duplicate_check_ticks": 160,
         }
 
+
+    def hopper_component_identity_restart(self):
+        """Distinct item components must not be merged by sided insertion."""
+        furnace, top, fuel = "2 202 12", "2 203 12", "1 202 12"
+        bottom, sink = "2 201 12", "2 200 12"
+        for pos, block in (
+            (sink, "minecraft:chest"),
+            (bottom, "minecraft:hopper[facing=down]"),
+            (furnace, "ironfurnaces:copper_furnace"),
+            (top, "minecraft:hopper[facing=down]"),
+            (fuel, "minecraft:hopper[facing=east]"),
+        ):
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        self.command(f"data merge block {furnace} {{Side0:2,Side1:1,Side2:4,Side3:4,Side4:4,Side5:4,AutoInput:0,AutoOutput:0}}")
+        # With no fuel, the first item stays in the single recipe slot.
+        # The next item has the same ID but a different component payload.
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron[minecraft:custom_data={{marker:81}}] 1")
+        self.sprint(40)
+        self.slot(0, "raw_iron", 1, furnace)
+        self.slot(0, "raw_iron", 0, top)
+        self.command(f"item replace block {top} container.0 with minecraft:raw_iron[minecraft:custom_data={{marker:82}}] 1")
+
+        def checkpoint():
+            self.slot(0, "raw_iron", 1, furnace)
+            self.slot(0, "raw_iron", 1, top)
+            self.condition(f'if data block {furnace} Items[{{Slot:0b}}].components."minecraft:custom_data"{{marker:81}}')
+            self.condition(f'if data block {top} Items[{{Slot:0b}}].components."minecraft:custom_data"{{marker:82}}')
+            self.slot(2, "iron_ingot", 0, furnace)
+            self.slot(0, "iron_ingot", 0, sink)
+
+        self.sprint(80)
+        checkpoint()
+        self.stop()
+        self.start()
+        checkpoint()
+        self.sprint(80)
+        checkpoint()
+
+        # Only after both identities survive a save/reopen do we fuel the
+        # machine. Both recipe inputs must eventually be consumed once.
+        self.command(f"item replace block {fuel} container.0 with minecraft:coal 1")
+        self.sprint(600)
+        self.slot(0, "raw_iron", 0, top)
+        self.slot(0, "raw_iron", 0, furnace)
+        self.slot(2, "iron_ingot", 0, furnace)
+        self.slot(0, "iron_ingot", 0, bottom)
+        self.slot(0, "iron_ingot", 2, sink)
+        self.sprint(160)
+        self.slot(0, "iron_ingot", 2, sink)
+        self.condition(f"unless data block {sink} Items[{{Slot:1b}}]")
+        self.results["hopper_component_identity_restart"] = {
+            "transport": "real vanilla hoppers", "distinct_input_components": [81, 82],
+            "restarts": 1, "delivered": "2 iron_ingot", "duplicate_check_ticks": 160,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -1046,6 +1103,7 @@ class Dedicated:
         self.hopper_recipe_filter()
         self.hopper_blasting_recipe_filter()
         self.hopper_wet_sponge_remainder()
+        self.hopper_component_identity_restart()
         self.blocked_and_capacity()
         self.recipe_remainders()
         self.factory_tier_batches()
