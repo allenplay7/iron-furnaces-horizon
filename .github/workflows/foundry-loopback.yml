@@ -1,4 +1,4 @@
-name: Foundry Linux loopback connection
+name: Foundry Linux two-client loopback
 on:
   push:
     branches: [verify/foundry-client-0.3.3]
@@ -122,7 +122,7 @@ jobs:
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
-      - name: Build and connect a native Horizon client
+      - name: Build and connect two native Horizon clients
         run: |
           set -euo pipefail
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
@@ -131,6 +131,7 @@ jobs:
           test "${#records[@]}" -eq 1
           record="${records[0]}"
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          python3 -m py_compile tools/test_hosted_client.py
           python3 -u tools/test_hosted_client.py --accept-eula \
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
@@ -142,6 +143,6 @@ jobs:
           name: foundry-client-evidence
           path: |
             ${{ env.TEST_ROOT }}/client-scenario/results.json
-            ${{ env.TEST_ROOT }}/client-scenario/client.log
+            ${{ env.TEST_ROOT }}/client-scenario/client*.log
             ${{ env.TEST_ROOT }}/client-scenario/server-*.log
           if-no-files-found: warn
