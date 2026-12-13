@@ -1455,6 +1455,91 @@ class Dedicated:
             "duplicate_check_ticks": 160,
         }
 
+    def generator_recipe_fuel_hopper_restart(self):
+        """Real fuel-face transport, food/custom recipe FE, and a paid budget across restart."""
+        hopper = "4 201 2"
+        results = {}
+        # Java food burn = nutrition * 800, then 20 FE per burn unit.
+        # A normal apple has nutrition 4; redstone's registered blast recipe
+        # yields 10000 FE before the speed augment halves its budget.
+        for recipe, efficiency, valid, budget, rate in (
+            ("smoking", None, "apple", 64000, 160),
+            ("blasting", "speed", "redstone", 5000, 320),
+        ):
+            self.command(f"setblock {hopper} minecraft:air")
+            self.command(f"setblock {POS} minecraft:air")
+            self.command(f"setblock {POS} ironfurnaces:gold_furnace")
+            self.condition(f"if block {POS} ironfurnaces:gold_furnace")
+            self.command(f"setblock {hopper} minecraft:hopper[facing=down]")
+            self.condition(f"if block {hopper} minecraft:hopper[facing=down]")
+            self.sprint(1)
+            for index, augment in ((3, recipe), (5, "generator"), (4, efficiency)):
+                if augment is None:
+                    continue
+                item = f"ironfurnaces:augment_{augment}"
+                self.command(f"item replace block {POS} container.{index} with {item} 1")
+                self.condition(f'if data block {POS} Items[{{Slot:{index}b,id:"{item}",count:1}}]')
+            self.command(f"data merge block {POS} {{Side0:0,Side1:4,Side2:0,Side3:0,Side4:0,Side5:0,AutoInput:0,AutoOutput:0,RedstoneMode:0}}")
+            self.sprint(1)
+            self.command(f"item replace block {hopper} container.0 with minecraft:coal 1")
+            self.sprint(32)
+            self.slot(0, "coal", 1, hopper)
+            self.slot(6, "coal", 0)
+            self.condition(f"if data block {POS} {{energy:0,GeneratorRemaining:0}}")
+
+            # Even a valid fuel must not enter through a disabled face.
+            self.command(f"data merge block {POS} {{Side1:0}}")
+            self.command(f"item replace block {hopper} container.0 with minecraft:{valid} 1")
+            self.slot(0, valid, 1, hopper)
+            self.sprint(32)
+            self.slot(0, valid, 1, hopper)
+            self.slot(6, valid, 0)
+            self.condition(f"if data block {POS} {{energy:0,GeneratorRemaining:0}}")
+            self.command(f"data merge block {POS} {{Side1:4}}")
+            for _ in range(20):
+                self.sprint(1)
+                if self.probe_condition(
+                    f"if data block {POS} {{energy:{rate},GeneratorRemaining:{budget-rate}}}"
+                )[0]:
+                    break
+            else:
+                raise AssertionError(("Generator did not ignite transported fuel", recipe))
+            self.slot(0, valid, 0, hopper)
+            self.slot(6, valid, 0)
+            self.condition(f"if data block {POS} {{GeneratorTotal:{budget}}}")
+            # Thirteen further ticks produce a nonzero, still incomplete
+            # budget in both cases. The final blast tick is deliberately partial.
+            self.sprint(13)
+            paid = 14 * rate
+            self.condition(f"if data block {POS} {{energy:{paid},GeneratorTotal:{budget},GeneratorRemaining:{budget-paid}}}")
+            self.stop()
+            self.start()
+            self.condition(f"if data block {POS} {{energy:{paid},GeneratorTotal:{budget},GeneratorRemaining:{budget-paid},Side1:4}}")
+            self.slot(0, valid, 0, hopper)
+            self.slot(6, valid, 0)
+            ticks_left = (budget - paid + rate - 1) // rate
+            if ticks_left > 1:
+                self.sprint(ticks_left - 1)
+                before_last = paid + (ticks_left - 1) * rate
+                self.condition(f"if data block {POS} {{energy:{before_last},GeneratorRemaining:{budget-before_last}}}")
+            self.sprint(1)
+            self.condition(f"if data block {POS} {{energy:{budget},GeneratorRemaining:0}}")
+            self.sprint(160)
+            self.condition(f"if data block {POS} {{energy:{budget},GeneratorRemaining:0,GenerationRate:0}}")
+            self.slot(0, valid, 0, hopper)
+            self.slot(6, valid, 0)
+            results[recipe] = {
+                "fuel": valid, "efficiency": efficiency, "fuel_items_consumed": 1,
+                "total_fe": budget, "rate_fe_per_tick": rate, "paid_fe_at_restart": paid,
+                "wrong_fuel_and_disabled_face_rejected": True, "duplicate_check_ticks": 160,
+            }
+        self.command(f"setblock {hopper} minecraft:air")
+        self.results["generator_recipe_fuel_hopper_restart"] = {
+            "transport": "real vanilla hopper on configured fuel face", "restarts": 2,
+            "cases": results,
+        }
+
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -1507,6 +1592,7 @@ class Dedicated:
         self.factory_changed_ingredient_reservation()
         self.legacy_recipe_id_migration()
         self.generator_to_factory_restart()
+        self.generator_recipe_fuel_hopper_restart()
 
 
 def main():
