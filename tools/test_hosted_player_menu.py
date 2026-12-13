@@ -34,7 +34,7 @@ def run(args):
     result = {"sdk": PIN, "server_sha256": sha256(args.engine),
               "client_sha256": sha256(args.client),
               "classification": "rendered offline loopback client menu clicks; headless peer; command fixture setup",
-              "checks": []}
+              "checks": [], "jei_observer": args.jei}
 
     def mark(name):
         result["checks"].append(name)
@@ -60,6 +60,83 @@ def run(args):
                 return
             time.sleep(0.2)
         raise AssertionError((client.name, item, count, last))
+
+    def jei_file(name):
+        # Only the fresh actor's isolated directories are searched, never a
+        # real player's home or the peer's data.
+        paths = list(actor.directory.rglob(name))
+        require(len(paths) <= 1, ("ambiguous JEI receipt", name, paths))
+        return paths[0] if paths else None
+
+    def jei_text(name):
+        path = jei_file(name)
+        return path.read_text() if path else ""
+
+    def jei_wait(predicate, description, timeout=25):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            require(actor.process.poll() is None and peer.process.poll() is None,
+                    "A client exited during JEI verification")
+            last = jei_text("foundry-ci-hits.txt")
+            value = predicate(last)
+            if value:
+                return value
+            time.sleep(0.2)
+        raise AssertionError((description, last))
+
+    def jei_hit(kind, label, *, contains=False):
+        def find(text):
+            for line in reversed(text.splitlines()):
+                columns = line.split("\t")
+                if len(columns) != 6 or columns[0] != kind:
+                    continue
+                if (label in columns[1]) if contains else (label == columns[1]):
+                    try:
+                        x, y, w, h = map(float, columns[2:])
+                    except ValueError:
+                        continue
+                    if w > 0 and h > 0:
+                        return (x + w / 2, y + h / 2, columns[1])
+            return None
+        return jei_wait(find, (kind, label))
+
+    def jei_click(hit, right=False):
+        x, y, _ = hit
+        actor.ctl("click-at", str(x), str(y), *(["right"] if right else []))
+
+    def jei_transfer():
+        # The instrumented observer describes real rendered targets, not a
+        # test-only transfer API. Click the same controls a player would use.
+        categories = jei_wait(lambda _: jei_text("categories.txt") or None,
+                              "JEI catalog receipt")
+        result["jei_categories"] = categories
+        for mode in ("smelting", "blasting", "smoking"):
+            matches = [line for line in categories.splitlines()
+                       if f" ironfurnaces:{mode} " in line]
+            require(len(matches) == 1, (mode, categories))
+            require(int(matches[0].rsplit("recipes=", 1)[1]) > 0, matches)
+        mark("jei_three_machine_categories_have_recipes")
+        jei_click(jei_hit("search", "search"))
+        actor.ctl("type", "raw iron")
+        jei_click(jei_hit("item", "minecraft:raw_iron"), right=True)
+        jei_hit("tab", "ironfurnaces:blasting")
+        jei_click(jei_hit("tab", "ironfurnaces:smelting"))
+        transfer = jei_hit("transfer", "ironfurnaces:smelting#", contains=True)
+        require("raw_iron" in transfer[2], ("unexpected recipe", transfer))
+        result["jei_selected_recipe"] = transfer[2]
+        mark("jei_raw_iron_uses_and_machine_recipe_lookup")
+        fixture.slot(0, "raw_iron", 0)
+        inventory_count(actor, "raw_iron", 1)
+        jei_click(transfer)
+        route = jei_wait(lambda _: jei_text("transfer-route.txt") or None,
+                         "JEI native recipe transfer route")
+        result["jei_transfer_route"] = route
+        require(transfer[2] in route and "path=recipe_id" in route, route)
+        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:raw_iron",count:1}}]')
+        inventory_count(actor, "raw_iron", 0)
+        inventory_count(peer, "raw_iron", 0)
+        mark("jei_actual_player_ingredient_transfer")
 
     try:
         fixture.start()
@@ -91,10 +168,15 @@ def run(args):
         mark("player_opened_menu")
         # Native furnace GUI uses hotbar IDs 0/1 and output ID 302,
         # matching the existing integrated-world menu smoke test.
-        actor.ctl("click-slot", "0", "shift")
-        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:raw_iron",count:1}}]')
-        inventory_count(actor, "raw_iron", 0)
-        mark("player_input_transfer")
+        if args.jei:
+            jei_transfer()
+            # Close the recipe overlay, not the furnace, before moving fuel.
+            actor.ctl("key", "escape", "tap")
+        else:
+            actor.ctl("click-slot", "0", "shift")
+            eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:raw_iron",count:1}}]')
+            inventory_count(actor, "raw_iron", 0)
+            mark("player_input_transfer")
         actor.ctl("click-slot", "1", "shift")
         eventually(f"unless items entity {ACTOR} hotbar.1 minecraft:coal")
         inventory_count(actor, "coal", 0)
@@ -128,6 +210,12 @@ def run(args):
             try:
                 fixture.stop()
             finally:
+                if args.jei:
+                    for name in ("categories.txt", "tabs.txt", "station-screen.txt",
+                                 "foundry-ci-hits.txt", "transfer-click.txt", "transfer-route.txt"):
+                        path = jei_file(name)
+                        if path:
+                            (args.run_dir / ("jei-" + name)).write_bytes(path.read_bytes())
                 (args.run_dir / "results.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
@@ -136,6 +224,8 @@ if __name__ == "__main__":
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--accept-eula", action="store_true")
+    ap.add_argument("--jei", action="store_true",
+                    help="drive the rendered JEI overlay using the read-only hitbox observer")
     args = ap.parse_args()
     if not args.accept_eula:
         ap.error("The disposable server requires explicit acceptance of the Minecraft EULA.")

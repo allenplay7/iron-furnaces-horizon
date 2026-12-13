@@ -226,6 +226,7 @@ jobs:
             cd "$TEST_ROOT/paired-mods/jei"
             sha256sum LICENSE horizon-mod.toml Cargo.toml
           ) > "$TEST_ROOT/jei-evidence/retargeted-inputs.sha256"
+          python3 tools/instrument_jei_hitboxes.py "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
           printf '%s\n' '4b0f4bb48744a7b2d01286e5781efd938858490d' > "$TEST_ROOT/jei-evidence/jei-source.txt"
           cp "$TEST_ROOT/paired-mods/jei/horizon-mod.toml" "$TEST_ROOT/jei-evidence/jei-retargeted.toml"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
@@ -253,6 +254,14 @@ jobs:
               --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/paired-menu-scenario"
+      - name: Verify actual JEI machine lookup and ingredient transfer
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --jei \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-transfer-scenario"
       - name: Save separate JEI compatibility evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -263,4 +272,8 @@ jobs:
             ${{ env.TEST_ROOT }}/paired-menu-scenario/results.json
             ${{ env.TEST_ROOT }}/paired-menu-scenario/client*.log
             ${{ env.TEST_ROOT }}/paired-menu-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/jei-transfer-scenario/results.json
+            ${{ env.TEST_ROOT }}/jei-transfer-scenario/jei-*.txt
+            ${{ env.TEST_ROOT }}/jei-transfer-scenario/client*.log
+            ${{ env.TEST_ROOT }}/jei-transfer-scenario/server-*.log
           if-no-files-found: warn
