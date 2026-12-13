@@ -4,7 +4,7 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Development and completion tracker
 
-See [the master completion checklist (#6)](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for feature parity, integration tests and upcoming releases. The 0.3.3 development candidate and [draft PRs](https://github.com/allenplay7/iron-furnaces-horizon/pulls) are not published releases. Do not assume compatibility with a moving Nightly channel.
+See [the master completion checklist (#6)](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for feature parity, integration tests and upcoming releases. The experimental [Foundry Edition 0.3.3 prerelease](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.3) is published separately from the original development candidate. [Parity PRs](https://github.com/allenplay7/iron-furnaces-horizon/pulls) remain drafts; their changes are not all released. Do not assume compatibility with a moving Nightly channel.
 
 ## Choose your version
 
@@ -12,11 +12,21 @@ Use the version that matches your Horizon installation. Do not install both vers
 
 | Version | Horizon requirement | Files | Download |
 | --- | --- | --- | --- |
+| **Foundry 0.3.3 — experimental, fresh worlds only** | Nightly `f1bb66f353cf67f2aa4665293fc75c8d91186fc7` (Minecraft 26.3, API 0.2) | `ironfurnaces_foundry-0.3.3.hmod` | [GitHub prerelease](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.3) |
 | **0.3.2 — unified Mod API 0.2** | Nightly pinned to `0b14f8acfd97fa2c750e42795249dcc981178ca4` (Minecraft 26.3) | single `.hmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.3.2) |
 | **0.2.0 — legacy API** | Nightly 2026-11-13, commit `9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0` | `.hmod` + `.hnmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.2.0) |
 | **0.3.1 — registry-compatible** | Nightly 2026-11-13, commit `9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0` | `.hmod` + `.hnmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.3.1) |
 
 ## Install
+
+### Foundry 0.3.3 experimental prerelease
+
+1. Create a fresh instance with the exact November 22 Nightly above (launcher 0.2.109 was used for the native build).
+2. Download `ironfurnaces_foundry-0.3.3.hmod` and check SHA-256 `b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0`.
+3. Install using the launcher Mods page and allow native compilation. Use a fresh world; migration from previous ports and versions is unverified.
+4. Do not install another Iron Furnaces port alongside Foundry. The project ID is `ironfurnaces_foundry`, but both use `ironfurnaces:` content names. The server settings file is `ironfurnaces_foundry.json`.
+
+The [official registry submission](https://github.com/horizon-rust/horizon-mods/pull/2057) has passed its reported checks but remains under review; it is not yet a published registry listing.
 
 ### 0.3.2 unified package
 
@@ -55,6 +65,8 @@ Optional Silver and Allthemodium recipes require mods that provide those materia
 
 - [0.3.1 validation](VALIDATION-0.3.md)
 - [0.2.0 validation](VALIDATION.md)
+
+Foundry 0.3.3 source is pinned to [`a4f7f64`](https://github.com/allenplay7/iron-furnaces-horizon/tree/a4f7f64fb1fb83bf5651259679ccc3cd2f361621). The [SDK package check](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49087182816), [exact archive Windows headless integrated and Linux dedicated gameplay steps](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49088004327), [one offline Linux loopback client](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49088412901), and [published download checksum recheck](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49088797060) provide separate evidence. The initial verification workflow was not entirely green: Windows dedicated SDK assets are absent and the initial Linux loopback fixture failed before its correction. Graphical launcher Play, authenticated multiplayer, original-save migration, JEI, AE2 and full parity remain unverified.
 
 Historical releases were validated within their documented scope. Development-only dedicated-server test evidence on SDK `f1bb66f353cf67f2aa4665293fc75c8d91186fc7` is tracked in [PR #5](https://github.com/allenplay7/iron-furnaces-horizon/pull/5) and [issue #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6); it does not retroactively validate published packages. Actual JEI and AE2 integration and independent multiplayer remain outstanding.
 
