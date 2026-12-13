@@ -185,6 +185,32 @@ def run(args):
             time.sleep(0.2)
         result["jei_blocked_transfer_observed_ticks"] = elapsed
         mark("jei_incompatible_full_input_preserved")
+
+        # Foundry's non-max transfer treats an already populated compatible
+        # input as satisfied. A second click must not take another item from
+        # the player, even if there is room. Also exercise a completely full
+        # compatible lane. Fuel remains absent, so neither fixture can cook.
+        for occupied in (1, 64):
+            fixture.command(f"item replace block {POS} container.0 with minecraft:{ingredient} {occupied}")
+            fixture.slot(0, ingredient, occupied)
+            inventory_count(actor, ingredient, 1)
+            result[f"jei_compatible_{occupied}_route"] = request_transfer()
+            start = fixture.game_time()
+            deadline = time.monotonic() + 15
+            while True:
+                fixture.slot(0, ingredient, occupied)
+                fixture.slot(1, "coal", 0)
+                fixture.slot(2, output, 0)
+                inventory_count(actor, ingredient, 1)
+                inventory_count(peer, ingredient, 0)
+                elapsed = fixture.game_time() - start
+                if elapsed >= 40:
+                    break
+                require(time.monotonic() < deadline, "Server did not advance during compatible transfer")
+                time.sleep(0.2)
+            result[f"jei_compatible_{occupied}_observed_ticks"] = elapsed
+            mark(f"jei_nonmax_compatible_{occupied}_preserved")
+
         fixture.command(f"item replace block {POS} container.0 with minecraft:air")
         fixture.slot(0, ingredient, 0)
         # Same recipe and inventory must now succeed after capacity is freed.
