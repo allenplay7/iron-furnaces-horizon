@@ -27,10 +27,11 @@ def provenance(binary, target):
 class LoopbackClient:
     """One real client with its own control socket, game directory and homes."""
 
-    def __init__(self, args, fixture, name, suffix):
+    def __init__(self, args, fixture, name, suffix, *, rendered=False):
         self.args = args
         self.fixture = fixture
         self.name = name
+        self.rendered = rendered
         self.directory = args.run_dir / ("client" + suffix)
         self.directory.mkdir()
         self.sock = self.directory / "ctl.sock"
@@ -49,7 +50,8 @@ class LoopbackClient:
         address = f"127.0.0.1:{self.fixture.port}"
         with self.log.open("w") as log:
             self.process = subprocess.Popen(
-                [str(self.args.client), "--headless", "--resources", str(self.args.resources),
+                [str(self.args.client), *([] if self.rendered else ["--headless"]),
+                 "--resources", str(self.args.resources),
                  "--game-dir", str(self.directory), "--server", address, "--name", self.name,
                  "--control", "--control-socket", str(self.sock), "--render-distance", "3"],
                 cwd=self.directory, env=env, stdin=subprocess.DEVNULL, stdout=log,
