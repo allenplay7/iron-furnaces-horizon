@@ -611,13 +611,23 @@ class Dedicated:
         for wire in (analog_wire, direct_wire):
             self.command(f"setblock {wire} minecraft:redstone_wire")
 
-        def check(analog, direct):
+        def check(analog, direct, fresh=False):
             self.sprint(8)
             self.condition(f"if block {analog_wire} minecraft:redstone_wire[power={analog}]")
             self.condition(f"if block {direct_wire} minecraft:redstone_wire[power={direct}]")
-            self.condition(f"if data block {furnace} {{LastComparator:{analog},LastSignal:{direct}}}")
+            if fresh:
+                # after_restore only writes the cache on a signal change.
+                # A newly placed empty furnace can have absent (implicit zero)
+                # cache keys. Still reject any unexpected nonzero cache.
+                require((analog, direct) == (0, 0), "Fresh cache must be zero")
+                for key in ("LastComparator", "LastSignal"):
+                    present, _ = self.probe_condition(f"if data block {furnace} {key}")
+                    if present:
+                        self.condition(f"if data block {furnace} {{{key}:0}}")
+            else:
+                self.condition(f"if data block {furnace} {{LastComparator:{analog},LastSignal:{direct}}}")
 
-        check(0, 0)
+        check(0, 0, fresh=True)
         # One full ordinary inventory slot yields floor(14/3)+1 = 5.
         # No fuel: inventory fullness changes without any smelting.
         self.command(f"item replace block {furnace} container.0 with minecraft:raw_iron 64")
