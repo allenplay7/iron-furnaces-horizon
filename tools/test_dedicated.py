@@ -373,6 +373,66 @@ class Dedicated:
             "total_energy_debit": 8000, "results": 2}
 
 
+    def factory_independent_blocked_lane_restart(self):
+        """A blocked lane must not reserve FE or starve a different recipe."""
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:8000}}")
+        self.replace_factory_input(9, "raw_iron")
+        self.replace_factory_input(10, "raw_gold")
+        self.command(f"item replace block {POS} container.15 with minecraft:iron_ingot 64")
+        self.slot(15, "iron_ingot", 64)
+        self.sprint(57)
+        self.condition(f"if data block {POS} {{energy:6575,LaneProgress2:0,LaneReserved2:0,LaneProgress3:57,LaneReserved3:2575}}")
+        self.slot(9, "raw_iron", 1)
+        self.slot(10, "raw_gold", 1)
+        self.slot(15, "iron_ingot", 64)
+        self.slot(16, "gold_ingot", 0)
+        self.stop()
+        self.start()
+        self.condition(f"if data block {POS} {{energy:6575,LaneProgress2:0,LaneReserved2:0,LaneProgress3:57,LaneReserved3:2575}}")
+        self.slot(9, "raw_iron", 1)
+        self.slot(10, "raw_gold", 1)
+        self.slot(15, "iron_ingot", 64)
+        self.slot(16, "gold_ingot", 0)
+        self.sprint(102)
+        self.slot(16, "gold_ingot", 0)
+        self.sprint(1)
+        self.slot(10, "raw_gold", 0)
+        self.slot(16, "gold_ingot", 1)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 64)
+        idle = "energy:4000,LaneProgress2:0,LaneReserved2:0,LaneProgress3:0,LaneReserved3:0"
+        self.sprint(160)
+        self.condition(f"if data block {POS} {{{idle}}}")
+        self.slot(16, "gold_ingot", 1)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 64)
+        self.stop()
+        self.start()
+        self.condition(f"if data block {POS} {{{idle}}}")
+        self.slot(16, "gold_ingot", 1)
+        self.slot(9, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 64)
+        # Remove precisely one pre-existing ingot; no other input or FE is added.
+        self.command(f"item replace block {POS} container.15 with minecraft:iron_ingot 63")
+        self.sprint(159)
+        self.slot(15, "iron_ingot", 63)
+        self.slot(9, "raw_iron", 1)
+        self.condition(f"if data block {POS} {{energy:25,LaneProgress2:159,LaneReserved2:25,LaneProgress3:0,LaneReserved3:0}}")
+        self.sprint(1)
+        self.sprint(160)
+        self.slot(9, "raw_iron", 0)
+        self.slot(10, "raw_gold", 0)
+        self.slot(15, "iron_ingot", 64)
+        self.slot(16, "gold_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0,LaneProgress3:0,LaneReserved3:0}}")
+        self.results["factory_independent_blocked_lane_restart"] = {
+            "transport": "direct server fixture, not AE2",
+            "blocked_recipe": "raw_iron", "independent_recipe": "raw_gold",
+            "new_outputs": {"iron_ingot": 1, "gold_ingot": 1},
+            "energy_debit": 8000, "restarts": 2, "duplicate_check_ticks": 160,
+        }
+
     def factory_auto_split_safety(self):
         """Port the existing local-world factory safety fixture to dedicated CI."""
         self.factory_fixture()
@@ -1395,6 +1455,7 @@ class Dedicated:
         self.factory_tier_batches()
         self.factory_recipe_modes()
         self.factory_reservation_restart()
+        self.factory_independent_blocked_lane_restart()
         self.factory_auto_split_safety()
         self.factory_storage_retry_restart()
         self.factory_redstone_pause_restart()
