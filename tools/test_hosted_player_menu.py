@@ -143,34 +143,74 @@ def run(args):
             if match:
                 catalyst_counts[match[1]] = int(match[3])
         require(len(catalyst_counts) == 3, catalyst_counts)
-        old_tabs = jei_file("tabs.txt")
-        if old_tabs:
-            old_tabs.unlink()
-        catalyst_query = "iron furnace"
-        jei_click(jei_hit("search", "search"))
-        actor.ctl("type", catalyst_query)
-        jei_click(jei_hit("item", "ironfurnaces:iron_furnace"), right=True)
+        def check_catalyst(item, query, expected):
+            old_tabs = jei_file("tabs.txt")
+            if old_tabs:
+                old_tabs.unlink()
+            jei_click(jei_hit("search", "search"))
+            actor.ctl("type", query)
+            jei_click(jei_hit("item", "ironfurnaces:" + item), right=True)
 
-        def all_catalyst_recipes(_):
-            tabs = jei_text("tabs.txt")
-            observed = dict((index, int(count)) for index, count in
-                            re.findall(r"^Machine\(([0-9]+)\) recipes=([0-9]+)$",
-                                       tabs, re.MULTILINE))
-            if all(observed.get(index) == count
-                   for index, count in catalyst_counts.items()):
-                return tabs
-            return None
+            def catalyst_recipes(_):
+                tabs = jei_text("tabs.txt")
+                observed = dict((index, int(count)) for index, count in
+                                re.findall(r"^Machine\(([0-9]+)\) recipes=([0-9]+)$",
+                                           tabs, re.MULTILINE))
+                if all(observed.get(index) == count
+                       for index, count in expected.items()):
+                    return tabs
+                return None
 
-        result["jei_iron_furnace_catalyst_tabs"] = jei_wait(
-            all_catalyst_recipes, "all three full iron furnace catalyst categories")
-        jei_hit("tab", "ironfurnaces:" + mode)
+            tabs = jei_wait(catalyst_recipes, "full catalyst categories: " + item)
+            actor.ctl("key", "escape", "tap")
+            # Reset via actual UI input before the next query.
+            jei_click(jei_hit("search", "search"))
+            for _ in query:
+                actor.ctl("key", "backspace", "tap")
+            return tabs
+
+        result["jei_iron_furnace_catalyst_tabs"] = check_catalyst(
+            "iron_furnace", "iron furnace", catalyst_counts)
         mark("jei_iron_furnace_catalyst_exposes_all_three_full_categories")
-        actor.ctl("key", "escape", "tap")
-        # Clear the prior query via real input; harmless if the search was
-        # already reset when the recipe overlay closed.
-        jei_click(jei_hit("search", "search"))
-        for _ in catalyst_query:
-            actor.ctl("key", "backspace", "tap")
+
+        # The pinned adapter declares every tier in all three categories.
+        # Use the published English item names (golden/rainbow differ from
+        # their IDs). Run the expanded matrix once, in the smelting world;
+        # the original iron catalyst remains checked in all three worlds.
+        if mode == "smelting":
+            additional = {
+                "copper_furnace": "copper furnace",
+                "silver_furnace": "silver furnace",
+                "gold_furnace": "golden furnace",
+                "diamond_furnace": "diamond furnace",
+                "emerald_furnace": "emerald furnace",
+                "crystal_furnace": "crystal furnace",
+                "obsidian_furnace": "obsidian furnace",
+                "netherite_furnace": "netherite furnace",
+                "million_furnace": "rainbow furnace",
+                "allthemodium_furnace": "allthemodium furnace",
+                "vibranium_furnace": "vibranium furnace",
+                "unobtainium_furnace": "unobtainium furnace",
+            }
+            result["jei_all_tier_catalyst_tabs"] = {
+                "iron_furnace": result["jei_iron_furnace_catalyst_tabs"]}
+            for item, query in additional.items():
+                result["jei_all_tier_catalyst_tabs"][item] = check_catalyst(
+                    item, query, catalyst_counts)
+            require(len(result["jei_all_tier_catalyst_tabs"]) == 13,
+                    result["jei_all_tier_catalyst_tabs"])
+            mark("jei_all_13_tier_catalysts_expose_three_full_categories")
+
+            result["jei_augment_catalyst_tabs"] = {}
+            for augment in ("blasting", "smoking"):
+                line = next(line for line in categories.splitlines()
+                            if f"Iron Furnaces {augment.title()} type=" in line)
+                index = re.match(r"Machine\(([0-9]+)\)", line).group(1)
+                result["jei_augment_catalyst_tabs"][augment] = check_catalyst(
+                    "augment_" + augment, "augment: " + augment,
+                    {index: catalyst_counts[index]})
+            mark("jei_blasting_and_smoking_augment_catalysts_expose_full_category")
+
         actor.ctl("type", search)
         jei_click(jei_hit("item", "minecraft:" + ingredient), right=True)
         if mode == "smelting":
