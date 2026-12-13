@@ -194,6 +194,33 @@ jobs:
           before["native"]["horizon"] = sys.argv[2]
           assert tomllib.loads(updated) == before
           manifest.write_text(updated)
+          # The pinned JEI source tracks a second, invalid assets/assets tree.
+          # Validate every duplicate byte-for-byte before removing only that
+          # redundant subtree from the disposable checkout. Never relax the
+          # launcher's namespace validation or alter the published artifacts.
+          import hashlib, json, shutil
+          nested = root / "assets" / "assets"
+          canonical = root / "assets"
+          assert nested.is_dir() and not nested.is_symlink()
+          receipts = {}
+          for duplicate in sorted(nested.rglob("*")):
+              assert not duplicate.is_symlink(), duplicate
+              if duplicate.is_dir():
+                  continue
+              assert duplicate.is_file(), duplicate
+              relative = duplicate.relative_to(nested)
+              assert relative.parts[0] == "jei_hzn", relative
+              original = canonical / relative
+              assert original.is_file() and not original.is_symlink(), original
+              data = duplicate.read_bytes()
+              assert data == original.read_bytes(), relative
+              receipts[relative.as_posix()] = hashlib.sha256(data).hexdigest()
+          assert receipts, "expected duplicate assets in pinned JEI source"
+          receipt = root.parent.parent / "jei-evidence" / "duplicate-assets.json"
+          receipt.write_text(json.dumps(receipts, indent=2, sort_keys=True) + "\n")
+          print(f"Verified {len(receipts)} byte-identical redundant JEI assets")
+          shutil.rmtree(nested)
+          assert not nested.exists()
           PY
           (
             cd "$TEST_ROOT/paired-mods/jei"
