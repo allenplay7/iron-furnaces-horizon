@@ -143,14 +143,21 @@ def run(args):
         mark("jei_" + ingredient + "_uses_and_machine_recipe_lookup")
         fixture.slot(0, ingredient, 0)
         inventory_count(actor, ingredient, 1)
-        def request_transfer():
+        def request_transfer(maximum=False):
             # Each request must produce a new receipt, not reuse the previous
             # click's observer file. The route is client-side evidence only.
             old_route = jei_file("transfer-route.txt")
             if old_route:
                 old_route.unlink()
             target = jei_hit("transfer", transfer[2])
-            jei_click(target)
+            if maximum:
+                actor.ctl("key", "shift", "down")
+                try:
+                    jei_click(target)
+                finally:
+                    actor.ctl("key", "shift", "up")
+            else:
+                jei_click(target)
             route = jei_wait(lambda _: jei_text("transfer-route.txt") or None,
                              "fresh JEI native recipe transfer route")
             require(transfer[2] in route and "path=recipe_id" in route, route)
@@ -211,6 +218,47 @@ def run(args):
             result[f"jei_compatible_{occupied}_observed_ticks"] = elapsed
             mark(f"jei_nonmax_compatible_{occupied}_preserved")
 
+        # Max transfer must fill only the four free spaces, drawing from two
+        # real player slots. A second shift-click at capacity must conserve
+        # the remaining three items, including the simultaneous peer's stock.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:{ingredient} 60")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 2")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with minecraft:{ingredient} 5")
+        fixture.command(f"item replace entity {PEER} hotbar.0 with minecraft:{ingredient} 4")
+        fixture.slot(0, ingredient, 60)
+        inventory_count(actor, ingredient, 7)
+        inventory_count(peer, ingredient, 4)
+        result["jei_max_partial_route"] = request_transfer(maximum=True)
+        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:{ingredient}",count:64}}]')
+        inventory_count(actor, ingredient, 3)
+        inventory_count(peer, ingredient, 4)
+        fixture.slot(1, "coal", 0)
+        fixture.slot(2, output, 0)
+        mark("jei_max_partial_fills_four_from_two_sources")
+        result["jei_max_full_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            fixture.slot(0, ingredient, 64)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            inventory_count(actor, ingredient, 3)
+            inventory_count(peer, ingredient, 4)
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during full max transfer")
+            time.sleep(0.2)
+        result["jei_max_full_observed_ticks"] = elapsed
+        mark("jei_max_full_input_and_both_inventories_preserved")
+
+        # Restore the original one-ingredient fixture for the existing
+        # end-to-end non-max cooking, extraction and duplication assertions.
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with minecraft:air")
+        fixture.command(f"item replace entity {PEER} hotbar.0 with minecraft:air")
+        inventory_count(actor, ingredient, 1)
+        inventory_count(peer, ingredient, 0)
         fixture.command(f"item replace block {POS} container.0 with minecraft:air")
         fixture.slot(0, ingredient, 0)
         # Same recipe and inventory must now succeed after capacity is freed.
