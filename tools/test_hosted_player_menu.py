@@ -134,11 +134,52 @@ def run(args):
         mark("jei_raw_iron_uses_and_machine_recipe_lookup")
         fixture.slot(0, "raw_iron", 0)
         inventory_count(actor, "raw_iron", 1)
-        jei_click(transfer)
-        route = jei_wait(lambda _: jei_text("transfer-route.txt") or None,
-                         "JEI native recipe transfer route")
-        result["jei_transfer_route"] = route
-        require(transfer[2] in route and "path=recipe_id" in route, route)
+        def request_transfer():
+            # Each request must produce a new receipt, not reuse the previous
+            # click's observer file. The route is client-side evidence only.
+            old_route = jei_file("transfer-route.txt")
+            if old_route:
+                old_route.unlink()
+            target = jei_hit("transfer", transfer[2])
+            jei_click(target)
+            route = jei_wait(lambda _: jei_text("transfer-route.txt") or None,
+                             "fresh JEI native recipe transfer route")
+            require(transfer[2] in route and "path=recipe_id" in route, route)
+            return route
+
+        # The native furnace transfer explicitly refuses to clear an
+        # incompatible occupied lane. Populate it before the GUI request;
+        # no fuel is present, so the fixture cannot consume the gold.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:raw_gold 64")
+        fixture.slot(0, "raw_gold", 64)
+        fixture.slot(1, "coal", 0)
+        inventory_count(actor, "raw_iron", 1)
+        result["jei_blocked_transfer_route"] = request_transfer()
+        # Observe the server and both clients for at least 40 server ticks.
+        # This checks conservation after a real request, not a simulated
+        # NoRoom return or a claimed server-side acknowledgement.
+        deadline = time.monotonic() + 15
+        start = fixture.game_time()
+        while True:
+            fixture.slot(0, "raw_gold", 64)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, "iron_ingot", 0)
+            fixture.condition(f"if items entity {ACTOR} hotbar.0 minecraft:raw_iron")
+            inventory_count(actor, "raw_iron", 1)
+            inventory_count(actor, "raw_gold", 0)
+            inventory_count(peer, "raw_iron", 0)
+            inventory_count(peer, "raw_gold", 0)
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during blocked transfer")
+            time.sleep(0.2)
+        result["jei_blocked_transfer_observed_ticks"] = elapsed
+        mark("jei_incompatible_full_input_preserved")
+        fixture.command(f"item replace block {POS} container.0 with minecraft:air")
+        fixture.slot(0, "raw_iron", 0)
+        # Same recipe and inventory must now succeed after capacity is freed.
+        result["jei_transfer_route"] = request_transfer()
         eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:raw_iron",count:1}}]')
         inventory_count(actor, "raw_iron", 0)
         inventory_count(peer, "raw_iron", 0)
