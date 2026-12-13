@@ -7,6 +7,7 @@ A simultaneous headless peer checks that the result belongs only to the actor.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import time
 import uuid
@@ -111,11 +112,16 @@ def run(args):
         categories = jei_wait(lambda _: jei_text("categories.txt") or None,
                               "JEI catalog receipt")
         result["jei_categories"] = categories
+        # Pinned JEI catalog.rs writes the machine index, display title,
+        # vanilla recipe type and count, not the namespaced machine ID.
+        # The rendered tab and transfer checks below still require the
+        # actual Iron Furnaces IDs, rather than accepting vanilla tabs.
         for mode in ("smelting", "blasting", "smoking"):
-            matches = [line for line in categories.splitlines()
-                       if f" ironfurnaces:{mode} " in line]
+            pattern = rf"Machine\([0-9]+\) Iron Furnaces {mode.title()} type=minecraft:{mode} recipes=([0-9]+)"
+            matches = [match for line in categories.splitlines()
+                       if (match := re.fullmatch(pattern, line))]
             require(len(matches) == 1, (mode, categories))
-            require(int(matches[0].rsplit("recipes=", 1)[1]) > 0, matches)
+            require(int(matches[0].group(1)) > 0, (mode, categories))
         mark("jei_three_machine_categories_have_recipes")
         jei_click(jei_hit("search", "search"))
         actor.ctl("type", "raw iron")
