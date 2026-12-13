@@ -43,8 +43,8 @@ jobs:
         working-directory: .build/migration-v3/mod
         run: |
           cargo horizon-mod build
-          test -f target/horizon-mod/ironfurnaces.hmod
-          cargo horizon-mod check target/horizon-mod/ironfurnaces.hmod
+          test -f target/horizon-mod/ironfurnaces_foundry.hmod
+          cargo horizon-mod check target/horizon-mod/ironfurnaces_foundry.hmod
       - name: Check all native compatibility targets in the signed SDK index
         run: |
           pin=$(git -C .build/horizon rev-parse HEAD)
@@ -61,18 +61,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces.hmod release-candidate/ironfurnaces-0.3.3.hmod
-          (cd release-candidate && sha256sum ironfurnaces-0.3.3.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.3.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.3.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces-0.3.3.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.3.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces-0.3.3.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.3.hmod.sha256
       - name: Save the SDK-verified package for launcher testing
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-0.3.3-nightly-candidate
+          name: iron-furnaces-foundry-0.3.3-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
       # Full game tests need the matching SDK and privately prepared Minecraft resources.

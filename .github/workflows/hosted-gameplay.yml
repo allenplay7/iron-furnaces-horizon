@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [ci/hosted-horizon-gameplay]
+    branches: [registry/foundry-0.3.3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dedicated:
-    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/ci/hosted-horizon-gameplay'
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/registry/foundry-0.3.3'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -105,8 +105,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/package_v3.py
-          (cd dist && sha256sum -c ironfurnaces-0.3.3.hmod.sha256)
-          python3 -m zipfile -e dist/ironfurnaces-0.3.3.hmod "$TEST_ROOT/exact-package"
+          (cd dist && sha256sum -c ironfurnaces_foundry-0.3.3.hmod.sha256)
+          python3 -m zipfile -e dist/ironfurnaces_foundry-0.3.3.hmod "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
@@ -171,7 +171,7 @@ jobs:
     # Only owner pushes and dispatches on this exact draft branch may use the personal runner.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/ci/hosted-horizon-gameplay' &&
+      github.ref == 'refs/heads/registry/foundry-0.3.3' &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
@@ -396,7 +396,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python tools/package_v3.py
           if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
-          $package = (Resolve-Path 'dist/ironfurnaces-0.3.3.hmod').Path
+          $package = (Resolve-Path 'dist/ironfurnaces_foundry-0.3.3.hmod').Path
           $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
           $expected = (Get-Content -LiteralPath "$package.sha256" -Raw).Split(' ')[0]
           if ($actual -ne $expected) { throw 'Package checksum mismatch' }

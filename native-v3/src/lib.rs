@@ -3,6 +3,8 @@
 // Unofficial adaptation of Astryxion's Iron Furnaces; see LICENSE and NOTICE.
 use mod_api::*;
 
+const MOD_ID: &str = "ironfurnaces_foundry";
+
 pub mod automation;
 pub mod config;
 mod cooking;
@@ -138,22 +140,22 @@ impl Hooks for IronFurnaces {
     }
     fn register_configs(&self, _: HostSide, e: &mut RegisterConfigsEvent<'_>) {
         e.configs.push(
-            Config::new("ironfurnaces", ConfigKind::Server, &config::default_text())
-                .file("ironfurnaces.json"),
+            Config::new(MOD_ID, ConfigKind::Server, &config::default_text())
+                .file("ironfurnaces_foundry.json"),
         );
     }
     fn config_loading(&self, _: HostSide, e: &mut ConfigLoadingEvent<'_>) {
-        if e.config.mod_id == "ironfurnaces" {
+        if e.config.mod_id == MOD_ID {
             let _ = config::load_text(&e.config.text);
         }
     }
     fn config_reloading(&self, _: HostSide, e: &mut ConfigReloadingEvent<'_>) {
-        if e.config.mod_id == "ironfurnaces" {
+        if e.config.mod_id == MOD_ID {
             let _ = config::load_text(&e.config.text);
         }
     }
     fn config_unloading(&self, _: &mut dyn ServerHost, e: &mut ConfigUnloadingEvent<'_>) {
-        if e.config.mod_id == "ironfurnaces" {
+        if e.config.mod_id == MOD_ID {
             config::reset();
         }
     }

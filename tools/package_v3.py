@@ -12,6 +12,10 @@ def package():
     native = ROOT / 'native-v3'
     content = ROOT / 'content/ironfurnaces'
     manifest = tomllib.loads((native / 'horizon-mod.toml').read_text())
+    if (manifest['id'] != 'ironfurnaces_foundry'
+            or 'ironfurnaces' not in manifest.get('namespaces', [])
+            or manifest.get('incompatible', {}).get('ironfurnaces', {}).get('version') != '*'):
+        raise ValueError('Foundry needs its own ID, the saved content namespace and a port conflict')
     entries = {}
     for folder in ('assets', 'data'):
         for path in (content / folder).rglob('*'):
@@ -36,7 +40,7 @@ def package():
         path = stage / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    out = ROOT / 'dist' / f'ironfurnaces-{manifest["version"]}.hmod'
+    out = ROOT / 'dist' / f'{manifest["id"]}-{manifest["version"]}.hmod'
     out.parent.mkdir(exist_ok=True)
     # Stored entries avoid different zlib versions emitting different deflate
     # streams on Windows/Linux. The small source package stays reproducible.
