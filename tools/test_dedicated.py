@@ -597,6 +597,50 @@ class Dedicated:
             "duplicate_check_ticks": 160, "restarts": 2,
         }
 
+    def rainbow_coal_final_uses_restart(self):
+        """Actual ordinary furnace fuel durability and final-use persistence."""
+        self.seed("iron", count=3)
+        self.command(f"item replace block {POS} container.1 with ironfurnaces:rainbow_coal[minecraft:damage=5118] 1")
+        def remaining_damage(value):
+            self.condition(f'if data block {POS} Items[{{Slot:1b,id:"ironfurnaces:rainbow_coal",count:1,components:{{"minecraft:damage":{value}}}}}]')
+
+        # Java Fabric 26.3 consumes one durability point per ignition
+        # and removes the fuel on its final use (5120).
+        remaining_damage(5118)
+        self.sprint(57)
+        remaining_damage(5119)
+        self.condition(f"if data block {POS} {{CookTime:57,BurnTime:104}}")
+        self.slot(2, "iron_ingot", 0)
+        self.stop()
+        self.start()
+        remaining_damage(5119)
+        self.condition(f"if data block {POS} {{CookTime:57,BurnTime:104}}")
+        self.sprint(103)
+        self.slot(2, "iron_ingot", 1)
+        self.slot(0, "raw_iron", 2)
+        remaining_damage(5119)
+        # Final ignition consumes the item, not the already paid burn.
+        self.sprint(1)
+        self.slot(1, "coal", 0)
+        self.condition(f"if data block {POS} {{CookTime:1,BurnTime:160}}")
+        self.stop()
+        self.start()
+        self.slot(1, "coal", 0)
+        self.condition(f"if data block {POS} {{CookTime:1,BurnTime:160}}")
+        self.sprint(159)
+        self.slot(2, "iron_ingot", 2)
+        self.slot(0, "raw_iron", 1)
+        self.sprint(320)
+        self.slot(2, "iron_ingot", 2)
+        self.slot(0, "raw_iron", 1)
+        self.slot(1, "coal", 0)
+        self.condition(f"if data block {POS} {{BurnTime:0,CookTime:0}}")
+        self.results["rainbow_coal_final_uses_restart"] = {
+            "initial_damage": 5118, "damage_after_first_ignition": 5119,
+            "fuel_removed_on_final_ignition": True, "restarts": 2,
+            "outputs": 2, "remaining_input": 1, "duplicate_check_ticks": 320,
+        }
+
     def ordinary_fuel_economy(self):
         """Compare each non-batch tier with the existing local-world coal fixture."""
         tested = []
@@ -1297,6 +1341,7 @@ class Dedicated:
         self.factory_redstone_pause_restart()
         self.ordinary_redstone_reset_restart()
         self.ordinary_fuel_economy()
+        self.rainbow_coal_final_uses_restart()
         self.fuel_and_recipe_augments()
         self.factory_changed_ingredient_reservation()
         self.legacy_recipe_id_migration()
