@@ -1,0 +1,69 @@
+name: Publish verified Foundry 0.3.3 prerelease
+on:
+  push:
+    branches: [release/foundry-0.3.3]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.actor == 'allenplay7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check the pinned source and required platform results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/runs/49087182816 | jq -e '.head_sha == "a4f7f64fb1fb83bf5651259679ccc3cd2f361621" and .conclusion == "success"'
+          gh api repos/$GH_REPO/actions/runs/49088004327 | jq -e '.head_sha == "0f3f8738ad11e5bdf7366e8a17e6451316f8950d"'
+          gh api repos/$GH_REPO/actions/runs/49088004327/jobs > "$RUNNER_TEMP/jobs.json"
+          check_step() {
+            jq -e --arg job "$1" --arg step "$2" 'any(.jobs[] | select(.name == $job) | .steps[]; .name == $step and .conclusion == "success")' "$RUNNER_TEMP/jobs.json"
+          }
+          check_step dedicated "Play disposable furnace tier, restart and hopper scenarios"
+          check_step dedicated "Verify distant factory chunk eviction and reload"
+          check_step windows-gameplay "Play disposable integrated Windows regressions (headless)"
+      - uses: actions/download-artifact@v4
+        with:
+          name: iron-furnaces-foundry-0.3.3-nightly-candidate
+          run-id: 49087182816
+          github-token: ${{ github.token }}
+          path: package
+      - name: Publish only the checked archive, then download and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd package
+          file=ironfurnaces_foundry-0.3.3.hmod
+          sha=b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0
+          echo "$sha  $file" | sha256sum --strict -c -
+          echo "$sha  $file" > SHA256SUMS
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **Experimental prerelease for fresh worlds.** Minecraft 26.3, Horizon Nightly `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, Mod API 0.2.
+          
+          Foundry Edition brings 13 tiers, six augments, electric factories, generators and wireless heating to a separate project ID, `ironfurnaces_foundry`. It keeps the original `ironfurnaces:` content names. Install only one Iron Furnaces port in your instance. The server settings file is `ironfurnaces_foundry.json`.
+          
+          1. Create a fresh instance using the exact Horizon build above.
+          2. Add `ironfurnaces_foundry-0.3.3.hmod` on the launcher Mods page. The launcher builds native code locally.
+          3. Use a fresh world. Back up existing saves and settings before trying this build. Migration from earlier versions and other ports is unverified.
+          
+          **Test coverage**
+          
+          - [SDK build and package verification](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49087182816)
+          - [Exact archive gameplay checks](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49088004327) cover Windows integrated processing and Linux dedicated furnace, hopper, restart and chunk tests.
+          - The Windows dedicated SDK archives are unavailable for this pin. The initial Linux loopback test used an unlisted player. See the [separate allowlisted client test](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49088412901) for its result.
+          - Some material recipes require additional mods. Full Java parity, save upgrades, authenticated multiplayer and cross-mod integrations remain unverified.
+          
+          SHA-256 `b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0`
+          
+          Based on [Iron Furnaces](https://github.com/astryxion/Iron-Furnaces) by Astryxion, pizzatime and XenoMustache. See the [Apache-2.0 licence](https://github.com/allenplay7/iron-furnaces-horizon/blob/foundry-v0.3.3/LICENSE) and [credits](https://github.com/allenplay7/iron-furnaces-horizon/blob/foundry-v0.3.3/NOTICE).
+          NOTES
+          gh release create foundry-v0.3.3 --target a4f7f64fb1fb83bf5651259679ccc3cd2f361621 --prerelease --latest=false --title "Iron Furnaces: Foundry Edition 0.3.3 (experimental)" --notes-file "$RUNNER_TEMP/notes.md" "$file" SHA256SUMS
+          gh release download foundry-v0.3.3 --pattern "$file" --dir "$RUNNER_TEMP/recheck"
+          echo "$sha  $RUNNER_TEMP/recheck/$file" | sha256sum --strict -c -
