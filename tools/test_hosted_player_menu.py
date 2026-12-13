@@ -130,7 +130,47 @@ def run(args):
             require(len(matches) == 1, (category_mode, categories))
             require(int(matches[0].group(1)) > 0, (category_mode, categories))
         mark("jei_three_machine_categories_have_recipes")
+
+        # Right-click a furnace catalyst in the actual JEI item grid.
+        # Catalyst uses must expose every recipe in all three registered
+        # machine categories, not merely the recipes using the block as an
+        # ingredient. Match category indices/counts against the live catalog.
+        catalyst_counts = {}
+        for line in categories.splitlines():
+            match = re.fullmatch(
+                r"Machine\(([0-9]+)\) Iron Furnaces (Smelting|Blasting|Smoking) "
+                r"type=minecraft:[a-z]+ recipes=([0-9]+)", line)
+            if match:
+                catalyst_counts[match[1]] = int(match[3])
+        require(len(catalyst_counts) == 3, catalyst_counts)
+        old_tabs = jei_file("tabs.txt")
+        if old_tabs:
+            old_tabs.unlink()
+        catalyst_query = "iron furnace"
         jei_click(jei_hit("search", "search"))
+        actor.ctl("type", catalyst_query)
+        jei_click(jei_hit("item", "ironfurnaces:iron_furnace"), right=True)
+
+        def all_catalyst_recipes(_):
+            tabs = jei_text("tabs.txt")
+            observed = dict((index, int(count)) for index, count in
+                            re.findall(r"^Machine\(([0-9]+)\) recipes=([0-9]+)$",
+                                       tabs, re.MULTILINE))
+            if all(observed.get(index) == count
+                   for index, count in catalyst_counts.items()):
+                return tabs
+            return None
+
+        result["jei_iron_furnace_catalyst_tabs"] = jei_wait(
+            all_catalyst_recipes, "all three full iron furnace catalyst categories")
+        jei_hit("tab", "ironfurnaces:" + mode)
+        mark("jei_iron_furnace_catalyst_exposes_all_three_full_categories")
+        actor.ctl("key", "escape", "tap")
+        # Clear the prior query via real input; harmless if the search was
+        # already reset when the recipe overlay closed.
+        jei_click(jei_hit("search", "search"))
+        for _ in catalyst_query:
+            actor.ctl("key", "backspace", "tap")
         actor.ctl("type", search)
         jei_click(jei_hit("item", "minecraft:" + ingredient), right=True)
         if mode == "smelting":
