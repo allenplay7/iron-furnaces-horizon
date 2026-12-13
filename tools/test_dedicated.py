@@ -413,9 +413,43 @@ class Dedicated:
         self.slot(16, "gold_ingot", 1)
         self.slot(9, "raw_iron", 1)
         self.slot(15, "iron_ingot", 64)
-        # Remove precisely one pre-existing ingot; no other input or FE is added.
-        self.command(f"item replace block {POS} container.15 with minecraft:iron_ingot 63")
-        self.sprint(159)
+        # Free exactly one output space using the actual sided ITEMS route.
+        # A direct /item replace of the occupied output did not establish
+        # the requested count in the previous run. Observe the transfer
+        # before measuring paid cooking ticks, regardless of tick ordering.
+        hopper, support = "4 199 2", "4 198 2"
+        self.command(f"data merge block {POS} {{Side0:0}}")
+        self.command(f"setblock {support} minecraft:stone")
+        self.command(f"setblock {hopper} minecraft:hopper[facing=down]")
+        self.condition(f"if block {hopper} minecraft:hopper[facing=down]")
+        self.sprint(1)
+        for slot in range(5):
+            item, count = ("iron_ingot", 63) if slot == 0 else ("cobblestone", 64)
+            self.command(f"item replace block {hopper} container.{slot} with minecraft:{item} {count}")
+            self.slot(slot, item, count, hopper)
+        self.slot(15, "iron_ingot", 64)
+        self.condition(f"if data block {POS} {{{idle}}}")
+        self.command(f"data merge block {POS} {{Side0:2}}")
+        for _ in range(20):
+            self.sprint(1)
+            if self.probe_condition(
+                f'if data block {hopper} Items[{{Slot:0b,id:"minecraft:iron_ingot",count:64}}]'
+            )[0]:
+                break
+        else:
+            raise AssertionError("Factory output did not transfer into the one available hopper space")
+        self.slot(15, "iron_ingot", 63)
+        self.slot(16, "gold_ingot", 1)
+        self.slot(9, "raw_iron", 1)
+        # Depending on block-entity tick order, the factory may have paid
+        # its first tick in the same tick as the hopper's extraction.
+        paid = [n for n in (0, 1) if self.probe_condition(
+            f"if data block {POS} {{LaneProgress2:{n}}}"
+        )[0]]
+        require(len(paid) == 1, ("Expected zero or one paid tick after extraction", paid))
+        n = paid[0]
+        self.condition(f"if data block {POS} {{energy:{4000-25*n},LaneReserved2:{3975 if n else 0},LaneProgress3:0,LaneReserved3:0}}")
+        self.sprint(159 - n)
         self.slot(15, "iron_ingot", 63)
         self.slot(9, "raw_iron", 1)
         self.condition(f"if data block {POS} {{energy:25,LaneProgress2:159,LaneReserved2:25,LaneProgress3:0,LaneReserved3:0}}")
@@ -426,8 +460,14 @@ class Dedicated:
         self.slot(15, "iron_ingot", 64)
         self.slot(16, "gold_ingot", 1)
         self.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0,LaneProgress3:0,LaneReserved3:0}}")
+        self.slot(0, "iron_ingot", 64, hopper)
+        for slot in range(1, 5):
+            self.slot(slot, "cobblestone", 64, hopper)
+        self.command(f"setblock {hopper} minecraft:air")
+        self.command(f"setblock {support} minecraft:air")
         self.results["factory_independent_blocked_lane_restart"] = {
-            "transport": "direct server fixture, not AE2",
+            "transport": "vanilla hopper extraction, not AE2",
+            "preexisting_output_transferred": 1,
             "blocked_recipe": "raw_iron", "independent_recipe": "raw_gold",
             "new_outputs": {"iron_ingot": 1, "gold_ingot": 1},
             "energy_debit": 8000, "restarts": 2, "duplicate_check_ticks": 160,
