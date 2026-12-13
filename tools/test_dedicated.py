@@ -597,6 +597,55 @@ class Dedicated:
             "duplicate_check_ticks": 160, "restarts": 2,
         }
 
+    def ordinary_comparator_signal_restart(self):
+        """Actual comparator and dust outputs, independent of direct signal mode."""
+        furnace, comparator = "8 210 8", "9 210 8"
+        analog_wire, direct_wire = "10 210 8", "8 210 9"
+        # Separate both signal paths so comparator dust cannot feed direct dust.
+        self.command("fill 7 210 7 11 211 10 minecraft:air")
+        self.command("fill 7 209 7 11 209 10 minecraft:stone")
+        self.command(f"setblock {furnace} ironfurnaces:iron_furnace")
+        self.sprint(1)
+        self.command(f"data merge block {furnace} {{RedstoneMode:0,RedstoneValue:0,AutoInput:0,AutoOutput:0}}")
+        self.command(f"setblock {comparator} minecraft:comparator[facing=west,mode=compare]")
+        for wire in (analog_wire, direct_wire):
+            self.command(f"setblock {wire} minecraft:redstone_wire")
+
+        def check(analog, direct):
+            self.sprint(8)
+            self.condition(f"if block {analog_wire} minecraft:redstone_wire[power={analog}]")
+            self.condition(f"if block {direct_wire} minecraft:redstone_wire[power={direct}]")
+            self.condition(f"if data block {furnace} {{LastComparator:{analog},LastSignal:{direct}}}")
+
+        check(0, 0)
+        # One full ordinary inventory slot yields floor(14/3)+1 = 5.
+        # No fuel: inventory fullness changes without any smelting.
+        self.command(f"item replace block {furnace} container.0 with minecraft:raw_iron 64")
+        check(5, 0)
+        self.command(f"data merge block {furnace} {{RedstoneMode:3}}")
+        check(5, 5)
+        self.command(f"data merge block {furnace} {{RedstoneMode:4,RedstoneValue:3}}")
+        check(5, 2)
+        self.command(f"item replace block {furnace} container.2 with minecraft:iron_ingot 64")
+        check(10, 7)
+        self.stop()
+        self.start()
+        self.slot(0, "raw_iron", 64, furnace)
+        self.slot(2, "iron_ingot", 64, furnace)
+        self.condition(f"if data block {furnace} {{RedstoneMode:4,RedstoneValue:3}}")
+        check(10, 7)
+        self.command(f"data merge block {furnace} {{RedstoneValue:15}}")
+        check(10, 0)
+        self.command(f"item replace block {furnace} container.0 with minecraft:air")
+        self.command(f"item replace block {furnace} container.2 with minecraft:air")
+        check(0, 0)
+        self.results["ordinary_comparator_signal_restart"] = {
+            "ordinary_slots": 3, "analog_levels": [0, 5, 10, 0],
+            "direct_modes": [0, 3, 4], "threshold": 3,
+            "direct_levels": [0, 5, 2, 7, 0], "restarts": 1,
+            "observed": "vanilla comparator and separate redstone wire block states",
+        }
+
     def rainbow_coal_final_uses_restart(self):
         """Actual ordinary furnace fuel durability and final-use persistence."""
         self.seed("iron", count=3)
@@ -1342,6 +1391,7 @@ class Dedicated:
         self.ordinary_redstone_reset_restart()
         self.ordinary_fuel_economy()
         self.rainbow_coal_final_uses_restart()
+        self.ordinary_comparator_signal_restart()
         self.fuel_and_recipe_augments()
         self.factory_changed_ingredient_reservation()
         self.legacy_recipe_id_migration()
