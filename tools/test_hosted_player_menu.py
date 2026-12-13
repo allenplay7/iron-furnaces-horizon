@@ -252,6 +252,50 @@ def run(args):
         result["jei_max_full_observed_ticks"] = elapsed
         mark("jei_max_full_input_and_both_inventories_preserved")
 
+        # Same recipe, different component variants: the occupied stack has
+        # a non-default stack cap of 16. Only matching sources may contribute.
+        # This exercises real menu transfer, not the FakeHost transfer plan.
+        variant = lambda cap: f"minecraft:{ingredient}[minecraft:max_stack_size={cap}]"
+        fixture.command(f"item replace block {POS} container.0 with {variant(16)} 13")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with {variant(32)} 3")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with {variant(16)} 2")
+        fixture.command(f"item replace entity {ACTOR} hotbar.3 with {variant(16)} 5")
+        fixture.command(f"item replace entity {PEER} hotbar.0 with {variant(16)} 4")
+        def component_path(slot, count, cap):
+            return (f'{{Slot:{slot}b,id:"minecraft:{ingredient}",count:{count},'
+                    f'components:{{"minecraft:max_stack_size":{cap}}}}}')
+        def component_checkpoint(furnace_count, second_count, third_count):
+            fixture.condition(f"if data block {POS} Items[{component_path(0, furnace_count, 16)}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(0, 3, 32)}]")
+            if second_count:
+                fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(2, second_count, 16)}]")
+            else:
+                fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:2b}}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(3, third_count, 16)}]")
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 3 + second_count + third_count)
+            inventory_count(peer, ingredient, 4)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+        component_checkpoint(13, 2, 5)
+        result["jei_component_max_route"] = request_transfer(maximum=True)
+        eventually(f"if data block {POS} Items[{component_path(0, 16, 16)}]")
+        component_checkpoint(16, 0, 4)
+        mark("jei_component_max_preserves_variant_and_stack_cap")
+        result["jei_component_full_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            component_checkpoint(16, 0, 4)
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during component full transfer")
+            time.sleep(0.2)
+        result["jei_component_full_observed_ticks"] = elapsed
+        mark("jei_component_full_preserves_both_inventories")
+        fixture.command(f"item replace entity {ACTOR} hotbar.3 with minecraft:air")
+
         # Restore the original one-ingredient fixture for the existing
         # end-to-end non-max cooking, extraction and duplication assertions.
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
