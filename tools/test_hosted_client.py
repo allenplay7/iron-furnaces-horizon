@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import uuid
 
 from test_dedicated import Dedicated, PIN, POS
 from smoke import require
@@ -30,6 +31,13 @@ def run(args):
     require(not args.run_dir.is_relative_to(args.resources),
             "Keep the run separate from prepared resources")
     fixture = Dedicated(args, fixture_client=True)
+    # Give only this offline test identity access to the new loopback world.
+    # Match Java's UUID.nameUUIDFromBytes("OfflinePlayer:" + name).
+    offline_id = uuid.UUID(bytes=hashlib.md5(
+        f"OfflinePlayer:{PLAYER}".encode("utf-8"), usedforsecurity=False
+    ).digest(), version=3)
+    with (fixture.world / "whitelist.json").open("x", encoding="utf-8") as allowlist:
+        json.dump([{"uuid": str(offline_id), "name": PLAYER}], allowlist)
     client_dir = args.run_dir / "client"
     client_dir.mkdir()
     sock = client_dir / "ctl.sock"
