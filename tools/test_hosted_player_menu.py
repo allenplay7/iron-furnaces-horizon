@@ -294,7 +294,34 @@ def run(args):
             time.sleep(0.2)
         result["jei_component_full_observed_ticks"] = elapsed
         mark("jei_component_full_preserves_both_inventories")
+
+        # Leave capacity but remove all matching actor sources. A matching
+        # stack owned by the peer must never satisfy the actor's request.
+        fixture.command(f"item replace block {POS} container.0 with {variant(16)} 13")
         fixture.command(f"item replace entity {ACTOR} hotbar.3 with minecraft:air")
+        def unmatched_checkpoint():
+            fixture.condition(f"if data block {POS} Items[{component_path(0, 13, 16)}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(0, 3, 32)}]")
+            fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:2b}}]")
+            fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:3b}}]")
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 3)
+            inventory_count(peer, ingredient, 4)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+        unmatched_checkpoint()
+        result["jei_component_unmatched_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            unmatched_checkpoint()
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during unmatched component transfer")
+            time.sleep(0.2)
+        result["jei_component_unmatched_observed_ticks"] = elapsed
+        mark("jei_component_unmatched_actor_does_not_use_peer_inventory")
 
         # Restore the original one-ingredient fixture for the existing
         # end-to-end non-max cooking, extraction and duplication assertions.
