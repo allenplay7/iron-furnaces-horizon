@@ -193,7 +193,24 @@ class Session:
         deadline = time.monotonic()+180
         while not self.endpoint.is_file():
             if self.process.poll() is not None:
-                raise RuntimeError(f"Game exited at startup: {self.process.returncode}")
+                # Report fixed categories only; never print the raw client log in CI.
+                # The process has exited, so its redirected output is complete.
+                log_path = self.run / f"client-{self.generation}.log"
+                diagnostic = "unclassified"
+                if log_path.is_file():
+                    with log_path.open(encoding="utf-8", errors="replace") as output:
+                        for line in output:
+                            # Pinned Horizon distinguishes a typed refusal from an I/O error.
+                            # The former deliberately omits the generic cache-lease prefix.
+                            if ("Horizon: cannot acquire launcher cache leases:" in line
+                                    or (line.startswith("Horizon: ")
+                                        and " isn\'t registered by the launcher. Start Horizon with the launcher\'s Play button." in line)):
+                                diagnostic = "launcher_cache_lease_refusal"
+                                break
+                raise RuntimeError(
+                    f"Game exited at startup: {self.process.returncode}; "
+                    f"diagnostic={diagnostic}"
+                )
             if time.monotonic() >= deadline:
                 raise TimeoutError("Game did not create control endpoint")
             time.sleep(.1)
