@@ -262,6 +262,24 @@ jobs:
               --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-transfer-scenario"
+      - name: Verify actual JEI blasting lookup, rejection and transfer
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --jei --jei-mode blasting \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-blasting-scenario"
+      - name: Verify actual JEI smoking lookup, rejection and transfer
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          test -n "$PAIRED_CLIENT"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --jei --jei-mode smoking \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-smoking-scenario"
       - name: Save separate JEI compatibility evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -272,8 +290,8 @@ jobs:
             ${{ env.TEST_ROOT }}/paired-menu-scenario/results.json
             ${{ env.TEST_ROOT }}/paired-menu-scenario/client*.log
             ${{ env.TEST_ROOT }}/paired-menu-scenario/server-*.log
-            ${{ env.TEST_ROOT }}/jei-transfer-scenario/results.json
-            ${{ env.TEST_ROOT }}/jei-transfer-scenario/jei-*.txt
-            ${{ env.TEST_ROOT }}/jei-transfer-scenario/client*.log
-            ${{ env.TEST_ROOT }}/jei-transfer-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/results.json
+            ${{ env.TEST_ROOT }}/jei-*-scenario/jei-*.txt
+            ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
           if-no-files-found: warn
