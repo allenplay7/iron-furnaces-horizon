@@ -1540,6 +1540,71 @@ class Dedicated:
         }
 
 
+
+    def wireless_bound_receiver_restart(self):
+        """Bind a real heater receiver, then preserve one paid wireless cook."""
+        heater = "8 200 2"
+        for pos, block in ((POS, "ironfurnaces:iron_furnace"),
+                           (heater, "ironfurnaces:heater")):
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} {block}")
+            self.condition(f"if block {pos} {block}")
+        self.sprint(1)
+        self.command(f"data merge block {POS} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0,AutoInput:0,AutoOutput:0,RedstoneMode:0}}")
+        self.command(f"data merge block {heater} {{energy:1999}}")
+        self.command(f"item replace block {heater} container.0 with ironfurnaces:item_heater 1")
+        self.sprint(1)
+
+        def receiver(pos, slot):
+            self.condition(f'if data block {pos} Items[{{Slot:{slot}b,id:"ironfurnaces:item_heater",count:1}}]')
+            self.condition(f'if data block {pos} Items[{{Slot:{slot}b}}].components."minecraft:custom_data"{{HeaterPosX:8,HeaterPosY:200,HeaterPosZ:2}}')
+
+        # Let the actual heater tick bind the item; copy the bound stack
+        # through the engine's container command rather than inventing its NBT.
+        receiver(heater, 0)
+        self.command(f"item replace block {POS} container.1 from block {heater} container.0")
+        receiver(POS, 1)
+        self.command(f"item replace block {heater} container.0 with minecraft:air")
+        self.slot(0, "air", 0, heater)
+        self.command(f"item replace block {POS} container.0 with minecraft:raw_iron 2")
+        self.slot(0, "raw_iron", 2)
+        self.sprint(40)
+        self.condition(f"if data block {heater} {{energy:1999}}")
+        self.condition(f"if data block {POS} {{CookTime:0,BurnTime:0}}")
+        self.slot(2, "iron_ingot", 0)
+
+        # Only the initial FE is injected. The actual native wireless
+        # ignition must debit exactly 2000 FE, not consume the receiver.
+        self.command(f"data merge block {heater} {{energy:2000}}")
+        self.sprint(57)
+        self.condition(f"if data block {heater} {{energy:0}}")
+        self.condition(f"if data block {POS} {{CookTime:57,BurnTime:104,BurnTotal:160}}")
+        receiver(POS, 1)
+        self.slot(2, "iron_ingot", 0)
+        self.stop()
+        self.start()
+        self.condition(f"if data block {heater} {{energy:0}}")
+        self.condition(f"if data block {POS} {{CookTime:57,BurnTime:104,BurnTotal:160}}")
+        receiver(POS, 1)
+        self.slot(0, "raw_iron", 2)
+        self.sprint(102)
+        self.slot(2, "iron_ingot", 0)
+        self.sprint(1)
+        self.slot(2, "iron_ingot", 1)
+        self.slot(0, "raw_iron", 1)
+        self.sprint(320)
+        self.slot(2, "iron_ingot", 1)
+        self.slot(0, "raw_iron", 1)
+        self.condition(f"if data block {heater} {{energy:0}}")
+        receiver(POS, 1)
+        self.slot(0, "air", 0, heater)
+        self.results["wireless_bound_receiver_restart"] = {
+            "binding": "actual heater tick, command transfer (not player UI)",
+            "initial_insufficient_fe": 1999, "paid_fe": 2000,
+            "saved_progress_ticks": 57, "restarts": 1, "outputs": 1,
+            "receiver_retained": True, "duplicate_check_ticks": 320,
+        }
+
     def run(self):
         self.start()
         for tier, ticks, batch in TIERS:
@@ -1593,6 +1658,7 @@ class Dedicated:
         self.legacy_recipe_id_migration()
         self.generator_to_factory_restart()
         self.generator_recipe_fuel_hopper_restart()
+        self.wireless_bound_receiver_restart()
 
 
 def main():
