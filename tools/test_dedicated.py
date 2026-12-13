@@ -549,6 +549,54 @@ class Dedicated:
             "unpowered_pause_ticks": 240, "powered_inverted_pause_ticks": 200,
             "restarts": 1, "outputs": 2, "total_energy_debit": 8000}
 
+    def ordinary_redstone_reset_restart(self):
+        """Match Java ordinary furnace redstone stop/restart, not factory pause."""
+        powered = "4 200 3"
+        for mode, disabled, enabled in (
+            (1, "minecraft:air", "minecraft:redstone_block"),
+            (2, "minecraft:redstone_block", "minecraft:air"),
+        ):
+            self.command(f"setblock {powered} {disabled}")
+            self.seed("iron", count=1)
+            self.command(f"item replace block {POS} container.1 with minecraft:coal 2")
+            self.command(f"data merge block {POS} {{RedstoneMode:{mode}}}")
+            self.sprint(40)
+            self.condition(f"if data block {POS} {{CookTime:0,BurnTime:0}}")
+            self.slot(1, "coal", 2)
+            self.command(f"setblock {powered} {enabled}")
+            self.sprint(57)
+            self.condition(f"if data block {POS} {{CookTime:57,BurnTime:1224}}")
+            self.slot(1, "coal", 1)
+            self.slot(2, "iron_ingot", 0)
+            self.command(f"setblock {powered} {disabled}")
+            self.sprint(1)
+            self.condition(f"if data block {POS} {{CookTime:0,BurnTime:0}}")
+            self.slot(0, "raw_iron", 1)
+            self.slot(1, "coal", 1)
+            self.stop()
+            self.start()
+            self.sprint(40)
+            self.condition(f"if data block {POS} {{RedstoneMode:{mode},CookTime:0,BurnTime:0}}")
+            self.slot(1, "coal", 1)
+            self.slot(2, "iron_ingot", 0)
+            self.command(f"setblock {powered} {enabled}")
+            self.sprint(159)
+            self.condition(f"if data block {POS} {{CookTime:159}}")
+            self.slot(2, "iron_ingot", 0)
+            self.sprint(1)
+            self.slot(0, "raw_iron", 0)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", 1)
+            self.sprint(160)
+            self.slot(2, "iron_ingot", 1)
+        self.command(f"setblock {powered} minecraft:air")
+        self.results["ordinary_redstone_reset_restart"] = {
+            "modes": [1, 2], "interrupted_ticks": 57,
+            "restart_progress": 0, "fresh_ticks_to_output": 160,
+            "coal_consumed_per_case": 2, "outputs_per_case": 1,
+            "duplicate_check_ticks": 160, "restarts": 2,
+        }
+
     def ordinary_fuel_economy(self):
         """Compare each non-batch tier with the existing local-world coal fixture."""
         tested = []
@@ -1247,6 +1295,7 @@ class Dedicated:
         self.factory_auto_split_safety()
         self.factory_storage_retry_restart()
         self.factory_redstone_pause_restart()
+        self.ordinary_redstone_reset_restart()
         self.ordinary_fuel_economy()
         self.fuel_and_recipe_augments()
         self.factory_changed_ingredient_reservation()

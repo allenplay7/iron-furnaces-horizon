@@ -112,6 +112,11 @@ pub fn furnace(
     run: bool,
 ) {
     if !run {
+        // Java ordinary furnaces discard active burn and cooking progress
+        // when their redstone condition is false. Factory reservations use
+        // their separate pause path and must not be cleared here.
+        put(&mut e.nbt, "BurnTime", 0);
+        put(&mut e.nbt, "CookTime", 0);
         return;
     }
     let augment = efficiency(host, e);
