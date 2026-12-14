@@ -12,12 +12,11 @@ Use the version that matches your Horizon installation. Do not install both vers
 | **0.3.1 — registry-compatible** | Nightly 2026-11-13, commit `9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0` | `.hmod` + `.hnmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.3.1) |
 | **0.3.2 — unified native package** | Nightly 2026-11-18, commit `0b14f8acfd97fa2c750e42795249dcc981178ca4`, Mod API 0.2 | One `.hmod` | [GitHub release](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/v0.3.2) |
 
-## November 22 Nightly candidate
+## Foundry releases and current candidate
 
-The in-development **0.3.3** targets Minecraft **26.3**, Horizon Mod API
-**0.2** and the published [Horizon SDK `f1bb66f`](https://github.com/horizon-rust/horizon/releases/tag/sdk-f1bb66f353cf67f2aa4665293fc75c8d91186fc7).
-The newer launcher does not change the game/SDK pin. The candidate is one native
-source `.hmod` and replaces both split packages in a test instance.
+[Foundry 0.3.3](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.3) is a published prerelease for the November 22 Nightly, `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`. It is not compatible with a different native SDK by assumption.
+
+The in-development **Foundry 0.3.4** targets Minecraft **26.3**, Horizon Mod API **0.2**, and the December 13 Nightly [SDK `7ec3f5b`](https://github.com/horizon-rust/horizon/releases/tag/sdk-7ec3f5b46c2cd06bff377e8080bffef3e7edff19). Packaging, native builds and gameplay on this new pin are pending. Launcher 0.2.109 is the test target. Do not install a candidate in a real save.
 
 The GitHub workflow tests the adapter against the exact Horizon source and checks
 the official SDK package. The earlier gameplay results do not validate this
@@ -53,7 +52,7 @@ Factories and wireless transmitters accept energy through Horizon's shared `ENER
 
 Optional Silver and Allthemodium recipes require mods that provide those materials and tags.
 
-## Optional JEI integration (0.3.3 candidate)
+## Optional JEI integration
 
 With [Hippeds JEI](https://github.com/HippedPainter68/hippeds-jei) 0.10.12
 or a compatible 0.10.x build, look up Iron Furnaces smelting, blasting and
@@ -74,7 +73,7 @@ See the [integration parity audit](docs/INTEGRATION-PARITY.md) for ME setup, kno
 - [0.3.1 validation](VALIDATION-0.3.md)
 - [0.2.0 validation](VALIDATION.md)
 
-The validated scope is Windows integrated-server play on the pinned Horizon builds. Dedicated servers, independent multiplayer, other operating systems and interoperability with other native mods remain unvalidated.
+Foundry 0.3.3 has separate Windows headless integrated and hosted Linux dedicated/offline loopback gameplay evidence; rendered JEI checks used a retargeted source build. These results do not establish 0.3.4 compatibility. See [master checklist #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for exact receipts and remaining gaps, including graphical Windows play, authenticated multiplayer, AE2 and original-save migration.
 
 ## License
 

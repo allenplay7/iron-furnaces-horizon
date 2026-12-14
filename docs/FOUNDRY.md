@@ -1,6 +1,6 @@
 # Iron Furnaces: Foundry Edition
 
-This branch builds the registry candidate `ironfurnaces_foundry`. The public 0.3.2 download still uses `ironfurnaces`. Do not submit that file under the new ID.
+This branch prepares Foundry 0.3.4 (`ironfurnaces_foundry`) for the December 13 Nightly `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`. No 0.3.4 release is implied by this branch. The public Foundry 0.3.3 prerelease remains pinned to the November 22 Nightly; the original public 0.3.2 download still uses `ironfurnaces`. Do not submit that file under the new ID.
 
 Install only one port. Existing block, item, menu and recipe identifiers remain under `ironfurnaces:` to preserve references. The launcher conflict is deliberate. A world from another author's port may contain different data under the same identifiers.
 
