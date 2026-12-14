@@ -403,6 +403,40 @@ def run(args):
         result["jei_component_unmatched_observed_ticks"] = elapsed
         mark("jei_component_unmatched_actor_does_not_use_peer_inventory")
 
+        # Empty lane, no matching actor ingredient at all: neither normal
+        # nor maximum JEI transfer may synthesize an item or borrow the
+        # peer's stack. Give the actor an unrelated item to verify it is
+        # not removed as a side effect of a failed transfer.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:air")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{incompatible} 3")
+        def missing_source_checkpoint():
+            fixture.slot(0, ingredient, 0)
+            fixture.condition(f"unless data block {POS} Items[{{Slot:0b}}]")
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            fixture.condition(f'if data entity {ACTOR} Inventory[{{Slot:0b,id:"minecraft:{incompatible}",count:3}}]')
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 0)
+            inventory_count(actor, incompatible, 3)
+            inventory_count(peer, ingredient, 4)
+
+        for maximum in (False, True):
+            label = "max" if maximum else "normal"
+            missing_source_checkpoint()
+            result[f"jei_missing_source_{label}_route"] = request_transfer(maximum=maximum)
+            start = fixture.game_time()
+            deadline = time.monotonic() + 15
+            while True:
+                missing_source_checkpoint()
+                elapsed = fixture.game_time() - start
+                if elapsed >= 40:
+                    break
+                require(time.monotonic() < deadline,
+                        "Server did not advance during missing-source transfer")
+                time.sleep(0.2)
+            result[f"jei_missing_source_{label}_observed_ticks"] = elapsed
+            mark(f"jei_missing_source_{label}_does_not_borrow_peer_items")
+
         # Restore the original one-ingredient fixture for the existing
         # end-to-end non-max cooking, extraction and duplication assertions.
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
