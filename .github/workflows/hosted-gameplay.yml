@@ -15,9 +15,6 @@ jobs:
     timeout-minutes: 40
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
-      # Use the official release origin already used for the verified Nightly archive.
-      # The launcher still verifies its release-list pins, signatures and SDK slice hashes.
-      HORIZON_SDK_BASE: https://github.com/horizon-rust/horizon/releases/download
     steps:
       - name: Isolate launcher and test directories
         run: |
@@ -86,6 +83,41 @@ jobs:
             done
             test "$(jq -r .build.commit sdk.json)" = "$HORIZON_PIN"
           )
+          # Stage the exact SDK release as a job-only folder mirror. The launcher
+          # supports this layout and still authenticates the index and every slice.
+          sdk_tag="sdk-$HORIZON_PIN"
+          sdk="$TEST_ROOT/sdk-mirror/$sdk_tag"
+          mkdir -p "$sdk"
+          (
+            cd "$sdk"
+            for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+            done
+            cmp sdk.json "$nightly/sdk.json"
+            { printf 'horizon release %s\n' "$sdk_tag"; cat SHA256SUMS; } > signed-message
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$nightly/release-key.der" -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            files=(sdk.json surface.json calls.json build-data.tar.xz api-source.tar.xz)
+            for kind in api engine runtime; do
+              files+=("$kind-x86_64-unknown-linux-gnu.tar.xz" "$kind-x86_64-unknown-linux-gnu-server.tar.xz")
+            done
+            for file in "${files[@]}"; do
+              if [[ "$file" != sdk.json ]]; then
+                curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+              fi
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+          )
+          printf 'HORIZON_SDK_BASE=%s\n' "$TEST_ROOT/sdk-mirror" >> "$GITHUB_ENV"
           base="$HORIZON_LAUNCHER_HOME/versions/$tag"
           mkdir -p "$base"
           tar -xzf "$nightly/$archive" --strip-components=1 -C "$base"
@@ -193,9 +225,6 @@ jobs:
     timeout-minutes: 60
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
-      # Use the official release origin already used for the verified Nightly archive.
-      # The launcher still verifies its release-list pins, signatures and SDK slice hashes.
-      HORIZON_SDK_BASE: https://github.com/horizon-rust/horizon/releases/download
       HORIZON_TAG: nightly-2026-12-13-7ec3f5b
       HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
       HORIZON_NO_AUDIO: '1'
@@ -312,6 +341,14 @@ jobs:
           verify_release "$root/launcher-download" launcher%400.2.109 launcher@0.2.109 SHA256SUMS.sig horizon-launcher-windows-x64.zip
           verify_release "$root/nightly-download" nightly "$HORIZON_TAG" SHA256SUMS.v2.sig horizon-windows-x64.zip sdk.json
           python -c 'import json,sys; assert json.load(open(sys.argv[1]))["build"]["commit"] == sys.argv[2]' "$(cygpath -w "$root/nightly-download/sdk.json")" "$HORIZON_PIN"
+          # Use the same signed exact-build folder mirror on Windows, without
+          # altering the launcher cache or pretending that server slices exist.
+          sdk_tag="sdk-$HORIZON_PIN"
+          verify_release "$root/sdk-mirror/$sdk_tag" "$sdk_tag" "$sdk_tag" SHA256SUMS.sig \
+            sdk.json surface.json calls.json build-data.tar.xz api-source.tar.xz \
+            api-x86_64-pc-windows-gnu.tar.xz engine-x86_64-pc-windows-gnu.tar.xz runtime-x86_64-pc-windows-gnu.tar.xz
+          cmp "$root/sdk-mirror/$sdk_tag/sdk.json" "$root/nightly-download/sdk.json"
+          printf 'HORIZON_SDK_BASE=%s\n' "$(cygpath -w "$root/sdk-mirror")" >> "$GITHUB_ENV"
           python -m zipfile -e "$(cygpath -w "$root/launcher-download/horizon-launcher-windows-x64.zip")" "$(cygpath -w "$root/portable-launcher")"
           python -m zipfile -e "$(cygpath -w "$root/nightly-download/horizon-windows-x64.zip")" "$(cygpath -w "$root/unpacked")"
           mapfile -t launchers < <(find "$root/portable-launcher" -type f -name horizon-launcher.exe)
