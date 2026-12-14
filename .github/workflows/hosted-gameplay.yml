@@ -39,7 +39,7 @@ jobs:
       - name: Install launcher runtime libraries on the headless runner
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
       - name: Install pinned Horizon launcher and verify the Nightly revision
         run: |
           set -euo pipefail
@@ -187,6 +187,18 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/client-scenario"
+      - name: Verify rendered Foundry menu and GUI atlas diagnostics with an offline peer
+        run: |
+          set -euo pipefail
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+              --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/rendered-menu-scenario"
       - name: Upload exact gameplay-tested deterministic candidate
         uses: actions/upload-artifact@v4
         with:
@@ -222,6 +234,9 @@ jobs:
             ${{ env.TEST_ROOT }}/client-scenario/results.json
             ${{ env.TEST_ROOT }}/client-scenario/client.log
             ${{ env.TEST_ROOT }}/client-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/results.json
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/client*.log
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
           if-no-files-found: warn
 
   windows-gameplay:

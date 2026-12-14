@@ -1,0 +1,608 @@
+"""Exercise player-driven furnace input and output with a rendered offline client.
+
+The server commands arrange a disposable fixture and observe authoritative
+inventory state; they do not transfer ingredients or results into the furnace.
+A simultaneous headless peer checks that the result belongs only to the actor.
+"""
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+import time
+import uuid
+
+from smoke import require
+from test_dedicated import Dedicated, PIN, POS
+from test_hosted_client import provenance, sha256
+from rendered_loopback_client import LoopbackClient
+
+ACTOR = "FurnaceMenuCI"
+PEER = "FurnaceMenuPeer"
+
+
+def run(args):
+    mode = args.jei_mode
+    ingredient, search, output, incompatible = {
+        "smelting": ("raw_iron", "raw iron", "iron_ingot", "raw_gold"),
+        "blasting": ("raw_iron", "raw iron", "iron_ingot", "raw_gold"),
+        "smoking": ("beef", "raw beef", "cooked_beef", "chicken"),
+    }[mode]
+    provenance(args.engine, "server")
+    provenance(args.client, "client")
+    require(not args.run_dir.exists(), "Expected a fresh run directory")
+    require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
+    fixture = Dedicated(args, fixture_client=True)
+    allowlist = [{"uuid": str(uuid.UUID(bytes=hashlib.md5(
+        f"OfflinePlayer:{name}".encode(), usedforsecurity=False
+    ).digest(), version=3)), "name": name} for name in (ACTOR, PEER)]
+    (fixture.world / "whitelist.json").write_text(json.dumps(allowlist), encoding="utf-8")
+    actor = LoopbackClient(args, fixture, ACTOR, "-actor", rendered=True)
+    peer = LoopbackClient(args, fixture, PEER, "-peer")
+    result = {"sdk": PIN, "server_sha256": sha256(args.engine),
+              "client_sha256": sha256(args.client),
+              "classification": "rendered offline loopback client menu clicks; headless peer; command fixture setup",
+              "checks": [], "jei_observer": args.jei, "recipe_mode": mode,
+              "ingredient": ingredient, "output": output}
+
+    def mark(name):
+        result["checks"].append(name)
+
+    def eventually(expression, timeout=30):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            require(actor.process.poll() is None and peer.process.poll() is None,
+                    "A client exited during menu verification")
+            ok, last = fixture.probe_condition(expression)
+            if ok:
+                return
+            time.sleep(0.2)
+        raise AssertionError((expression, last))
+
+    def inventory_count(client, item, count):
+        deadline = time.monotonic() + 20
+        last = None
+        while time.monotonic() < deadline:
+            last = client.ctl("inventory")
+            if last.get("counts", {}).get("minecraft:" + item, 0) == count:
+                return
+            time.sleep(0.2)
+        raise AssertionError((client.name, item, count, last))
+
+    def jei_file(name):
+        # Only the fresh actor's isolated directories are searched, never a
+        # real player's home or the peer's data.
+        paths = list(actor.directory.rglob(name))
+        require(len(paths) <= 1, ("ambiguous JEI receipt", name, paths))
+        return paths[0] if paths else None
+
+    def jei_text(name):
+        path = jei_file(name)
+        return path.read_text() if path else ""
+
+    def jei_wait(predicate, description, timeout=25):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            require(actor.process.poll() is None and peer.process.poll() is None,
+                    "A client exited during JEI verification")
+            last = jei_text("foundry-ci-hits.txt")
+            value = predicate(last)
+            if value:
+                return value
+            time.sleep(0.2)
+        raise AssertionError((description, last))
+
+    def jei_hit(kind, label, *, contains=False):
+        def find(text):
+            for line in reversed(text.splitlines()):
+                columns = line.split("\t")
+                if len(columns) != 6 or columns[0] != kind:
+                    continue
+                if (label in columns[1]) if contains else (label == columns[1]):
+                    try:
+                        x, y, w, h = map(float, columns[2:])
+                    except ValueError:
+                        continue
+                    if w > 0 and h > 0:
+                        return (x + w / 2, y + h / 2, columns[1])
+            return None
+        return jei_wait(find, (kind, label))
+
+    def jei_click(hit, right=False):
+        x, y, _ = hit
+        actor.ctl("click-at", str(x), str(y), *(["right"] if right else []))
+
+    def jei_transfer():
+        # The instrumented observer describes real rendered targets, not a
+        # test-only transfer API. Click the same controls a player would use.
+        categories = jei_wait(lambda _: jei_text("categories.txt") or None,
+                              "JEI catalog receipt")
+        result["jei_categories"] = categories
+        # Pinned JEI catalog.rs writes the machine index, display title,
+        # vanilla recipe type and count, not the namespaced machine ID.
+        # The rendered tab and transfer checks below still require the
+        # actual Iron Furnaces IDs, rather than accepting vanilla tabs.
+        for category_mode in ("smelting", "blasting", "smoking"):
+            pattern = rf"Machine\([0-9]+\) Iron Furnaces {category_mode.title()} type=minecraft:{category_mode} recipes=([0-9]+)"
+            matches = [match for line in categories.splitlines()
+                       if (match := re.fullmatch(pattern, line))]
+            require(len(matches) == 1, (category_mode, categories))
+            require(int(matches[0].group(1)) > 0, (category_mode, categories))
+        mark("jei_three_machine_categories_have_recipes")
+
+        # Right-click a furnace catalyst in the actual JEI item grid.
+        # Catalyst uses must expose every recipe in all three registered
+        # machine categories, not merely the recipes using the block as an
+        # ingredient. Match category indices/counts against the live catalog.
+        catalyst_counts = {}
+        for line in categories.splitlines():
+            match = re.fullmatch(
+                r"Machine\(([0-9]+)\) Iron Furnaces (Smelting|Blasting|Smoking) "
+                r"type=minecraft:[a-z]+ recipes=([0-9]+)", line)
+            if match:
+                catalyst_counts[match[1]] = int(match[3])
+        require(len(catalyst_counts) == 3, catalyst_counts)
+        def check_catalyst(item, query, expected):
+            old_tabs = jei_file("tabs.txt")
+            if old_tabs:
+                old_tabs.unlink()
+            jei_click(jei_hit("search", "search"))
+            actor.ctl("type", query)
+            jei_click(jei_hit("item", "ironfurnaces:" + item), right=True)
+
+            def catalyst_recipes(_):
+                tabs = jei_text("tabs.txt")
+                observed = dict((index, int(count)) for index, count in
+                                re.findall(r"^Machine\(([0-9]+)\) recipes=([0-9]+)$",
+                                           tabs, re.MULTILINE))
+                if all(observed.get(index) == count
+                       for index, count in expected.items()):
+                    return tabs
+                return None
+
+            tabs = jei_wait(catalyst_recipes, "full catalyst categories: " + item)
+            actor.ctl("key", "escape", "tap")
+            # Reset via actual UI input before the next query.
+            jei_click(jei_hit("search", "search"))
+            for _ in query:
+                actor.ctl("key", "backspace", "tap")
+            return tabs
+
+        result["jei_iron_furnace_catalyst_tabs"] = check_catalyst(
+            "iron_furnace", "iron furnace", catalyst_counts)
+        mark("jei_iron_furnace_catalyst_exposes_all_three_full_categories")
+
+        # The pinned adapter declares every tier in all three categories.
+        # Use the published English item names (golden/rainbow differ from
+        # their IDs). Run the expanded matrix once, in the smelting world;
+        # the original iron catalyst remains checked in all three worlds.
+        if mode == "smelting":
+            additional = {
+                "copper_furnace": "copper furnace",
+                "silver_furnace": "silver furnace",
+                "gold_furnace": "golden furnace",
+                "diamond_furnace": "diamond furnace",
+                "emerald_furnace": "emerald furnace",
+                "crystal_furnace": "crystal furnace",
+                "obsidian_furnace": "obsidian furnace",
+                "netherite_furnace": "netherite furnace",
+                "million_furnace": "rainbow furnace",
+                "allthemodium_furnace": "allthemodium furnace",
+                "vibranium_furnace": "vibranium furnace",
+                "unobtainium_furnace": "unobtainium furnace",
+            }
+            result["jei_all_tier_catalyst_tabs"] = {
+                "iron_furnace": result["jei_iron_furnace_catalyst_tabs"]}
+            for item, query in additional.items():
+                result["jei_all_tier_catalyst_tabs"][item] = check_catalyst(
+                    item, query, catalyst_counts)
+            require(len(result["jei_all_tier_catalyst_tabs"]) == 13,
+                    result["jei_all_tier_catalyst_tabs"])
+            mark("jei_all_13_tier_catalysts_expose_three_full_categories")
+
+            result["jei_augment_catalyst_tabs"] = {}
+            for augment in ("blasting", "smoking"):
+                line = next(line for line in categories.splitlines()
+                            if f"Iron Furnaces {augment.title()} type=" in line)
+                index = re.match(r"Machine\(([0-9]+)\)", line).group(1)
+                result["jei_augment_catalyst_tabs"][augment] = check_catalyst(
+                    "augment_" + augment, "augment: " + augment,
+                    {index: catalyst_counts[index]})
+            mark("jei_blasting_and_smoking_augment_catalysts_expose_full_category")
+
+        actor.ctl("type", search)
+        jei_click(jei_hit("item", "minecraft:" + ingredient), right=True)
+        if mode == "smelting":
+            jei_hit("tab", "ironfurnaces:blasting")
+        jei_click(jei_hit("tab", "ironfurnaces:" + mode))
+        transfer = jei_hit("transfer", "ironfurnaces:" + mode + "#", contains=True)
+        recipe_marker = "cooked_beef_from_smoking" if mode == "smoking" else "raw_iron"
+        require(recipe_marker in transfer[2], ("unexpected recipe", transfer))
+        result["jei_selected_recipe"] = transfer[2]
+        mark("jei_" + ingredient + "_uses_and_machine_recipe_lookup")
+        fixture.slot(0, ingredient, 0)
+        inventory_count(actor, ingredient, 1)
+        def request_transfer(maximum=False):
+            # Each request must produce a new receipt, not reuse the previous
+            # click's observer file. The route is client-side evidence only.
+            old_route = jei_file("transfer-route.txt")
+            if old_route:
+                old_route.unlink()
+            target = jei_hit("transfer", transfer[2])
+            if maximum:
+                actor.ctl("key", "shift", "down")
+                try:
+                    jei_click(target)
+                finally:
+                    actor.ctl("key", "shift", "up")
+            else:
+                jei_click(target)
+            route = jei_wait(lambda _: jei_text("transfer-route.txt") or None,
+                             "fresh JEI native recipe transfer route")
+            require(transfer[2] in route and "path=recipe_id" in route, route)
+            return route
+
+        # The native furnace transfer explicitly refuses to clear an
+        # incompatible occupied lane. Populate it before the GUI request;
+        # no fuel is present, so the fixture cannot consume the occupied input.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:{incompatible} 64")
+        fixture.slot(0, incompatible, 64)
+        fixture.slot(1, "coal", 0)
+        inventory_count(actor, ingredient, 1)
+        result["jei_blocked_transfer_route"] = request_transfer()
+        # Observe the server and both clients for at least 40 server ticks.
+        # This checks conservation after a real request, not a simulated
+        # NoRoom return or a claimed server-side acknowledgement.
+        deadline = time.monotonic() + 15
+        start = fixture.game_time()
+        while True:
+            fixture.slot(0, incompatible, 64)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            fixture.condition(f"if items entity {ACTOR} hotbar.0 minecraft:{ingredient}")
+            inventory_count(actor, ingredient, 1)
+            inventory_count(actor, incompatible, 0)
+            inventory_count(peer, ingredient, 0)
+            inventory_count(peer, incompatible, 0)
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during blocked transfer")
+            time.sleep(0.2)
+        result["jei_blocked_transfer_observed_ticks"] = elapsed
+        mark("jei_incompatible_full_input_preserved")
+
+        # Foundry's non-max transfer treats an already populated compatible
+        # input as satisfied. A second click must not take another item from
+        # the player, even if there is room. Also exercise a completely full
+        # compatible lane. Fuel remains absent, so neither fixture can cook.
+        for occupied in (1, 64):
+            fixture.command(f"item replace block {POS} container.0 with minecraft:{ingredient} {occupied}")
+            fixture.slot(0, ingredient, occupied)
+            inventory_count(actor, ingredient, 1)
+            result[f"jei_compatible_{occupied}_route"] = request_transfer()
+            start = fixture.game_time()
+            deadline = time.monotonic() + 15
+            while True:
+                fixture.slot(0, ingredient, occupied)
+                fixture.slot(1, "coal", 0)
+                fixture.slot(2, output, 0)
+                inventory_count(actor, ingredient, 1)
+                inventory_count(peer, ingredient, 0)
+                elapsed = fixture.game_time() - start
+                if elapsed >= 40:
+                    break
+                require(time.monotonic() < deadline, "Server did not advance during compatible transfer")
+                time.sleep(0.2)
+            result[f"jei_compatible_{occupied}_observed_ticks"] = elapsed
+            mark(f"jei_nonmax_compatible_{occupied}_preserved")
+
+        # Max transfer must fill only the four free spaces, drawing from two
+        # real player slots. A second shift-click at capacity must conserve
+        # the remaining three items, including the simultaneous peer's stock.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:{ingredient} 60")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 2")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with minecraft:{ingredient} 5")
+        fixture.command(f"item replace entity {PEER} hotbar.0 with minecraft:{ingredient} 4")
+        fixture.slot(0, ingredient, 60)
+        inventory_count(actor, ingredient, 7)
+        inventory_count(peer, ingredient, 4)
+        result["jei_max_partial_route"] = request_transfer(maximum=True)
+        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:{ingredient}",count:64}}]')
+        inventory_count(actor, ingredient, 3)
+        inventory_count(peer, ingredient, 4)
+        fixture.slot(1, "coal", 0)
+        fixture.slot(2, output, 0)
+        mark("jei_max_partial_fills_four_from_two_sources")
+        result["jei_max_full_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            fixture.slot(0, ingredient, 64)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            inventory_count(actor, ingredient, 3)
+            inventory_count(peer, ingredient, 4)
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during full max transfer")
+            time.sleep(0.2)
+        result["jei_max_full_observed_ticks"] = elapsed
+        mark("jei_max_full_input_and_both_inventories_preserved")
+
+        # Same recipe, different component variants: the occupied stack has
+        # a non-default stack cap of 16. Only matching sources may contribute.
+        # This exercises real menu transfer, not the FakeHost transfer plan.
+        variant = lambda cap: f"minecraft:{ingredient}[minecraft:max_stack_size={cap}]"
+        fixture.command(f"item replace block {POS} container.0 with {variant(16)} 13")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with {variant(32)} 3")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with {variant(16)} 2")
+        fixture.command(f"item replace entity {ACTOR} hotbar.3 with {variant(16)} 5")
+        fixture.command(f"item replace entity {PEER} hotbar.0 with {variant(16)} 4")
+        def component_path(slot, count, cap):
+            return (f'{{Slot:{slot}b,id:"minecraft:{ingredient}",count:{count},'
+                    f'components:{{"minecraft:max_stack_size":{cap}}}}}')
+        def component_checkpoint(furnace_count, second_count, third_count):
+            fixture.condition(f"if data block {POS} Items[{component_path(0, furnace_count, 16)}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(0, 3, 32)}]")
+            if second_count:
+                fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(2, second_count, 16)}]")
+            else:
+                fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:2b}}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(3, third_count, 16)}]")
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 3 + second_count + third_count)
+            inventory_count(peer, ingredient, 4)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+        component_checkpoint(13, 2, 5)
+        result["jei_component_max_route"] = request_transfer(maximum=True)
+        eventually(f"if data block {POS} Items[{component_path(0, 16, 16)}]")
+        component_checkpoint(16, 0, 4)
+        mark("jei_component_max_preserves_variant_and_stack_cap")
+        result["jei_component_full_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            component_checkpoint(16, 0, 4)
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during component full transfer")
+            time.sleep(0.2)
+        result["jei_component_full_observed_ticks"] = elapsed
+        mark("jei_component_full_preserves_both_inventories")
+
+        # Leave capacity but remove all matching actor sources. A matching
+        # stack owned by the peer must never satisfy the actor's request.
+        fixture.command(f"item replace block {POS} container.0 with {variant(16)} 13")
+        fixture.command(f"item replace entity {ACTOR} hotbar.3 with minecraft:air")
+        def unmatched_checkpoint():
+            fixture.condition(f"if data block {POS} Items[{component_path(0, 13, 16)}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(0, 3, 32)}]")
+            fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:2b}}]")
+            fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:3b}}]")
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 3)
+            inventory_count(peer, ingredient, 4)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+        unmatched_checkpoint()
+        result["jei_component_unmatched_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            unmatched_checkpoint()
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline, "Server did not advance during unmatched component transfer")
+            time.sleep(0.2)
+        result["jei_component_unmatched_observed_ticks"] = elapsed
+        mark("jei_component_unmatched_actor_does_not_use_peer_inventory")
+
+        # Empty lane, no matching actor ingredient at all: neither normal
+        # nor maximum JEI transfer may synthesize an item or borrow the
+        # peer's stack. Give the actor an unrelated item to verify it is
+        # not removed as a side effect of a failed transfer.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:air")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{incompatible} 3")
+        def missing_source_checkpoint():
+            fixture.slot(0, ingredient, 0)
+            fixture.condition(f"unless data block {POS} Items[{{Slot:0b}}]")
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            fixture.condition(f'if data entity {ACTOR} Inventory[{{Slot:0b,id:"minecraft:{incompatible}",count:3}}]')
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 0)
+            inventory_count(actor, incompatible, 3)
+            inventory_count(peer, ingredient, 4)
+
+        for maximum in (False, True):
+            label = "max" if maximum else "normal"
+            missing_source_checkpoint()
+            result[f"jei_missing_source_{label}_route"] = request_transfer(maximum=maximum)
+            start = fixture.game_time()
+            deadline = time.monotonic() + 15
+            while True:
+                missing_source_checkpoint()
+                elapsed = fixture.game_time() - start
+                if elapsed >= 40:
+                    break
+                require(time.monotonic() < deadline,
+                        "Server did not advance during missing-source transfer")
+                time.sleep(0.2)
+            result[f"jei_missing_source_{label}_observed_ticks"] = elapsed
+            mark(f"jei_missing_source_{label}_does_not_borrow_peer_items")
+
+        # Positive maximum transfer into an empty lane: unlike the earlier
+        # 60/64 case, this must create the input stack, not extend one.
+        # Actor has 70 plain ingredients spread across two slots; the peer
+        # retains its independent component-bearing stack. No fuel is present.
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 40")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with minecraft:{ingredient} 30")
+        fixture.condition(f"unless data block {POS} Items[{{Slot:0b}}]")
+        inventory_count(actor, ingredient, 70)
+        inventory_count(peer, ingredient, 4)
+        result["jei_empty_max_fill_route"] = request_transfer(maximum=True)
+        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:{ingredient}",count:64}}]')
+        inventory_count(actor, ingredient, 6)
+        inventory_count(peer, ingredient, 4)
+        fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+        fixture.slot(1, "coal", 0)
+        fixture.slot(2, output, 0)
+        mark("jei_empty_max_creates_full_stack_from_two_actor_sources")
+        result["jei_empty_max_retry_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            fixture.slot(0, ingredient, 64)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            inventory_count(actor, ingredient, 6)
+            inventory_count(peer, ingredient, 4)
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline,
+                    "Server did not advance during empty-max retry")
+            time.sleep(0.2)
+        result["jei_empty_max_retry_observed_ticks"] = elapsed
+        mark("jei_empty_max_retry_preserves_full_lane_and_both_inventories")
+
+        # Restore the original one-ingredient fixture for the existing
+        # end-to-end non-max cooking, extraction and duplication assertions.
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with minecraft:air")
+        fixture.command(f"item replace entity {PEER} hotbar.0 with minecraft:air")
+        inventory_count(actor, ingredient, 1)
+        inventory_count(peer, ingredient, 0)
+        fixture.command(f"item replace block {POS} container.0 with minecraft:air")
+        fixture.slot(0, ingredient, 0)
+        # Same recipe and inventory must now succeed after capacity is freed.
+        result["jei_transfer_route"] = request_transfer()
+        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:{ingredient}",count:1}}]')
+        inventory_count(actor, ingredient, 0)
+        inventory_count(peer, ingredient, 0)
+        mark("jei_actual_player_ingredient_transfer")
+
+    try:
+        fixture.start()
+        fixture.seed("iron", count=1)
+        # Reset the seeded ingredients before either player connects.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:air")
+        fixture.command(f"item replace block {POS} container.1 with minecraft:air")
+        fixture.slot(0, "raw_iron", 0)
+        fixture.slot(1, "coal", 0)
+        fixture.slot(2, output, 0)
+        if mode != "smelting":
+            augment = f"ironfurnaces:augment_{mode}"
+            fixture.command(f"item replace block {POS} container.3 with {augment} 1")
+            fixture.condition(f'if data block {POS} Items[{{Slot:3b,id:"{augment}",count:1}}]')
+            mark("fixture_recipe_augment_installed")
+        fixture.command("fill 2 199 -1 6 199 5 minecraft:stone")
+        fixture.command("tick unfreeze")
+        for client in (actor, peer):
+            client.start()
+            client.until(lambda state: bool(state.get("server") and state.get("player")))
+            fixture.condition(f"if entity @a[name={client.name}]")
+            fixture.command(f"gamemode survival {client.name}")
+            fixture.command(f"clear {client.name}")
+        mark("two_clients_joined")
+        fixture.command(f"tp {ACTOR} 4.5 200 0.5")
+        fixture.command(f"tp {PEER} 6.5 200 4.5")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
+        fixture.command(f"item replace entity {ACTOR} hotbar.1 with minecraft:coal 1")
+        inventory_count(actor, ingredient, 1)
+        inventory_count(actor, "coal", 1)
+        actor.ctl("interact", "4", "200", "2", "north")
+        actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
+        result["opened_menu"] = actor.ctl("menu")
+        mark("player_opened_menu")
+        # Native furnace GUI uses hotbar IDs 0/1 and output ID 302,
+        # matching the existing integrated-world menu smoke test.
+        if args.jei:
+            jei_transfer()
+            # Close the recipe overlay, not the furnace, before moving fuel.
+            actor.ctl("key", "escape", "tap")
+        else:
+            actor.ctl("click-slot", "0", "shift")
+            eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:raw_iron",count:1}}]')
+            inventory_count(actor, "raw_iron", 0)
+            mark("player_input_transfer")
+        actor.ctl("click-slot", "1", "shift")
+        eventually(f"unless items entity {ACTOR} hotbar.1 minecraft:coal")
+        inventory_count(actor, "coal", 0)
+        eventually(f'if data block {POS} Items[{{Slot:2b,id:"minecraft:{output}",count:1}}]')
+        fixture.slot(0, ingredient, 0)
+        mark("player_fuel_transfer_and_recipe")
+        actor.ctl("click-slot", "302", "shift")
+        eventually(f"unless data block {POS} Items[{{Slot:2b}}]")
+        inventory_count(actor, output, 1)
+        inventory_count(peer, output, 0)
+        mark("player_result_extraction_and_peer_isolation")
+        actor.ctl("close")
+        fixture.command("tick freeze")
+        fixture.sprint(320)
+        fixture.slot(2, output, 0)
+        fixture.command("tick unfreeze")
+        inventory_count(actor, output, 1)
+        inventory_count(peer, output, 0)
+        for client in (actor, peer):
+            fixture.condition(f"if entity @a[name={client.name}]")
+        mark("no_duplicate_after_320_ticks")
+        if args.require_gui_atlas:
+            # Check the pinned renderer's rejection diagnostics after the
+            # rendered actor has opened the menu and exercised the recipe.
+            log = actor.log.read_text(encoding="utf-8", errors="replace")
+            require(bool(log.strip()), "Missing rendered client diagnostics")
+            warnings = [line for line in log.splitlines()
+                        if "atlas ironfurnaces:gui skipped" in line
+                        or "atlas ironfurnaces:gui:" in line
+                        or ("sprite source " in line and "ironfurnaces:" in line
+                            and "skipped" in line)]
+            result["gui_atlas_diagnostics"] = warnings
+            require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
+            mark("no_gui_atlas_rejection_diagnostics")
+        result.update(status="passed", simultaneous_clients=2)
+    except Exception as error:
+        result.update(status="failed", error=str(error))
+        raise
+    finally:
+        try:
+            for client in (peer, actor):
+                client.stop()
+        finally:
+            try:
+                fixture.stop()
+            finally:
+                if args.jei:
+                    for name in ("categories.txt", "tabs.txt", "station-screen.txt",
+                                 "foundry-ci-hits.txt", "transfer-click.txt", "transfer-route.txt"):
+                        path = jei_file(name)
+                        if path:
+                            (args.run_dir / ("jei-" + name)).write_bytes(path.read_bytes())
+                (args.run_dir / "results.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    for key in ("engine", "client", "ctl", "resources", "run-dir"):
+        ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
+    ap.add_argument("--accept-eula", action="store_true")
+    ap.add_argument("--require-gui-atlas", action="store_true",
+                    help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
+    ap.add_argument("--jei", action="store_true",
+                    help="drive the rendered JEI overlay using the read-only hitbox observer")
+    ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
+                    help="use a fresh furnace with this recipe mode")
+    args = ap.parse_args()
+    if args.jei_mode != "smelting" and not args.jei:
+        ap.error("--jei-mode requires --jei")
+    if not args.accept_eula:
+        ap.error("The disposable server requires explicit acceptance of the Minecraft EULA.")
+    run(args)
