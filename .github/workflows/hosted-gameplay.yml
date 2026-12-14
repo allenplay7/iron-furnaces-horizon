@@ -58,7 +58,8 @@ jobs:
           nightly="$TEST_ROOT/nightly"
           mkdir -p "$nightly"
           for file in "$archive" sdk.json SHA256SUMS SHA256SUMS.v2.sig; do
-            curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/nightly/$file" -o "$nightly/$file"
+            echo "Fetching official Nightly asset: $file"
+            curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/nightly/$file" -o "$nightly/$file"
           done
           (
             cd "$nightly"
@@ -91,7 +92,8 @@ jobs:
           (
             cd "$sdk"
             for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
-              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+              echo "Fetching official SDK metadata: $file"
+              curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
             done
             cmp sdk.json "$nightly/sdk.json"
             { printf 'horizon release %s\n' "$sdk_tag"; cat SHA256SUMS; } > signed-message
@@ -110,13 +112,21 @@ jobs:
             done
             for file in "${files[@]}"; do
               if [[ "$file" != sdk.json ]]; then
-                curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+                echo "Fetching official SDK slice: $file"
+                curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
               fi
               expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
               test -n "$expected"
               printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
             done
           )
+          # The launcher first resolves the game version via its own signed index,
+          # then resolves the SDK by full commit. Both release folders are required.
+          game_index="$TEST_ROOT/sdk-mirror/$tag"
+          mkdir -p "$game_index"
+          cp "$nightly/sdk.json" "$nightly/SHA256SUMS" "$nightly/SHA256SUMS.v2.sig" "$game_index/"
+          cmp "$game_index/sdk.json" "$sdk/sdk.json"
+          echo "Staged authenticated game index ($tag) and SDK ($sdk_tag)"
           printf 'HORIZON_SDK_BASE=%s\n' "$TEST_ROOT/sdk-mirror" >> "$GITHUB_ENV"
           base="$HORIZON_LAUNCHER_HOME/versions/$tag"
           mkdir -p "$base"
@@ -348,6 +358,12 @@ jobs:
             sdk.json surface.json calls.json build-data.tar.xz api-source.tar.xz \
             api-x86_64-pc-windows-gnu.tar.xz engine-x86_64-pc-windows-gnu.tar.xz runtime-x86_64-pc-windows-gnu.tar.xz
           cmp "$root/sdk-mirror/$sdk_tag/sdk.json" "$root/nightly-download/sdk.json"
+          # Supply the signed game-version index as well as the SDK release index.
+          game_index="$root/sdk-mirror/$HORIZON_TAG"
+          mkdir -p "$game_index"
+          cp "$root/nightly-download/sdk.json" "$root/nightly-download/SHA256SUMS" "$root/nightly-download/SHA256SUMS.v2.sig" "$game_index/"
+          cmp "$game_index/sdk.json" "$root/sdk-mirror/$sdk_tag/sdk.json"
+          echo "Staged authenticated game index ($HORIZON_TAG) and SDK ($sdk_tag)"
           printf 'HORIZON_SDK_BASE=%s\n' "$(cygpath -w "$root/sdk-mirror")" >> "$GITHUB_ENV"
           python -m zipfile -e "$(cygpath -w "$root/launcher-download/horizon-launcher-windows-x64.zip")" "$(cygpath -w "$root/portable-launcher")"
           python -m zipfile -e "$(cygpath -w "$root/nightly-download/horizon-windows-x64.zip")" "$(cygpath -w "$root/unpacked")"
