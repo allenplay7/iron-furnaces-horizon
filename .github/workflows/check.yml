@@ -52,9 +52,27 @@ jobs:
             "https://github.com/horizon-rust/horizon/releases/download/sdk-$pin/build-data.tar.xz" \
             --output .build/build-data.tar.xz
           python3 tools/check_mixins.py --sdk .build/migration-v3/mod/.horizon/sdk/sdk.json --build-data .build/build-data.tar.xz
+      - name: Verify official package excludes only the test-only dependency
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib, zipfile
+          source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
+          assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
+          for archive in (
+              'dist/ironfurnaces_foundry-0.3.4.hmod',
+              '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
+          ):
+              with zipfile.ZipFile(archive) as bundle:
+                  manifest = tomllib.loads(bundle.read('Cargo.toml').decode())
+                  assert manifest == source, (archive, manifest)
+          PY
       - name: Compile and test the adapter using the downloaded SDK
         working-directory: .build/migration-v3/mod
-        run: cargo test
+        run: |
+          # Restore the development manifest only in the isolated test stage,
+          # after both distribution archives have already been verified.
+          cp ../../../native-v3/Cargo.toml Cargo.toml
+          cargo test
       # upload-artifact v4 excludes hidden directories by default. Copy the
       # exact official SDK output out of .build/ before regenerating the staging tree.
       - name: Stage the SDK-verified package and checksum

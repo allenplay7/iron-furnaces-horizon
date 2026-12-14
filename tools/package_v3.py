@@ -8,6 +8,31 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def runtime_cargo_manifest(path):
+    """Keep test-only SDK features out of shipped native-build inputs."""
+    source = path.read_bytes()
+    # The source manifest deliberately keeps the documented testing feature.
+    # Launcher 0.2.110's project_refusal checks dev-dependencies as well.
+    # Remove only the known test-only table, never a runtime dependency.
+    marker = b'[dev-dependencies]'
+    if source.count(marker) != 1:
+        raise ValueError('Expected exactly one test-only dependency table')
+    runtime, _ = source.split(marker)
+    parsed = tomllib.loads(source.decode('utf-8'))
+    if parsed.get('dev-dependencies') != {
+        'horizon-mod-api': {
+            'path': '.horizon/sdk/api/crates/horizon-mod-api',
+            'features': ['testing'],
+        },
+    }:
+        raise ValueError('Review changed development dependencies before packaging')
+    expected = dict(parsed)
+    del expected['dev-dependencies']
+    if tomllib.loads(runtime.decode('utf-8')) != expected:
+        raise ValueError('Packaging would remove more than the test-only dependency')
+    return runtime
+
+
 def package():
     native = ROOT / 'native-v3'
     content = ROOT / 'content/ironfurnaces'
@@ -23,7 +48,8 @@ def package():
                 entries[path.relative_to(content).as_posix()] = path.read_bytes()
     for path in (native / 'src').rglob('*.rs'):
         entries[path.relative_to(native).as_posix()] = path.read_bytes()
-    for name in ('Cargo.toml', 'Cargo.lock', 'horizon-mod.toml'):
+    entries['Cargo.toml'] = runtime_cargo_manifest(native / 'Cargo.toml')
+    for name in ('Cargo.lock', 'horizon-mod.toml'):
         entries[name] = (native / name).read_bytes()
     for name in ('LICENSE', 'NOTICE'):
         entries[name] = (ROOT / name).read_bytes()
