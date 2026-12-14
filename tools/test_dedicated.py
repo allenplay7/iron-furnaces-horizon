@@ -209,6 +209,68 @@ class Dedicated:
         self.results["partial_batch_capacity"] = {"produced": 3, "remaining_input": 61,
                                                   "blocked_ticks": 40}
 
+    def ordinary_mid_cook_backpressure_restart(self):
+        """A blocked output cancels ordinary cook progress, not paid fuel.
+
+        Java ordinary furnace tick resets cookTime when a recipe is invalid
+        (including output capacity/identity); this is not factory lane pause.
+        Use real machine ticks and a stopped save, with command-seeded output.
+        """
+        outcomes = {}
+        for label, blocker, count in (
+            ("full", "minecraft:iron_ingot", 64),
+            ("different_components",
+             "minecraft:iron_ingot[minecraft:custom_data={blocker:71}]", 1),
+        ):
+            self.seed("iron", count=1)
+            self.sprint(57)
+            self.condition(f"if data block {POS} {{CookTime:57,BurnTime:1224,BurnTotal:1280}}")
+            self.slot(0, "raw_iron", 1)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", 0)
+            self.command(f"item replace block {POS} container.2 with {blocker} {count}")
+            marker = 'Items[{Slot:2b}].components."minecraft:custom_data"{blocker:71}'
+
+            def checkpoint(burn):
+                self.condition(f"if data block {POS} {{CookTime:0,BurnTime:{burn},BurnTotal:1280}}")
+                self.slot(0, "raw_iron", 1)
+                self.slot(1, "coal", 0)
+                self.slot(2, "iron_ingot", count)
+                if label == "different_components":
+                    self.condition(f"if data block {POS} {marker}")
+
+            self.sprint(1)
+            checkpoint(1223)
+            self.stop()
+            self.start()
+            checkpoint(1223)
+            self.sprint(40)
+            checkpoint(1183)
+            # Remove only the command-seeded blocker; do not grant fresh fuel.
+            self.command(f"item replace block {POS} container.2 with minecraft:air")
+            self.slot(2, "iron_ingot", 0)
+            self.sprint(159)
+            self.condition(f"if data block {POS} {{CookTime:159,BurnTime:1024}}")
+            self.slot(0, "raw_iron", 1)
+            self.slot(2, "iron_ingot", 0)
+            self.sprint(1)
+            self.condition(f"if data block {POS} {{CookTime:0,BurnTime:1023}}")
+            self.slot(0, "raw_iron", 0)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", 1)
+            self.condition(f"unless data block {POS} {marker}")
+            self.sprint(320)
+            self.slot(2, "iron_ingot", 1)
+            outcomes[label] = {
+                "cancelled_cook_ticks": 57, "saved_burn_ticks": 1223,
+                "blocked_ticks_after_restart": 40, "fresh_cook_ticks": 160,
+                "coal_consumed": 1, "new_outputs": 1, "duplicate_check_ticks": 320,
+            }
+        self.results["ordinary_mid_cook_backpressure_restart"] = {
+            "cases": outcomes, "restarts": 2,
+            "transport": "command-seeded output, actual server machine ticks; not AE2",
+        }
+
     def recipe_remainders(self):
         """Check the vanilla lava fuel and wet sponge container remainders."""
         for input_item, output_item, remainder in (
@@ -1708,6 +1770,7 @@ class Dedicated:
         self.hopper_output_backpressure_restart()
         self.auto_io_chest_backpressure_restart()
         self.blocked_and_capacity()
+        self.ordinary_mid_cook_backpressure_restart()
         self.recipe_remainders()
         self.factory_tier_batches()
         self.factory_recipe_modes()
