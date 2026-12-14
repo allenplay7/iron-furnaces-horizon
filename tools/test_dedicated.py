@@ -800,6 +800,73 @@ class Dedicated:
             "outputs": 2, "remaining_input": 1, "duplicate_check_ticks": 320,
         }
 
+    def ordinary_tier_batch_restart(self):
+        """Stagger all tier recipes to one tick before completion, then restart once.
+
+        The one-tick unobtainium tier has no partial state: save it with its
+        input/fuel still waiting, then require completion on the first tick.
+        All machines are in the same forced chunk, isolated from other fixtures.
+        """
+        fixtures = [(tier, ticks, batch, f"{i + 1} 200 10")
+                    for i, (tier, ticks, batch) in enumerate(TIERS)]
+        for tier, _, _, pos in fixtures:
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} ironfurnaces:{tier}_furnace")
+            self.condition(f"if block {pos} ironfurnaces:{tier}_furnace")
+        self.sprint(1)
+        elapsed = 0
+        longest = max(ticks for _, ticks, _, _ in fixtures)
+        for tier, ticks, batch, pos in sorted(fixtures, key=lambda row: -row[1]):
+            offset = longest - ticks
+            if offset > elapsed:
+                self.sprint(offset - elapsed)
+                elapsed = offset
+            self.command(f"item replace block {pos} container.0 with minecraft:raw_iron {batch}")
+            self.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+            self.slot(0, "raw_iron", batch, pos)
+            self.slot(1, "coal", 1, pos)
+        require(elapsed == longest - 1, ("tier staging did not reach pre-completion", elapsed))
+
+        def snapshot():
+            result = {}
+            for tier, ticks, batch, pos in fixtures:
+                self.slot(0, "raw_iron", batch, pos)
+                self.slot(1, "coal", int(ticks == 1), pos)
+                self.slot(2, "iron_ingot", 0, pos)
+                if ticks == 1:
+                    result[tier] = {"pending_ticks": 1, "unspent_coal": 1}
+                    continue
+                values = {key: self.number(
+                    f"data get block {pos} {key}",
+                    r"has the following block data:\s*(-?\d+)(?:[bBsSlL])?\s*$")
+                    for key in ("CookTime", "CookTotal", "BurnTime", "BurnTotal")}
+                require(values["CookTime"] == ticks - 1 and values["CookTotal"] == ticks,
+                        (tier, "unexpected pre-completion state", values))
+                require(0 < values["BurnTime"] <= values["BurnTotal"],
+                        (tier, "invalid saved fuel state", values))
+                result[tier] = values
+            return result
+
+        before = snapshot()
+        self.stop()
+        self.start()
+        require(snapshot() == before, ("tier progress/fuel changed on reload", before))
+        self.sprint(1)
+        for tier, ticks, batch, pos in fixtures:
+            self.slot(0, "raw_iron", 0, pos)
+            self.slot(1, "coal", 0, pos)
+            self.slot(2, "iron_ingot", batch, pos)
+        self.sprint(320)
+        for tier, ticks, batch, pos in fixtures:
+            self.slot(0, "raw_iron", 0, pos)
+            self.slot(2, "iron_ingot", batch, pos)
+            self.command(f"setblock {pos} minecraft:air")
+        self.results["ordinary_tier_batch_restart"] = {
+            "tiers": {tier: {"ticks": ticks, "batch": batch, "saved_state": before[tier]}
+                      for tier, ticks, batch, _ in fixtures},
+            "restarts": 1, "remaining_ticks_to_output": 1, "duplicate_check_ticks": 320,
+        }
+
     def ordinary_fuel_economy(self):
         """Compare each non-batch tier with the existing local-world coal fixture."""
         tested = []
@@ -1651,6 +1718,7 @@ class Dedicated:
         self.factory_redstone_pause_restart()
         self.ordinary_redstone_reset_restart()
         self.ordinary_fuel_economy()
+        self.ordinary_tier_batch_restart()
         self.rainbow_coal_final_uses_restart()
         self.ordinary_comparator_signal_restart()
         self.fuel_and_recipe_augments()
