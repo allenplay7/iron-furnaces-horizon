@@ -437,6 +437,42 @@ def run(args):
             result[f"jei_missing_source_{label}_observed_ticks"] = elapsed
             mark(f"jei_missing_source_{label}_does_not_borrow_peer_items")
 
+        # Positive maximum transfer into an empty lane: unlike the earlier
+        # 60/64 case, this must create the input stack, not extend one.
+        # Actor has 70 plain ingredients spread across two slots; the peer
+        # retains its independent component-bearing stack. No fuel is present.
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 40")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with minecraft:{ingredient} 30")
+        fixture.condition(f"unless data block {POS} Items[{{Slot:0b}}]")
+        inventory_count(actor, ingredient, 70)
+        inventory_count(peer, ingredient, 4)
+        result["jei_empty_max_fill_route"] = request_transfer(maximum=True)
+        eventually(f'if data block {POS} Items[{{Slot:0b,id:"minecraft:{ingredient}",count:64}}]')
+        inventory_count(actor, ingredient, 6)
+        inventory_count(peer, ingredient, 4)
+        fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+        fixture.slot(1, "coal", 0)
+        fixture.slot(2, output, 0)
+        mark("jei_empty_max_creates_full_stack_from_two_actor_sources")
+        result["jei_empty_max_retry_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            fixture.slot(0, ingredient, 64)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+            inventory_count(actor, ingredient, 6)
+            inventory_count(peer, ingredient, 4)
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline,
+                    "Server did not advance during empty-max retry")
+            time.sleep(0.2)
+        result["jei_empty_max_retry_observed_ticks"] = elapsed
+        mark("jei_empty_max_retry_preserves_full_lane_and_both_inventories")
+
         # Restore the original one-ingredient fixture for the existing
         # end-to-end non-max cooking, extraction and duplication assertions.
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
