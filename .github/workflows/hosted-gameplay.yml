@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.4-nightly-7ec3f5b]
+    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
       (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'))
+       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'))
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -47,8 +47,32 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
-          curl -fsSL --retry 3 https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.109/horizon-launcher-linux-x86_64.tar.gz -o "$TEST_ROOT/launcher.tar.gz"
-          echo "def1febd8f1a30f108d81ae321b9b687d4971150489cc9b4ab8fff4317d8b145  $TEST_ROOT/launcher.tar.gz" | sha256sum -c -
+          launcher_release="$TEST_ROOT/launcher-download"
+          mkdir -p "$launcher_release"
+          (
+            cd "$launcher_release"
+            for file in horizon-launcher-linux-x86_64.tar.gz SHA256SUMS SHA256SUMS.sig; do
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.110/$file" -o "$file"
+            done
+            { printf 'horizon release launcher@0.2.110\n'; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            expected=$(awk '$2 == "horizon-launcher-linux-x86_64.tar.gz" {print $1}' SHA256SUMS)
+            test "$expected" = 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
+            printf '%s  %s\n' "$expected" horizon-launcher-linux-x86_64.tar.gz | sha256sum -c -
+          )
+          mv "$launcher_release/horizon-launcher-linux-x86_64.tar.gz" "$TEST_ROOT/launcher.tar.gz"
           tar -xzf "$TEST_ROOT/launcher.tar.gz" -C "$TEST_ROOT/launcher"
           test -x "$TEST_ROOT/launcher/horizon-launcher"
           ldd "$TEST_ROOT/launcher/horizon-launcher" | tee "$TEST_ROOT/launcher-ldd.txt"
@@ -143,7 +167,7 @@ jobs:
           set -euo pipefail
           python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$TEST_ROOT/minecraft"
           "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --prepare \
-            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar"
+            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar" --java-home "$JAVA_HOME"
           # A direct client can lease the installed build, but the launcher's
           # cache does not own these job-generated resources. Give the test
           # its own independent resource tree and leave launcher locks intact.
@@ -242,8 +266,7 @@ jobs:
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
           if-no-files-found: warn
 
-      # Manual hosted-only JEI regression for the GUI draft. The known-broken
-      # official launcher is not retried automatically on pushes to this branch.
+      # Hosted-only JEI regression for the GUI draft using the new signed launcher.
       # Never execute this locally retargeted third-party source on Flowberry.
       - uses: actions/checkout@v4
         if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
@@ -384,10 +407,11 @@ jobs:
           if-no-files-found: warn
 
   windows-gameplay:
-    # Only owner pushes and dispatches on this exact draft branch may use the personal runner.
+    # Only owner pushes and dispatches on these two explicitly trusted draft branches may use the personal runner.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' &&
+      (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
+       github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b') &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
@@ -507,7 +531,8 @@ jobs:
               printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
             done
           )
-          verify_release "$root/launcher-download" launcher%400.2.109 launcher@0.2.109 SHA256SUMS.sig horizon-launcher-windows-x64.zip
+          verify_release "$root/launcher-download" launcher%400.2.110 launcher@0.2.110 SHA256SUMS.sig horizon-launcher-windows-x64.zip
+          printf '%s  %s\n' 7fee5bb42751653da2b6334171cdb6bc9ec551aaa0e60493d8a4446b024b2f92 "$root/launcher-download/horizon-launcher-windows-x64.zip" | sha256sum -c -
           verify_release "$root/nightly-download" nightly "$HORIZON_TAG" SHA256SUMS.v2.sig horizon-windows-x64.zip sdk.json
           python -c 'import json,sys; assert json.load(open(sys.argv[1]))["build"]["commit"] == sys.argv[2]' "$(cygpath -w "$root/nightly-download/sdk.json")" "$HORIZON_PIN"
           # Use the same signed exact-build folder mirror on Windows, without
