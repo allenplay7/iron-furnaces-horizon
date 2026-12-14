@@ -37,6 +37,23 @@ jobs:
         run: python3 tools/test_content.py
       - name: Build unified native package
         run: python3 tools/package_v3.py
+      - name: Verify packaged registry dependency graph against the pinned Horizon source
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib, zipfile
+          source = pathlib.Path('native-v3/Cargo.lock').read_bytes()
+          upstream = tomllib.loads(pathlib.Path('.build/horizon/Cargo.lock').read_text())
+          def key(pkg):
+              return (pkg['name'], pkg['version'], pkg.get('source'))
+          pinned = {key(pkg): pkg for pkg in upstream['package']}
+          registry = [pkg for pkg in tomllib.loads(source.decode())['package']
+                      if pkg.get('source', '').startswith('registry+')]
+          assert registry, 'missing registry dependency closure'
+          for pkg in registry:
+              assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.4.hmod') as archive:
+              assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
+          PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
         run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev 7ec3f5b46c2cd06bff377e8080bffef3e7edff19 cargo-horizon-mod
       - name: Build official native SDK package and check it for registry submission
