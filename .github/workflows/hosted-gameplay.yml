@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [registry/foundry-0.3.3]
+    branches: [release/foundry-0.3.4-nightly-7ec3f5b]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,11 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dedicated:
-    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/registry/foundry-0.3.3'
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      HORIZON_PIN: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+      HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
     steps:
       - name: Isolate launcher and test directories
         run: |
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: horizon-rust/horizon
-          ref: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+          ref: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
           path: .build/horizon
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -53,7 +53,7 @@ jobs:
           test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
           # The launcher's moving "nightly" channel may install a different build.
           # Install this official archive only after checking the version-bound signature.
-          tag=nightly-2026-11-22-f1bb66f
+          tag=nightly-2026-12-13-7ec3f5b
           archive=horizon-linux-x86_64.tar.gz
           nightly="$TEST_ROOT/nightly"
           mkdir -p "$nightly"
@@ -109,8 +109,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/package_v3.py
-          (cd dist && sha256sum -c ironfurnaces_foundry-0.3.3.hmod.sha256)
-          python3 -m zipfile -e dist/ironfurnaces_foundry-0.3.3.hmod "$TEST_ROOT/exact-package"
+          (cd dist && sha256sum -c ironfurnaces_foundry-0.3.4.hmod.sha256)
+          python3 -m zipfile -e dist/ironfurnaces_foundry-0.3.4.hmod "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
@@ -142,6 +142,14 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/client-scenario"
+      - name: Upload exact gameplay-tested deterministic candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-0.3.4-linux-gameplay-tested-package
+          path: |
+            dist/ironfurnaces_foundry-0.3.4.hmod
+            dist/ironfurnaces_foundry-0.3.4.hmod.sha256
+          if-no-files-found: error
       - name: Summarize gameplay evidence
         if: always()
         run: |
@@ -175,14 +183,14 @@ jobs:
     # Only owner pushes and dispatches on this exact draft branch may use the personal runner.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/registry/foundry-0.3.3' &&
+      github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
     timeout-minutes: 60
     env:
-      HORIZON_PIN: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
-      HORIZON_TAG: nightly-2026-11-22-f1bb66f
+      HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
+      HORIZON_TAG: nightly-2026-12-13-7ec3f5b
       HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
       HORIZON_NO_AUDIO: '1'
       HORIZON_NO_DISCORD: '1'
@@ -221,48 +229,9 @@ jobs:
           "TEST_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $owner = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
           [IO.File]::WriteAllText((Join-Path $root '.ironfurnaces-ci-owner'), $owner)
-          # Reclaim only exact, previously completed Flowberry job roots with matching
-          # workflow-script and SDK provenance. No wildcard deletion or user paths.
-          $cleanup = @'
-          import json, os, pathlib, shutil, stat
-          import sys
-          assert sys.version_info >= (3, 11), "Python 3.11+ required for cleanup"
-          root = pathlib.Path(os.environ["TEST_ROOT"])
-          drive = pathlib.Path(root.anchor)
-          pin = os.environ["HORIZON_PIN"]
-          def plain(path):
-              try:
-                  return not (path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-              except FileNotFoundError:
-                  return False
-          # These runs completed before this change; all used the short-root workflow.
-          for run in (48965963853, 48971431841, 48976974839, 48988158504,
-                      48993908690, 49000262179, 49006803302, 49013144812):
-              p = drive / f"if-{run}-1"
-              script = p / "verify-release.sh"
-              index = p / "nightly-download" / "sdk.json"
-              if p == root or not all(plain(x) for x in (p, script, index.parent, index)):
-                  continue
-              if not p.is_dir() or not script.is_file() or not index.is_file():
-                  continue
-              try:
-                  body = script.read_text(encoding="utf-8")
-                  sdk = json.loads(index.read_text(encoding="utf-8"))
-              except (OSError, ValueError):
-                  continue
-              if ('root=$(cygpath -u "$TEST_ROOT")' not in body or
-                  'verify_release "$root/nightly-download" nightly "$HORIZON_TAG"' not in body or
-                  sdk.get("build", {}).get("commit") != pin):
-                  continue
-              shutil.rmtree(p)  # Python 3.11 does not traverse Windows directory junctions.
-              print(f"Removed completed isolated Flowberry scratch run {run}.")
-          free = shutil.disk_usage(root).free
-          print(f"Free scratch space: {free / 2**30:.1f} GiB")
-          if free < 15 * 2**30:
-              raise SystemExit("Insufficient isolated scratch space (15 GiB conservative preflight); no user files removed.")
-          '@
-          $cleanup | python -
-          if ($LASTEXITCODE -ne 0) { throw 'Scratch cleanup/preflight failed; no native build attempted' }
+          # Do not reclaim previous roots during the release retarget. Only this job's marked root is removed.
+          python -c "import shutil,sys; free=shutil.disk_usage(sys.argv[1]).free; print('Free scratch GiB:', round(free/2**30,1)); sys.exit(0 if free >= 15*2**30 else 1)" $root
+          if ($LASTEXITCODE -ne 0) { throw 'Insufficient isolated scratch space; no user files removed' }
           # Also isolate temporary compiler files; no global environment or policy changes.
           $jobTemp = Join-Path $root 'tmp'
           New-Item -ItemType Directory -Path $jobTemp | Out-Null
@@ -288,7 +257,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: horizon-rust/horizon
-          ref: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+          ref: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
           path: .build/horizon
           persist-credentials: false
       - name: Verify signed portable launcher and exact Windows Nightly
@@ -403,7 +372,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python tools/package_v3.py
           if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
-          $package = (Resolve-Path 'dist/ironfurnaces_foundry-0.3.3.hmod').Path
+          $package = (Resolve-Path 'dist/ironfurnaces_foundry-0.3.4.hmod').Path
           $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
           $expected = (Get-Content -LiteralPath "$package.sha256" -Raw).Split(' ')[0]
           if ($actual -ne $expected) { throw 'Package checksum mismatch' }

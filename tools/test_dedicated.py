@@ -20,7 +20,7 @@ import uuid
 
 from smoke import TIERS, require
 
-PIN = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+PIN = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 POS = "4 200 2"
 
 

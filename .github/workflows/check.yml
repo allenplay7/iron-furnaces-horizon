@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: horizon-rust/horizon
-          ref: f1bb66f353cf67f2aa4665293fc75c8d91186fc7
+          ref: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
           path: .build/horizon
       - uses: actions/checkout@v4
         with:
@@ -38,7 +38,7 @@ jobs:
       - name: Build unified native package
         run: python3 tools/package_v3.py
       - name: Install the official Horizon SDK CLI from the exact engine checkout
-        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev f1bb66f353cf67f2aa4665293fc75c8d91186fc7 cargo-horizon-mod
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev 7ec3f5b46c2cd06bff377e8080bffef3e7edff19 cargo-horizon-mod
       - name: Build official native SDK package and check it for registry submission
         working-directory: .build/migration-v3/mod
         run: |
@@ -61,18 +61,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.3.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.3.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.4.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.4.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.3.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.4.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.3.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.4.hmod.sha256
       - name: Save the SDK-verified package for launcher testing
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.3-nightly-candidate
+          name: iron-furnaces-foundry-0.3.4-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
       # Full game tests need the matching SDK and privately prepared Minecraft resources.
