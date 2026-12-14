@@ -1,16 +1,17 @@
-name: Hosted Horizon gameplay
+name: Foundry 0.3.3 release verification
 on:
   push:
-    branches: [registry/foundry-0.3.3]
+    branches: [verify/foundry-0.3.3]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: hosted-horizon-gameplay-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   dedicated:
-    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/registry/foundry-0.3.3'
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/verify/foundry-0.3.3'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -105,11 +106,18 @@ jobs:
           for file in horizon-resources.json facts.json block-tags.json registries.json commands.json; do
             test -s "$TEST_ROOT/resources/$file"
           done
+      - name: Download the exact SDK-checked Foundry candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: iron-furnaces-foundry-0.3.3-nightly-candidate
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: 49087182816
       - name: Build the native dedicated server export
         run: |
           set -euo pipefail
-          python3 tools/package_v3.py
-          (cd dist && sha256sum -c ironfurnaces_foundry-0.3.3.hmod.sha256)
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          echo 'b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0  dist/ironfurnaces_foundry-0.3.3.hmod' | sha256sum --check --strict
           python3 -m zipfile -e dist/ironfurnaces_foundry-0.3.3.hmod "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
@@ -175,7 +183,7 @@ jobs:
     # Only owner pushes and dispatches on this exact draft branch may use the personal runner.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/registry/foundry-0.3.3' &&
+      github.ref == 'refs/heads/verify/foundry-0.3.3' &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
@@ -398,14 +406,20 @@ jobs:
             if (!(Test-Path -LiteralPath "$resources/$file" -PathType Leaf)) { throw "Missing prepared resource: $file" }
           }
           "RESOURCES=$resources" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Package and inspect signed Windows SDK route availability
+      - name: Download the exact SDK-checked Foundry candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: iron-furnaces-foundry-0.3.3-nightly-candidate
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: 49087182816
+      - name: Verify Foundry and inspect signed Windows SDK route availability
         run: |
           $ErrorActionPreference = 'Stop'
-          python tools/package_v3.py
-          if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
           $package = (Resolve-Path 'dist/ironfurnaces_foundry-0.3.3.hmod').Path
           $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
-          $expected = (Get-Content -LiteralPath "$package.sha256" -Raw).Split(' ')[0]
+          $expected = (Get-Content -LiteralPath 'dist/SHA256SUMS' -Raw).Split(' ')[0]
+          if ($expected -ne 'b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0') { throw 'Unexpected release candidate' }
           if ($actual -ne $expected) { throw 'Package checksum mismatch' }
           $bundle = Join-Path $env:TEST_ROOT 'exact-package'
           python -m zipfile -e $package $bundle
