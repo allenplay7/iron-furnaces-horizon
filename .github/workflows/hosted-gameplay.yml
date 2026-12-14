@@ -15,6 +15,9 @@ jobs:
     timeout-minutes: 40
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
+      # Use the official release origin already used for the verified Nightly archive.
+      # The launcher still verifies its release-list pins, signatures and SDK slice hashes.
+      HORIZON_SDK_BASE: https://github.com/horizon-rust/horizon/releases/download
     steps:
       - name: Isolate launcher and test directories
         run: |
@@ -190,6 +193,9 @@ jobs:
     timeout-minutes: 60
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
+      # Use the official release origin already used for the verified Nightly archive.
+      # The launcher still verifies its release-list pins, signatures and SDK slice hashes.
+      HORIZON_SDK_BASE: https://github.com/horizon-rust/horizon/releases/download
       HORIZON_TAG: nightly-2026-12-13-7ec3f5b
       HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
       HORIZON_NO_AUDIO: '1'
