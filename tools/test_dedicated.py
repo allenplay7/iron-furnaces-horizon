@@ -929,6 +929,74 @@ class Dedicated:
             "restarts": 1, "remaining_ticks_to_output": 1, "duplicate_check_ticks": 320,
         }
 
+    def ordinary_remote_chunk_reload(self):
+        """Require a remote chunk to become command-visible unloaded and resume.
+
+        Keep the clock frozen during ticket removal/reacquisition to separate
+        streaming from cooking. A server that cannot unload while frozen must
+        fail this fixture rather than report a false chunk-eviction pass.
+        """
+        pos = "4100 200 4100"
+        ticket = "4100 4100"
+
+        def await_loaded(expected):
+            expression = ("if" if expected else "unless") + " loaded " + pos
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                observed, output = self.probe_condition(expression)
+                if observed:
+                    return
+                time.sleep(.20)
+            raise AssertionError(("Remote chunk did not reach requested loaded state",
+                                  expected, pos, output))
+
+        self.command(f"forceload add {ticket}")
+        await_loaded(True)
+        self.command(f"setblock {pos} minecraft:air")
+        self.command(f"setblock {pos} ironfurnaces:iron_furnace")
+        self.condition(f"if block {pos} ironfurnaces:iron_furnace")
+        self.sprint(1)
+        self.command(f"item replace block {pos} container.0 with minecraft:raw_iron 1")
+        self.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+        self.sprint(57)
+
+        def checkpoint():
+            self.condition(f"if data block {pos} {{CookTime:57,BurnTime:1224,BurnTotal:1280}}")
+            self.slot(0, "raw_iron", 1, pos)
+            self.slot(1, "coal", 0, pos)
+            self.slot(2, "iron_ingot", 0, pos)
+
+        checkpoint()
+        before = self.game_time()
+        self.command(f"forceload remove {ticket}")
+        await_loaded(False)
+        require(self.game_time() == before, "Clock advanced during ticket removal")
+        self.sprint(320)
+        self.condition(f"unless loaded {pos}")
+        before = self.game_time()
+        self.command(f"forceload add {ticket}")
+        await_loaded(True)
+        require(self.game_time() == before, "Clock advanced during ticket reacquisition")
+        checkpoint()
+        self.sprint(102)
+        self.condition(f"if data block {pos} {{CookTime:159,BurnTime:1122}}")
+        self.slot(2, "iron_ingot", 0, pos)
+        self.sprint(1)
+        self.slot(0, "raw_iron", 0, pos)
+        self.slot(1, "coal", 0, pos)
+        self.slot(2, "iron_ingot", 1, pos)
+        self.sprint(320)
+        self.slot(2, "iron_ingot", 1, pos)
+        self.command(f"setblock {pos} minecraft:air")
+        self.command(f"forceload remove {ticket}")
+        self.results["ordinary_remote_chunk_reload"] = {
+            "position": pos, "saved_cook_ticks": 57, "saved_burn_ticks": 1224,
+            "unloaded_ticks": 320, "remaining_cook_ticks": 103,
+            "outputs": 1, "duplicate_check_ticks": 320,
+            "unload_evidence": "execute unless loaded before and after sprint; "
+                               "not independent heap or region-file instrumentation",
+        }
+
     def ordinary_fuel_economy(self):
         """Compare each non-batch tier with the existing local-world coal fixture."""
         tested = []
@@ -1790,6 +1858,7 @@ class Dedicated:
         self.generator_to_factory_restart()
         self.generator_recipe_fuel_hopper_restart()
         self.wireless_bound_receiver_restart()
+        self.ordinary_remote_chunk_reload()
 
 
 def main():
