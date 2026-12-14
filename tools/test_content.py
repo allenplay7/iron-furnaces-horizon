@@ -138,6 +138,26 @@ class ContentTests(unittest.TestCase):
                 name = "assets/ironfurnaces/textures/" + original.relative_to(textures).as_posix()
                 self.assertEqual(self.files[name], original.read_bytes(), name)
 
+    def test_gui_atlas_preserves_namespace_and_every_original_sprite(self):
+        name = "assets/ironfurnaces/atlases/gui.json"
+        gui_root = self.resources / "assets/ironfurnaces/textures/gui"
+        expected = sorted(path.relative_to(gui_root).with_suffix("").as_posix()
+                          for path in gui_root.rglob("*.png") if path.is_file())
+        self.assertTrue(expected)
+        source_atlas = self.value(name)
+        self.assertIn("Original copyright 2026 Astryxion", source_atlas["_comment"])
+        self.assertEqual(source_atlas["sources"], [
+            {"type": "minecraft:single", "resource": f"ironfurnaces:gui/{sprite}",
+             "sprite": f"ironfurnaces:{sprite}"}
+            for sprite in expected
+        ])
+        # package_v3 consumes the committed content, not collect_content's
+        # in-memory map. A stale checked-in atlas must fail this check.
+        self.assertEqual(json.loads((b.DEFAULT_OUTPUT / name).read_bytes()), source_atlas)
+        for sprite in expected:
+            self.assertEqual(self.files[f"assets/ironfurnaces/textures/gui/{sprite}.png"],
+                             (gui_root / f"{sprite}.png").read_bytes())
+
     def test_missing_asset_and_bad_blockstate_are_detected(self):
         broken = dict(self.files)
         del broken["assets/ironfurnaces/textures/block/iron_furnace_front.png"]
