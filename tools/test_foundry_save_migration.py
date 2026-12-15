@@ -29,6 +29,7 @@ NEW_PIN = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 OLD_PACKAGE = "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0"
 NEW_PACKAGE = "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
 ORDINARY = "10 200 2"
+WET_SPONGE = "12 200 2"
 DESTINATION = "5 200 2"
 REMOTE = "4100 200 4100"
 REMOTE_TICKET = "4100 4100"
@@ -143,6 +144,21 @@ def check_remote_pending(s, progress, burn):
     s.condition(f'if data block {REMOTE} Items[{{Slot:0b}}].components."minecraft:custom_data"{{migration_marker:335}}')
 
 
+def check_wet_pending(s, progress, burn):
+    """Observe the real vanilla lava-fuel remainder, not a fabricated NBT bucket."""
+    s.condition(f"if block {WET_SPONGE} ironfurnaces:iron_furnace")
+    s.condition(f"if data block {WET_SPONGE} {{CookTime:{progress},CookTotal:160,BurnTime:{burn},AutoInput:0,AutoOutput:0}}")
+    s.slot(0, "wet_sponge", 1, WET_SPONGE)
+    s.slot(1, "bucket", 1, WET_SPONGE)
+    s.slot(2, "sponge", 0, WET_SPONGE)
+
+
+def check_wet_completed(s):
+    s.slot(0, "wet_sponge", 0, WET_SPONGE)
+    s.slot(1, "water_bucket", 1, WET_SPONGE)
+    s.slot(2, "sponge", 1, WET_SPONGE)
+
+
 def stage(s):
     s.start()
     s.factory_fixture()
@@ -150,6 +166,8 @@ def stage(s):
     s.condition(f"if block {DESTINATION} minecraft:chest")
     s.command(f"setblock {ORDINARY} ironfurnaces:iron_furnace")
     s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
+    s.command(f"setblock {WET_SPONGE} ironfurnaces:iron_furnace")
+    s.condition(f"if block {WET_SPONGE} ironfurnaces:iron_furnace")
     remote_loaded(s, True)
     s.command(f"setblock {REMOTE} ironfurnaces:iron_furnace")
     s.condition(f"if block {REMOTE} ironfurnaces:iron_furnace")
@@ -165,9 +183,19 @@ def stage(s):
     s.command(f"data merge block {REMOTE} {{AutoInput:0,AutoOutput:0}}")
     s.command(f"item replace block {REMOTE} container.0 with minecraft:raw_gold[minecraft:custom_data={{migration_marker:335}}] 1")
     s.command(f"item replace block {REMOTE} container.1 with minecraft:coal 1")
+    s.command(f"data merge block {WET_SPONGE} {{AutoInput:0,AutoOutput:0}}")
+    s.command(f"item replace block {WET_SPONGE} container.0 with minecraft:wet_sponge 1")
+    s.command(f"item replace block {WET_SPONGE} container.1 with minecraft:lava_bucket 1")
+    s.slot(0, "wet_sponge", 1, WET_SPONGE)
+    s.slot(1, "lava_bucket", 1, WET_SPONGE)
     s.sprint(57)
     check_pending(s, 57, 2575, 1224)
     check_remote_pending(s, 57, 1224)
+    wet_burn = s.number(f"data get block {WET_SPONGE} BurnTime",
+                        r"has the following block data: (-?\d+)")
+    require(wet_burn > 103, ("insufficient remaining lava burn", wet_burn))
+    check_wet_pending(s, 57, wet_burn)
+    return wet_burn
 
 
 def check_destination(s, *, delivered):
@@ -184,6 +212,7 @@ def completed(s, *, delivered=False):
     s.slot(0, "raw_iron", 0, ORDINARY)
     s.slot(2, "iron_ingot", 1, ORDINARY)
     s.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0,Side5:2,AutoOutput:1}}")
+    check_wet_completed(s)
     if delivered:
         s.condition(f'unless data block {POS} Items[{{id:"minecraft:iron_ingot"}}]')
 
@@ -218,12 +247,14 @@ def main():
         old = Dedicated(SimpleNamespace(engine=args.old_engine, resources=args.old_resources,
                                          run_dir=root / "old"))
         try:
-            stage(old)
+            wet_burn = stage(old)
+            receipt["wet_sponge_saved_burn_ticks"] = wet_burn
             receipt["checkpoints"].append("old-release staged at 57 paid ticks")
             old.stop()
             phase = "old-release same-version restart control"
             old.start()
             check_pending(old, 57, 2575, 1224)
+            check_wet_pending(old, 57, wet_burn)
             remote_loaded(old, True)
             check_remote_pending(old, 57, 1224)
             receipt["checkpoints"].append("old-release restart preserved pending state")
@@ -242,6 +273,7 @@ def main():
             phase = "candidate first load of old-release save"
             new.start()
             check_pending(new, 57, 2575, 1224)
+            check_wet_pending(new, 57, wet_burn)
             remote_loaded(new, True)
             check_remote_pending(new, 57, 1224)
             receipt["checkpoints"].append("candidate first load preserved pending state, including remote gold recipe")
@@ -251,10 +283,11 @@ def main():
             phase = "candidate completion boundary"
             new.sprint(102)
             check_pending(new, 159, 25, 1122)
+            check_wet_pending(new, 159, wet_burn - 102)
             new.sprint(1)
             completed(new)
             new.condition(f"unless loaded {REMOTE}")
-            receipt["checkpoints"].append("both local recipes completed at 160 total paid ticks while remote stayed unloaded")
+            receipt["checkpoints"].append("three local recipes completed at 160 total paid ticks, including wet sponge and water bucket, while remote stayed unloaded")
             phase = "candidate blocked-output restart and retry"
             new.stop()
             new.start()
@@ -303,6 +336,8 @@ def main():
         receipt.update(status="passed", saved_progress_ticks=57, saved_reserved_fe=2575,
                        total_factory_debit_fe=4000, remaining_ticks_to_output=103,
                        ordinary_outputs=1, factory_outputs=1, duplicate_check_ticks=320,
+                       wet_sponge_outputs=1, wet_sponge_water_buckets=1,
+                       wet_sponge_lava_buckets_consumed=1, wet_sponge_resume_ticks=103,
                        copied_files=len(before), old_save_unchanged=True,
                        old_same_version_restarts=1, candidate_restarts=2, full_sink_retry_ticks=320,
                        disabled_output_ticks=10, factory_delivered_to_chest=1,
