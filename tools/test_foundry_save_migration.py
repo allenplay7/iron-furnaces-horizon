@@ -2,8 +2,10 @@
 
 Build each native server export from its corresponding verified archive using
 the official signed SDK and matching prepared Minecraft 26.3 resources before
-calling this harness. The package digests and export manifest pins are checked
-here, but the caller must establish that each export came from that archive.
+calling this harness. Check the exact archive, launcher-recorded source digest,
+mod inventory and export pin before starting either server. A launcher record
+is not a cryptographic attestation of the executable; retain signed SDK build
+receipts separately.
 Only a newly created fixture world is copied; never supply a personal save.
 No client, JEI or AE2 is exercised. Do not upload worlds or native exports.
 """
@@ -14,6 +16,8 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import tomllib
+import zipfile
 from types import SimpleNamespace
 
 from smoke import require
@@ -33,17 +37,54 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def provenance(engine, resources, package, pin, expected):
+def package_source_digest(package):
+    # The launcher records a digest of sorted flat package files, excluding
+    # uses.json (compatibility metadata). This is a different digest from the
+    # whole archive SHA-256. Format reference: native_mods.rs::source_digest
+    # at OLD_PIN and NEW_PIN. Implement the wire format independently.
+    with zipfile.ZipFile(package) as archive:
+        names = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
+        require(len(names) == len(set(names)), "duplicate archive members")
+        manifest = tomllib.loads(archive.read("horizon-mod.toml").decode("utf-8"))
+        checksum = hashlib.sha256()
+        for name in sorted(names):
+            if name == "uses.json":
+                continue
+            data = archive.read(name)
+            checksum.update(name.encode("utf-8"))
+            checksum.update(len(data).to_bytes(8, "little"))
+            checksum.update(data)
+    return manifest, checksum.hexdigest()
+
+
+def provenance(engine, resources, package, pin, expected, version):
     manifest = engine.parent / "native-mods.json"
     record = json.loads(manifest.read_text(encoding="utf-8"))
     require(record.get("horizon") == pin and record.get("target") == "server",
             ("wrong native server export", pin))
     require(digest(package) == expected, ("wrong package archive", package.name))
+    metadata, source_digest = package_source_digest(package)
+    require(metadata.get("id") == "ironfurnaces_foundry"
+            and metadata.get("version") == version
+            and metadata.get("native", {}).get("horizon") == pin
+            and metadata.get("native", {}).get("game") == "26.3",
+            ("wrong package manifest", version, pin))
+    mods = record.get("mods", [])
+    require(isinstance(mods, list) and len(mods) == 1,
+            "expected an export containing only Foundry")
+    mod = mods[0]
+    require(mod.get("id") == metadata["id"] and mod.get("version") == version
+            and mod.get("sha256") == source_digest,
+            ("export record does not match package source", version))
+    resource_digests = {}
     for name in RESOURCES:
         require((resources / name).is_file(), ("missing prepared input", name))
-    return {"sdk": pin, "package_sha256": expected,
+        resource_digests[name] = digest(resources / name)
+    return {"sdk": pin, "package_sha256": expected, "version": version,
+            "recorded_mod_source_sha256": source_digest,
             "engine_sha256": digest(engine),
-            "native_export_manifest_sha256": digest(manifest)}
+            "native_export_manifest_sha256": digest(manifest),
+            "prepared_resource_sha256": resource_digests}
 
 
 def world_snapshot(world):
@@ -114,9 +155,9 @@ def main():
         parser.error("Choose a fresh scratch directory outside both exports and resource trees")
     receipt = {
         "classification": "dedicated gameplay, copied disposable old-release save, no clients",
-        "old": provenance(args.old_engine, args.old_resources, args.old_package, OLD_PIN, OLD_PACKAGE),
-        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE),
-        "export_package_binding": "caller must establish using signed SDK build receipts",
+        "old": provenance(args.old_engine, args.old_resources, args.old_package, OLD_PIN, OLD_PACKAGE, "0.3.3"),
+        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.4"),
+        "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
     }
     root.mkdir(parents=True, exist_ok=False)
     try:
