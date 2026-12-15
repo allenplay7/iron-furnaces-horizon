@@ -16,6 +16,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import time
 import tomllib
 import zipfile
 from types import SimpleNamespace
@@ -29,6 +30,8 @@ OLD_PACKAGE = "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0"
 NEW_PACKAGE = "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
 ORDINARY = "10 200 2"
 DESTINATION = "5 200 2"
+REMOTE = "4100 200 4100"
+REMOTE_TICKET = "4100 4100"
 RESOURCES = ("horizon-resources.json", "facts.json", "block-tags.json",
              "registries.json", "commands.json")
 
@@ -115,6 +118,31 @@ def check_pending(s, progress, energy, burn):
     check_destination(s, delivered=False)
 
 
+def remote_loaded(s, expected):
+    # Like the existing dedicated remote-chunk fixture, require command-visible
+    # loading/eviction rather than assuming that removing a ticket unloads it.
+    before = s.game_time()
+    s.command(f"forceload {'add' if expected else 'remove'} {REMOTE_TICKET}")
+    expression = ("if" if expected else "unless") + " loaded " + REMOTE
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        observed, output = s.probe_condition(expression)
+        if observed:
+            require(s.game_time() == before, "Clock advanced during remote ticket change")
+            return
+        time.sleep(.20)
+    raise AssertionError(("Remote migration chunk did not reach requested state", expected, output))
+
+
+def check_remote_pending(s, progress, burn):
+    s.condition(f"if block {REMOTE} ironfurnaces:iron_furnace")
+    s.condition(f"if data block {REMOTE} {{CookTime:{progress},CookTotal:160,BurnTime:{burn},BurnTotal:1280}}")
+    s.slot(0, "raw_gold", 1, REMOTE)
+    s.slot(1, "coal", 0, REMOTE)
+    s.slot(2, "gold_ingot", 0, REMOTE)
+    s.condition(f'if data block {REMOTE} Items[{{Slot:0b}}].components."minecraft:custom_data"{{migration_marker:335}}')
+
+
 def stage(s):
     s.start()
     s.factory_fixture()
@@ -122,6 +150,9 @@ def stage(s):
     s.condition(f"if block {DESTINATION} minecraft:chest")
     s.command(f"setblock {ORDINARY} ironfurnaces:iron_furnace")
     s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
+    remote_loaded(s, True)
+    s.command(f"setblock {REMOTE} ironfurnaces:iron_furnace")
+    s.condition(f"if block {REMOTE} ironfurnaces:iron_furnace")
     s.sprint(1)
     s.command(f"data merge block {ORDINARY} {{Side0:2,Side1:1,Side2:4,AutoInput:0,AutoOutput:0}}")
     for slot in range(27):
@@ -131,8 +162,12 @@ def stage(s):
     for pos, slot in ((POS, 9), (ORDINARY, 0)):
         s.command(f"item replace block {pos} container.{slot} with minecraft:raw_iron[minecraft:custom_data={{migration_marker:334}}] 1")
     s.command(f"item replace block {ORDINARY} container.1 with minecraft:coal 1")
+    s.command(f"data merge block {REMOTE} {{AutoInput:0,AutoOutput:0}}")
+    s.command(f"item replace block {REMOTE} container.0 with minecraft:raw_gold[minecraft:custom_data={{migration_marker:335}}] 1")
+    s.command(f"item replace block {REMOTE} container.1 with minecraft:coal 1")
     s.sprint(57)
     check_pending(s, 57, 2575, 1224)
+    check_remote_pending(s, 57, 1224)
 
 
 def check_destination(s, *, delivered):
@@ -189,6 +224,8 @@ def main():
             phase = "old-release same-version restart control"
             old.start()
             check_pending(old, 57, 2575, 1224)
+            remote_loaded(old, True)
+            check_remote_pending(old, 57, 1224)
             receipt["checkpoints"].append("old-release restart preserved pending state")
         finally:
             old.stop()
@@ -205,20 +242,27 @@ def main():
             phase = "candidate first load of old-release save"
             new.start()
             check_pending(new, 57, 2575, 1224)
-            receipt["checkpoints"].append("candidate first load preserved pending state")
+            remote_loaded(new, True)
+            check_remote_pending(new, 57, 1224)
+            receipt["checkpoints"].append("candidate first load preserved pending state, including remote gold recipe")
+            phase = "candidate remote pending chunk eviction"
+            remote_loaded(new, False)
+            receipt["checkpoints"].append("remote pending chunk became command-visible unloaded")
             phase = "candidate completion boundary"
             new.sprint(102)
             check_pending(new, 159, 25, 1122)
             new.sprint(1)
             completed(new)
-            receipt["checkpoints"].append("both recipes completed at 160 total paid ticks")
+            new.condition(f"unless loaded {REMOTE}")
+            receipt["checkpoints"].append("both local recipes completed at 160 total paid ticks while remote stayed unloaded")
             phase = "candidate blocked-output restart and retry"
             new.stop()
             new.start()
             completed(new)
             new.sprint(320)
             completed(new)
-            receipt["checkpoints"].append("full destination preserved through restart and 320 retry ticks")
+            new.condition(f"unless loaded {REMOTE}")
+            receipt["checkpoints"].append("full destination preserved through restart and 320 retry ticks; remote still unloaded")
             phase = "candidate disabled output and delivery"
             # A full destination survived both the upgrade and candidate restart.
             # Free capacity only after temporarily disabling the output face.
@@ -238,6 +282,19 @@ def main():
             completed(new, delivered=True)
             new.sprint(320)
             completed(new, delivered=True)
+            new.condition(f"unless loaded {REMOTE}")
+            phase = "candidate remote migrated recipe reload and completion"
+            remote_loaded(new, True)
+            check_remote_pending(new, 57, 1224)
+            new.sprint(102)
+            check_remote_pending(new, 159, 1122)
+            new.sprint(1)
+            new.slot(0, "raw_gold", 0, REMOTE)
+            new.slot(2, "gold_ingot", 1, REMOTE)
+            new.sprint(320)
+            new.slot(2, "gold_ingot", 1, REMOTE)
+            completed(new, delivered=True)
+            receipt["checkpoints"].append("remote migrated recipe retained 57 ticks across eviction and two restarts, then completed exactly once")
         finally:
             new.stop()
         phase = "original fixture integrity"
@@ -250,6 +307,10 @@ def main():
                        old_same_version_restarts=1, candidate_restarts=2, full_sink_retry_ticks=320,
                        disabled_output_ticks=10, factory_delivered_to_chest=1,
                        post_delivery_duplicate_check_ticks=320,
+                       remote_saved_progress_ticks=57, remote_unloaded_sprint_ticks=754,
+                       remote_restarts_while_unloaded=2, remote_gold_outputs=1,
+                       remote_duplicate_check_ticks=320,
+                       remote_unload_evidence="command-visible unloaded, not independent heap instrumentation",
                        transport="vanilla chest, not AE2")
     except BaseException as error:
         receipt.update(status="failed", failed_phase=phase,
