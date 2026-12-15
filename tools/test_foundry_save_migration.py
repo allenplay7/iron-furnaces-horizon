@@ -1,0 +1,164 @@
+"""Dedicated migration regression: exact published Foundry 0.3.3 -> 0.3.4.
+
+Build each native server export from its corresponding verified archive using
+the official signed SDK and matching prepared Minecraft 26.3 resources before
+calling this harness. The package digests and export manifest pins are checked
+here, but the caller must establish that each export came from that archive.
+Only a newly created fixture world is copied; never supply a personal save.
+No client, JEI or AE2 is exercised. Do not upload worlds or native exports.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+from types import SimpleNamespace
+
+from smoke import require
+from test_dedicated import Dedicated, POS
+
+OLD_PIN = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+NEW_PIN = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+OLD_PACKAGE = "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0"
+NEW_PACKAGE = "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
+ORDINARY = "10 200 2"
+RESOURCES = ("horizon-resources.json", "facts.json", "block-tags.json",
+             "registries.json", "commands.json")
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def provenance(engine, resources, package, pin, expected):
+    manifest = engine.parent / "native-mods.json"
+    record = json.loads(manifest.read_text(encoding="utf-8"))
+    require(record.get("horizon") == pin and record.get("target") == "server",
+            ("wrong native server export", pin))
+    require(digest(package) == expected, ("wrong package archive", package.name))
+    for name in RESOURCES:
+        require((resources / name).is_file(), ("missing prepared input", name))
+    return {"sdk": pin, "package_sha256": expected,
+            "engine_sha256": digest(engine),
+            "native_export_manifest_sha256": digest(manifest)}
+
+
+def world_snapshot(world):
+    require(world.is_dir() and not world.is_symlink(), "missing fixture world")
+    result = {}
+    for path in sorted(world.rglob("*")):
+        require(not path.is_symlink(), ("unexpected symlink in fixture", path.name))
+        if path.is_file():
+            result[path.relative_to(world).as_posix()] = digest(path)
+        else:
+            require(path.is_dir(), ("unexpected non-regular world entry", path.name))
+    require("level.dat" in result, "missing saved level.dat")
+    return result
+
+
+def check_pending(s, progress, energy, burn):
+    s.condition(f"if block {POS} ironfurnaces:iron_furnace")
+    s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
+    s.condition(f"if data block {POS} {{energy:{energy},LaneProgress2:{progress},LaneReserved2:{energy},AutoSplit:0,AutoInput:0,AutoOutput:0}}")
+    s.condition(f'if data block {POS} Items[{{Slot:5b,id:"ironfurnaces:augment_factory",count:1}}]')
+    s.condition(f"if data block {ORDINARY} {{CookTime:{progress},CookTotal:160,BurnTime:{burn},BurnTotal:1280,Side0:2,Side1:1,Side2:4,AutoInput:0,AutoOutput:0}}")
+    for pos, slot, output in ((POS, 9, 15), (ORDINARY, 0, 2)):
+        s.slot(slot, "raw_iron", 1, pos)
+        s.slot(output, "iron_ingot", 0, pos)
+        s.condition(f'if data block {pos} Items[{{Slot:{slot}b}}].components."minecraft:custom_data"{{migration_marker:334}}')
+    s.slot(1, "coal", 0, ORDINARY)
+
+
+def stage(s):
+    s.start()
+    s.factory_fixture()
+    s.command(f"setblock {ORDINARY} ironfurnaces:iron_furnace")
+    s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
+    s.sprint(1)
+    s.command(f"data merge block {ORDINARY} {{Side0:2,Side1:1,Side2:4,AutoInput:0,AutoOutput:0}}")
+    s.command(f"data merge block {POS} {{energy:4000}}")
+    for pos, slot in ((POS, 9), (ORDINARY, 0)):
+        s.command(f"item replace block {pos} container.{slot} with minecraft:raw_iron[minecraft:custom_data={{migration_marker:334}}] 1")
+    s.command(f"item replace block {ORDINARY} container.1 with minecraft:coal 1")
+    s.sprint(57)
+    check_pending(s, 57, 2575, 1224)
+
+
+def completed(s):
+    s.slot(9, "raw_iron", 0)
+    s.slot(15, "iron_ingot", 1)
+    s.slot(0, "raw_iron", 0, ORDINARY)
+    s.slot(2, "iron_ingot", 1, ORDINARY)
+    s.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0}}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("old-engine", "old-resources", "old-package",
+                "new-engine", "new-resources", "new-package", "run-dir"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--accept-eula", action="store_true")
+    args = parser.parse_args()
+    if not args.accept_eula:
+        parser.error("Explicit --accept-eula required; see https://aka.ms/MinecraftEULA")
+    for key in ("old_engine", "old_resources", "old_package",
+                "new_engine", "new_resources", "new_package"):
+        setattr(args, key, getattr(args, key).resolve(strict=True))
+    root = args.run_dir.resolve()
+    if root.exists() or any(root.is_relative_to(p) for p in (
+            args.old_engine.parent, args.new_engine.parent,
+            args.old_resources, args.new_resources)):
+        parser.error("Choose a fresh scratch directory outside both exports and resource trees")
+    receipt = {
+        "classification": "dedicated gameplay, copied disposable old-release save, no clients",
+        "old": provenance(args.old_engine, args.old_resources, args.old_package, OLD_PIN, OLD_PACKAGE),
+        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE),
+        "export_package_binding": "caller must establish using signed SDK build receipts",
+    }
+    root.mkdir(parents=True, exist_ok=False)
+    try:
+        old = Dedicated(SimpleNamespace(engine=args.old_engine, resources=args.old_resources,
+                                         run_dir=root / "old"))
+        try:
+            stage(old)
+        finally:
+            old.stop()
+        original = old.world / "world"
+        before = world_snapshot(original)
+        new = Dedicated(SimpleNamespace(engine=args.new_engine, resources=args.new_resources,
+                                         run_dir=root / "new"))
+        copied = new.world / "world"
+        shutil.copytree(original, copied)
+        require(world_snapshot(copied) == before, "copy differs from stopped original")
+        try:
+            new.start()
+            check_pending(new, 57, 2575, 1224)
+            new.sprint(102)
+            check_pending(new, 159, 25, 1122)
+            new.sprint(1)
+            completed(new)
+            new.stop()
+            new.start()
+            completed(new)
+            new.sprint(320)
+            completed(new)
+        finally:
+            new.stop()
+        require(world_snapshot(original) == before, "original fixture save was modified")
+        receipt.update(status="passed", saved_progress_ticks=57, saved_reserved_fe=2575,
+                       total_factory_debit_fe=4000, remaining_ticks_to_output=103,
+                       ordinary_outputs=1, factory_outputs=1, duplicate_check_ticks=320,
+                       copied_files=len(before), old_save_unchanged=True,
+                       candidate_restarts=1)
+    except BaseException as error:
+        receipt.update(status="failed", error_type=type(error).__name__, error=str(error))
+        raise
+    finally:
+        (root / "results.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
