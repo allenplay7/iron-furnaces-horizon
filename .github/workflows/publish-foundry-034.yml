@@ -1,0 +1,72 @@
+name: Publish exact verified Foundry 0.3.4 prerelease
+on:
+  push:
+    branches: [release/publish-foundry-0.3.4-7ec3f5b]
+    paths: [.github/workflows/publish-foundry-034.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-foundry-034
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.actor == 'allenplay7' && github.event_name == 'push' && github.ref == 'refs/heads/release/publish-foundry-0.3.4-7ec3f5b'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: allenplay7/iron-furnaces-horizon
+      SOURCE: 995647e75309a120018efa79efe939460aa51c56
+      SDK: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
+      DIGEST: 93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c
+      TAG: foundry-v0.3.4
+    steps:
+      - name: Verify existing trusted gameplay run and current official target
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/runs/49442189618" > "$RUNNER_TEMP/run.json"
+          jq -e --arg sha "$SOURCE" '.head_sha == $sha and .head_branch == "fix/foundry-gui-atlas-7ec3f5b" and .event == "push" and .status == "completed"' "$RUNNER_TEMP/run.json"
+          gh api "repos/$REPO/actions/runs/49442189618/jobs" > "$RUNNER_TEMP/jobs.json"
+          jq -e 'any(.jobs[]; .id == 152194170375 and .conclusion == "success" and any(.steps[]; .name == "Verify actual JEI machine lookup and ingredient transfer" and .conclusion == "success"))' "$RUNNER_TEMP/jobs.json"
+          jq -e 'any(.jobs[]; .id == 152194170945 and .conclusion == "failure" and ([.steps[] | select(.number >= 1 and .number <= 11)] | length == 11 and all(.[]; .conclusion == "success")) and any(.steps[]; .name == "Play disposable integrated Windows regressions (headless)" and .conclusion == "success") and any(.steps[]; .name == "Build exact native Windows dedicated server" and .conclusion == "failure"))' "$RUNNER_TEMP/jobs.json"
+          test "$(gh api repos/horizon-rust/horizon/releases/tags/nightly --jq .name)" = "Nightly 2026-12-13 · 7ec3f5b"
+          gh api "repos/horizon-rust/horizon/releases/tags/sdk-$SDK" --jq .tag_name | grep -Fx "sdk-$SDK"
+          test "$(gh api repos/horizon-rust/horizon/releases/latest --jq .tag_name)" = "launcher@0.2.110"
+      - name: Download and independently hash the exact previously gameplay-tested package
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/artifacts/16835057227" > "$RUNNER_TEMP/artifact.json"
+          jq -e --arg sha "$SOURCE" '.id == 16835057227 and .name == "foundry-0.3.4-linux-gameplay-tested-package" and .expired == false and .workflow_run.id == 49442189618 and .workflow_run.head_sha == $sha and .digest == "sha256:e1d305b9a5012f423250d6b6f048021e8793725e5d3556e4fa9777a7f968d2e3"' "$RUNNER_TEMP/artifact.json"
+          mkdir "$RUNNER_TEMP/foundry-release"
+          gh run download 49442189618 --repo "$REPO" --name foundry-0.3.4-linux-gameplay-tested-package --dir "$RUNNER_TEMP/foundry-release"
+          cd "$RUNNER_TEMP/foundry-release"
+          printf '%s  %s\n' "$DIGEST" ironfurnaces_foundry-0.3.4.hmod | sha256sum -c -
+          printf '%s  %s\n' "$DIGEST" ironfurnaces_foundry-0.3.4.hmod > ironfurnaces_foundry-0.3.4.hmod.sha256
+      - name: Create a new prerelease only (never overwrite or merge)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/git/matching-refs/tags/$TAG" | jq -e --arg tag "refs/tags/$TAG" 'all(.[]; .ref != $tag)'
+          cd "$RUNNER_TEMP/foundry-release"
+          cat > notes.md <<'NOTES'
+          Experimental Foundry 0.3.4 prerelease. Not stable or full parity.
+
+          Compatibility: Minecraft 26.3, Horizon Mod API 0.2, launcher 0.2.110, official Nightly 2026-12-13, SDK 7ec3f5b46c2cd06bff377e8080bffef3e7edff19, mixins e59da9094f0c2fdda6c627fe9eff22dec6a906f0.
+          Tested source: 995647e75309a120018efa79efe939460aa51c56.
+          SHA-256: 93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c.
+
+          Install the single ironfurnaces_foundry-0.3.4.hmod via the launcher Mods page on the exact Nightly; native compilation is local. Start with a disposable world. Do not combine with older packages.
+
+          Actual Linux gameplay: 53 dedicated cases, distant chunk reload, rendered offline loopback, JEI smelting/blasting/smoking lookup and transfer with retargeted JEI source 4b0f4bb48744a7b2d01286e5781efd938858490d (not the public JEI binary). Actual Windows headless integrated processing_retry_restart: 1 passed, 0 failed; Windows independently verified the same archive hash and built the native client. The overall Windows job failed later because the official SDK lacks Windows GNU dedicated-server slices. Windows dedicated/loopback did not run. Graphical Windows launcher play, Windows JEI, authenticated multiplayer, cross-version save migration and AE2 processing remain unverified.
+
+          Evidence: https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49442189618
+          Checklist: https://github.com/allenplay7/iron-furnaces-horizon/issues/6
+          Upstream Windows SDK blocker: https://github.com/horizon-rust/horizon/pull/22042
+
+          Unofficial Apache-2.0 port of Astryxion's Iron Furnaces; original credits and notices retained.
+          NOTES
+          gh release create "$TAG" ironfurnaces_foundry-0.3.4.hmod ironfurnaces_foundry-0.3.4.hmod.sha256 --repo "$REPO" --target "$SOURCE" --title "Foundry 0.3.4 — Horizon 7ec3f5b (experimental)" --notes-file notes.md --prerelease --latest=false
+          gh release view "$TAG" --repo "$REPO" --json url,isPrerelease,isDraft,assets,tagName
