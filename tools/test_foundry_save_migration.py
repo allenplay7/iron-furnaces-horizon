@@ -28,6 +28,7 @@ NEW_PIN = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 OLD_PACKAGE = "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0"
 NEW_PACKAGE = "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
 ORDINARY = "10 200 2"
+DESTINATION = "5 200 2"
 RESOURCES = ("horizon-resources.json", "facts.json", "block-tags.json",
              "registries.json", "commands.json")
 
@@ -103,7 +104,7 @@ def world_snapshot(world):
 def check_pending(s, progress, energy, burn):
     s.condition(f"if block {POS} ironfurnaces:iron_furnace")
     s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
-    s.condition(f"if data block {POS} {{energy:{energy},LaneProgress2:{progress},LaneReserved2:{energy},AutoSplit:0,AutoInput:0,AutoOutput:0}}")
+    s.condition(f"if data block {POS} {{energy:{energy},LaneProgress2:{progress},LaneReserved2:{energy},AutoSplit:0,AutoInput:0,AutoOutput:1,Side5:2}}")
     s.condition(f'if data block {POS} Items[{{Slot:5b,id:"ironfurnaces:augment_factory",count:1}}]')
     s.condition(f"if data block {ORDINARY} {{CookTime:{progress},CookTotal:160,BurnTime:{burn},BurnTotal:1280,Side0:2,Side1:1,Side2:4,AutoInput:0,AutoOutput:0}}")
     for pos, slot, output in ((POS, 9, 15), (ORDINARY, 0, 2)):
@@ -111,16 +112,22 @@ def check_pending(s, progress, energy, burn):
         s.slot(output, "iron_ingot", 0, pos)
         s.condition(f'if data block {pos} Items[{{Slot:{slot}b}}].components."minecraft:custom_data"{{migration_marker:334}}')
     s.slot(1, "coal", 0, ORDINARY)
+    check_destination(s, delivered=False)
 
 
 def stage(s):
     s.start()
     s.factory_fixture()
+    s.command(f"setblock {DESTINATION} minecraft:chest")
+    s.condition(f"if block {DESTINATION} minecraft:chest")
     s.command(f"setblock {ORDINARY} ironfurnaces:iron_furnace")
     s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
     s.sprint(1)
     s.command(f"data merge block {ORDINARY} {{Side0:2,Side1:1,Side2:4,AutoInput:0,AutoOutput:0}}")
-    s.command(f"data merge block {POS} {{energy:4000}}")
+    for slot in range(27):
+        s.command(f"item replace block {DESTINATION} container.{slot} with minecraft:cobblestone 64")
+    check_destination(s, delivered=False)
+    s.command(f"data merge block {POS} {{energy:4000,Side5:2,AutoOutput:1}}")
     for pos, slot in ((POS, 9), (ORDINARY, 0)):
         s.command(f"item replace block {pos} container.{slot} with minecraft:raw_iron[minecraft:custom_data={{migration_marker:334}}] 1")
     s.command(f"item replace block {ORDINARY} container.1 with minecraft:coal 1")
@@ -128,12 +135,22 @@ def stage(s):
     check_pending(s, 57, 2575, 1224)
 
 
-def completed(s):
+def check_destination(s, *, delivered):
+    s.condition(f"if block {DESTINATION} minecraft:chest")
+    s.slot(0, "iron_ingot" if delivered else "cobblestone", 1 if delivered else 64, DESTINATION)
+    for slot in range(1, 27):
+        s.slot(slot, "cobblestone", 64, DESTINATION)
+
+
+def completed(s, *, delivered=False):
     s.slot(9, "raw_iron", 0)
-    s.slot(15, "iron_ingot", 1)
+    s.slot(15, "iron_ingot", 0 if delivered else 1)
+    check_destination(s, delivered=delivered)
     s.slot(0, "raw_iron", 0, ORDINARY)
     s.slot(2, "iron_ingot", 1, ORDINARY)
-    s.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0}}")
+    s.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0,Side5:2,AutoOutput:1}}")
+    if delivered:
+        s.condition(f'unless data block {POS} Items[{{id:"minecraft:iron_ingot"}}]')
 
 
 def main():
@@ -186,6 +203,22 @@ def main():
             completed(new)
             new.sprint(320)
             completed(new)
+            # A full destination survived both the upgrade and candidate restart.
+            # Free capacity only after temporarily disabling the output face.
+            new.command(f"data merge block {POS} {{Side5:0}}")
+            new.command(f"item replace block {DESTINATION} container.0 with minecraft:air")
+            new.slot(0, "iron_ingot", 0, DESTINATION)
+            new.sprint(10)
+            new.slot(15, "iron_ingot", 1)
+            new.slot(0, "iron_ingot", 0, DESTINATION)
+            new.command(f"data merge block {POS} {{Side5:2}}")
+            new.sprint(1)
+            completed(new, delivered=True)
+            new.stop()
+            new.start()
+            completed(new, delivered=True)
+            new.sprint(320)
+            completed(new, delivered=True)
         finally:
             new.stop()
         require(world_snapshot(original) == before, "original fixture save was modified")
@@ -193,7 +226,10 @@ def main():
                        total_factory_debit_fe=4000, remaining_ticks_to_output=103,
                        ordinary_outputs=1, factory_outputs=1, duplicate_check_ticks=320,
                        copied_files=len(before), old_save_unchanged=True,
-                       candidate_restarts=1)
+                       candidate_restarts=2, full_sink_retry_ticks=320,
+                       disabled_output_ticks=10, factory_delivered_to_chest=1,
+                       post_delivery_duplicate_check_ticks=320,
+                       transport="vanilla chest, not AE2")
     except BaseException as error:
         receipt.update(status="failed", error_type=type(error).__name__, error=str(error))
         raise
