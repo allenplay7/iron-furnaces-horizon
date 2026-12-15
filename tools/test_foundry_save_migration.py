@@ -177,13 +177,22 @@ def main():
         "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
     }
     root.mkdir(parents=True, exist_ok=False)
+    receipt["checkpoints"] = []
+    phase = "old-release staging"
     try:
         old = Dedicated(SimpleNamespace(engine=args.old_engine, resources=args.old_resources,
                                          run_dir=root / "old"))
         try:
             stage(old)
+            receipt["checkpoints"].append("old-release staged at 57 paid ticks")
+            old.stop()
+            phase = "old-release same-version restart control"
+            old.start()
+            check_pending(old, 57, 2575, 1224)
+            receipt["checkpoints"].append("old-release restart preserved pending state")
         finally:
             old.stop()
+        phase = "stopped fixture snapshot and copy"
         original = old.world / "world"
         before = world_snapshot(original)
         new = Dedicated(SimpleNamespace(engine=args.new_engine, resources=args.new_resources,
@@ -191,18 +200,26 @@ def main():
         copied = new.world / "world"
         shutil.copytree(original, copied)
         require(world_snapshot(copied) == before, "copy differs from stopped original")
+        receipt["checkpoints"].append("stopped copy matches original file hashes")
         try:
+            phase = "candidate first load of old-release save"
             new.start()
             check_pending(new, 57, 2575, 1224)
+            receipt["checkpoints"].append("candidate first load preserved pending state")
+            phase = "candidate completion boundary"
             new.sprint(102)
             check_pending(new, 159, 25, 1122)
             new.sprint(1)
             completed(new)
+            receipt["checkpoints"].append("both recipes completed at 160 total paid ticks")
+            phase = "candidate blocked-output restart and retry"
             new.stop()
             new.start()
             completed(new)
             new.sprint(320)
             completed(new)
+            receipt["checkpoints"].append("full destination preserved through restart and 320 retry ticks")
+            phase = "candidate disabled output and delivery"
             # A full destination survived both the upgrade and candidate restart.
             # Free capacity only after temporarily disabling the output face.
             new.command(f"data merge block {POS} {{Side5:0}}")
@@ -214,6 +231,8 @@ def main():
             new.command(f"data merge block {POS} {{Side5:2}}")
             new.sprint(1)
             completed(new, delivered=True)
+            receipt["checkpoints"].append("one output delivered after enabling face")
+            phase = "candidate post-delivery restart and duplicate guard"
             new.stop()
             new.start()
             completed(new, delivered=True)
@@ -221,17 +240,20 @@ def main():
             completed(new, delivered=True)
         finally:
             new.stop()
+        phase = "original fixture integrity"
         require(world_snapshot(original) == before, "original fixture save was modified")
+        receipt["checkpoints"].append("original stopped fixture remained byte-identical")
         receipt.update(status="passed", saved_progress_ticks=57, saved_reserved_fe=2575,
                        total_factory_debit_fe=4000, remaining_ticks_to_output=103,
                        ordinary_outputs=1, factory_outputs=1, duplicate_check_ticks=320,
                        copied_files=len(before), old_save_unchanged=True,
-                       candidate_restarts=2, full_sink_retry_ticks=320,
+                       old_same_version_restarts=1, candidate_restarts=2, full_sink_retry_ticks=320,
                        disabled_output_ticks=10, factory_delivered_to_chest=1,
                        post_delivery_duplicate_check_ticks=320,
                        transport="vanilla chest, not AE2")
     except BaseException as error:
-        receipt.update(status="failed", error_type=type(error).__name__, error=str(error))
+        receipt.update(status="failed", failed_phase=phase,
+                       error_type=type(error).__name__, error=str(error))
         raise
     finally:
         (root / "results.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
