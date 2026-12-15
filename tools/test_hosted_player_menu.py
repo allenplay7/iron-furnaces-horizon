@@ -474,6 +474,50 @@ def run(args):
         result["jei_empty_max_retry_observed_ticks"] = elapsed
         mark("jei_empty_max_retry_preserves_full_lane_and_both_inventories")
 
+        # The empty-lane seed comes from the first matching actor stack.
+        # Verify that its non-default cap and components survive creation of
+        # a new destination stack, rather than just extending an existing one.
+        fixture.command(f"item replace block {POS} container.0 with minecraft:air")
+        fixture.command(f"item replace entity {ACTOR} hotbar.0 with {variant(16)} 10")
+        fixture.command(f"item replace entity {ACTOR} hotbar.2 with {variant(32)} 3")
+        fixture.command(f"item replace entity {ACTOR} hotbar.3 with {variant(16)} 10")
+        fixture.condition(f"unless data block {POS} Items[{{Slot:0b}}]")
+        fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(0, 10, 16)}]")
+        fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(2, 3, 32)}]")
+        fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(3, 10, 16)}]")
+        inventory_count(actor, ingredient, 23)
+        inventory_count(peer, ingredient, 4)
+        result["jei_empty_component_max_fill_route"] = request_transfer(maximum=True)
+        eventually(f"if data block {POS} Items[{component_path(0, 16, 16)}]")
+
+        def empty_component_checkpoint():
+            fixture.condition(f"if data block {POS} Items[{component_path(0, 16, 16)}]")
+            fixture.condition(f"unless data entity {ACTOR} Inventory[{{Slot:0b}}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(2, 3, 32)}]")
+            fixture.condition(f"if data entity {ACTOR} Inventory[{component_path(3, 4, 16)}]")
+            fixture.condition(f"if data entity {PEER} Inventory[{component_path(0, 4, 16)}]")
+            inventory_count(actor, ingredient, 7)
+            inventory_count(peer, ingredient, 4)
+            fixture.slot(1, "coal", 0)
+            fixture.slot(2, output, 0)
+
+        empty_component_checkpoint()
+        mark("jei_empty_component_max_creates_capped_matching_stack")
+        result["jei_empty_component_max_retry_route"] = request_transfer(maximum=True)
+        start = fixture.game_time()
+        deadline = time.monotonic() + 15
+        while True:
+            empty_component_checkpoint()
+            elapsed = fixture.game_time() - start
+            if elapsed >= 40:
+                break
+            require(time.monotonic() < deadline,
+                    "Server did not advance during empty component-max retry")
+            time.sleep(0.2)
+        result["jei_empty_component_max_retry_observed_ticks"] = elapsed
+        mark("jei_empty_component_max_retry_preserves_components_and_both_inventories")
+        fixture.command(f"item replace entity {ACTOR} hotbar.3 with minecraft:air")
+
         # Restore the original one-ingredient fixture for the existing
         # end-to-end non-max cooking, extraction and duplication assertions.
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
