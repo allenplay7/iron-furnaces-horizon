@@ -16,13 +16,15 @@ Use the version that matches your Horizon installation. Do not install both vers
 
 [Foundry 0.3.3](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.3) is a published prerelease for the November 22 Nightly, `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`. It is not compatible with a different native SDK by assumption.
 
-The in-development **Foundry 0.3.4** targets Minecraft **26.3**, Horizon Mod API **0.2**, and the December 13 Nightly [SDK `7ec3f5b`](https://github.com/horizon-rust/horizon/releases/tag/sdk-7ec3f5b46c2cd06bff377e8080bffef3e7edff19). Packaging, native builds and gameplay on this new pin are pending. Launcher 0.2.109 is the test target. Do not install a candidate in a real save.
+[**Foundry 0.3.4 experimental prerelease**](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.4) targets Minecraft **26.3**, Horizon Mod API **0.2**, launcher **0.2.110**, and the December 13 Nightly [SDK `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`](https://github.com/horizon-rust/horizon/releases/tag/sdk-7ec3f5b46c2cd06bff377e8080bffef3e7edff19). Install one `ironfurnaces_foundry-0.3.4.hmod` through the launcher Mods page; do not combine it with legacy packages. Native code compiles locally for this exact SDK.
 
-The GitHub workflow tests the adapter against the exact Horizon source and checks
-the official SDK package. The earlier gameplay results do not validate this
-candidate. Before release, test that same package and digest in the matching
-launcher-built game using the [in-game regression suite](VALIDATION-0.3.md#reproduce),
-including the dedicated server and a separate client.
+Tested source: `995647e75309a120018efa79efe939460aa51c56`. Package SHA-256: `93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c`.
+
+- [Source/content CI](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49442189619): passed (not gameplay).
+- [Linux dedicated and rendered offline loopback](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49442189618/job/152194170375): 53 dedicated cases and JEI smelting/blasting/smoking lookup and transfer passed, using a disposable retargeted JEI source build, not its public binary.
+- [Windows Flowberry](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/49442189618/job/152194170945): exact package hash verified, native client built, actual headless integrated processing retry/restart passed 1/1. The overall job failed at dedicated server export because the signed SDK has no Windows GNU server slices; Windows loopback and dedicated tests did not run. See [upstream PR #22042](https://github.com/horizon-rust/horizon/pull/22042).
+
+Use a disposable world first. Graphical Windows play, Windows JEI, authenticated multiplayer, original-save migration and actual AE2 processing remain unverified. No full-parity or stable-release claim is made.
 
 ## Install
 
@@ -73,7 +75,7 @@ See the [integration parity audit](docs/INTEGRATION-PARITY.md) for ME setup, kno
 - [0.3.1 validation](VALIDATION-0.3.md)
 - [0.2.0 validation](VALIDATION.md)
 
-Foundry 0.3.3 has separate Windows headless integrated and hosted Linux dedicated/offline loopback gameplay evidence; rendered JEI checks used a retargeted source build. These results do not establish 0.3.4 compatibility. See [master checklist #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for exact receipts and remaining gaps, including graphical Windows play, authenticated multiplayer, AE2 and original-save migration.
+Foundry 0.3.3 has separate Windows headless integrated and hosted Linux dedicated/offline loopback gameplay evidence; rendered JEI checks used a retargeted source build. The separate 0.3.4 gameplay evidence is linked above. See [master checklist #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for exact receipts and remaining gaps, including graphical Windows play, authenticated multiplayer, AE2 and original-save migration.
 
 ## License
 
