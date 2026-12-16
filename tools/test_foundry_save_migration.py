@@ -21,7 +21,7 @@ import tomllib
 import zipfile
 from types import SimpleNamespace
 
-from smoke import require
+from smoke import TIERS, require
 from test_dedicated import Dedicated, POS
 
 OLD_PIN = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
@@ -159,6 +159,73 @@ def check_wet_completed(s):
     s.slot(2, "sponge", 1, WET_SPONGE)
 
 
+def tier_fixtures():
+    # Same forced chunk as the existing fixtures, but a separate row.
+    return [(tier, ticks, batch, f"{i + 1} 200 10")
+            for i, (tier, ticks, batch) in enumerate(TIERS)]
+
+
+def stage_idle_tiers(s):
+    """Store real recipe inputs without fuel on every tier in the old world."""
+    for tier, _, _, pos in tier_fixtures():
+        s.command(f"setblock {pos} ironfurnaces:{tier}_furnace")
+        s.condition(f"if block {pos} ironfurnaces:{tier}_furnace")
+    s.sprint(1)
+    for _, _, batch, pos in tier_fixtures():
+        s.command(f"data merge block {pos} {{AutoInput:0,AutoOutput:0}}")
+        s.command(f"item replace block {pos} container.0 with minecraft:raw_iron {batch}")
+    check_idle_tiers(s)
+
+
+def check_idle_tiers(s):
+    for tier, _, batch, pos in tier_fixtures():
+        s.condition(f"if block {pos} ironfurnaces:{tier}_furnace")
+        s.condition(f"if data block {pos} {{AutoInput:0,AutoOutput:0}}")
+        s.slot(0, "raw_iron", batch, pos)
+        s.slot(1, "coal", 0, pos)
+        s.slot(2, "iron_ingot", 0, pos)
+
+
+def finish_migrated_tiers(s):
+    """Stagger fuel insertion so all migrated tiers complete on one tick."""
+    check_idle_tiers(s)
+    fixtures = tier_fixtures()
+    longest = max(ticks for _, ticks, _, _ in fixtures)
+    elapsed = 0
+    for tier, ticks, batch, pos in sorted(fixtures, key=lambda row: -row[1]):
+        offset = longest - ticks
+        if offset > elapsed:
+            s.sprint(offset - elapsed)
+            elapsed = offset
+        s.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+        s.slot(1, "coal", 1, pos)
+    require(elapsed == longest - 1, "tier staging did not reach completion boundary")
+    for tier, ticks, batch, pos in fixtures:
+        s.condition(f"if block {pos} ironfurnaces:{tier}_furnace")
+        s.slot(0, "raw_iron", batch, pos)
+        s.slot(1, "coal", int(ticks == 1), pos)
+        s.slot(2, "iron_ingot", 0, pos)
+        if ticks > 1:
+            s.condition(f"if data block {pos} {{CookTime:{ticks - 1},CookTotal:{ticks}}}")
+    s.sprint(1)
+    check_completed_tiers(s)
+    s.stop()
+    s.start()
+    check_completed_tiers(s)
+    s.sprint(320)
+    check_completed_tiers(s)
+    return {tier: {"cook_ticks": ticks, "output_count": batch}
+            for tier, ticks, batch, _ in fixtures}
+
+
+def check_completed_tiers(s):
+    for tier, _, batch, pos in tier_fixtures():
+        s.condition(f"if block {pos} ironfurnaces:{tier}_furnace")
+        s.slot(0, "raw_iron", 0, pos)
+        s.slot(1, "coal", 0, pos)
+        s.slot(2, "iron_ingot", batch, pos)
+
+
 def stage(s):
     s.start()
     s.factory_fixture()
@@ -176,6 +243,7 @@ def stage(s):
     for slot in range(27):
         s.command(f"item replace block {DESTINATION} container.{slot} with minecraft:cobblestone 64")
     check_destination(s, delivered=False)
+    stage_idle_tiers(s)
     s.command(f"data merge block {POS} {{energy:4000,Side5:2,AutoOutput:1}}")
     for pos, slot in ((POS, 9), (ORDINARY, 0)):
         s.command(f"item replace block {pos} container.{slot} with minecraft:raw_iron[minecraft:custom_data={{migration_marker:334}}] 1")
@@ -195,6 +263,7 @@ def stage(s):
                         r"has the following block data: (-?\d+)")
     require(wet_burn > 103, ("insufficient remaining lava burn", wet_burn))
     check_wet_pending(s, 57, wet_burn)
+    check_idle_tiers(s)
     return wet_burn
 
 
@@ -257,6 +326,7 @@ def main():
             check_wet_pending(old, 57, wet_burn)
             remote_loaded(old, True)
             check_remote_pending(old, 57, 1224)
+            check_idle_tiers(old)
             receipt["checkpoints"].append("old-release restart preserved pending state")
         finally:
             old.stop()
@@ -276,6 +346,7 @@ def main():
             check_wet_pending(new, 57, wet_burn)
             remote_loaded(new, True)
             check_remote_pending(new, 57, 1224)
+            check_idle_tiers(new)
             receipt["checkpoints"].append("candidate first load preserved pending state, including remote gold recipe")
             phase = "candidate remote pending chunk eviction"
             remote_loaded(new, False)
@@ -328,6 +399,9 @@ def main():
             new.slot(2, "gold_ingot", 1, REMOTE)
             completed(new, delivered=True)
             receipt["checkpoints"].append("remote migrated recipe retained 57 ticks across eviction and two restarts, then completed exactly once")
+            phase = "all migrated tier identity, recipe timing and output conservation"
+            receipt["migrated_tiers"] = finish_migrated_tiers(new)
+            receipt["checkpoints"].append("all 13 migrated tiers completed at their exact tick boundaries and retained outputs through restart and 320 ticks")
         finally:
             new.stop()
         phase = "original fixture integrity"
@@ -339,7 +413,8 @@ def main():
                        wet_sponge_outputs=1, wet_sponge_water_buckets=1,
                        wet_sponge_lava_buckets_consumed=1, wet_sponge_resume_ticks=103,
                        copied_files=len(before), old_save_unchanged=True,
-                       old_same_version_restarts=1, candidate_restarts=2, full_sink_retry_ticks=320,
+                       old_same_version_restarts=1, candidate_restarts=3, full_sink_retry_ticks=320,
+                       migrated_tier_restarts=1, migrated_tier_duplicate_check_ticks=320,
                        disabled_output_ticks=10, factory_delivered_to_chest=1,
                        post_delivery_duplicate_check_ticks=320,
                        remote_saved_progress_ticks=57, remote_unloaded_sprint_ticks=754,
