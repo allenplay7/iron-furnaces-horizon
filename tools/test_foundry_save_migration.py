@@ -30,6 +30,7 @@ OLD_PACKAGE = "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0"
 NEW_PACKAGE = "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
 ORDINARY = "10 200 2"
 WET_SPONGE = "12 200 2"
+BLOCKED = "11 200 2"
 DESTINATION = "5 200 2"
 REMOTE = "4100 200 4100"
 REMOTE_TICKET = "4100 4100"
@@ -159,6 +160,42 @@ def check_wet_completed(s):
     s.slot(2, "sponge", 1, WET_SPONGE)
 
 
+def check_component_blocked(s):
+    """A same-item output with incompatible components must not consume fuel."""
+    s.condition(f"if block {BLOCKED} ironfurnaces:iron_furnace")
+    s.condition(f"if data block {BLOCKED} {{AutoInput:0,AutoOutput:0,CookTime:0,BurnTime:0}}")
+    s.slot(0, "raw_iron", 1, BLOCKED)
+    s.slot(1, "coal", 1, BLOCKED)
+    s.slot(2, "iron_ingot", 1, BLOCKED)
+    s.condition(f'if data block {BLOCKED} Items[{{Slot:2b}}].components."minecraft:custom_data"{{migration_blocker:336}}')
+
+
+def finish_component_blocked(s):
+    check_component_blocked(s)
+    # Remove the original, command-seeded blocker, not the input or fuel.
+    s.command(f"item replace block {BLOCKED} container.2 with minecraft:air")
+    s.slot(2, "iron_ingot", 0, BLOCKED)
+    s.sprint(159)
+    s.condition(f"if data block {BLOCKED} {{CookTime:159,CookTotal:160}}")
+    s.slot(0, "raw_iron", 1, BLOCKED)
+    s.slot(1, "coal", 0, BLOCKED)
+    s.slot(2, "iron_ingot", 0, BLOCKED)
+    s.sprint(1)
+
+    def completed_blocked():
+        s.slot(0, "raw_iron", 0, BLOCKED)
+        s.slot(1, "coal", 0, BLOCKED)
+        s.slot(2, "iron_ingot", 1, BLOCKED)
+        s.condition(f'unless data block {BLOCKED} Items[{{Slot:2b}}].components."minecraft:custom_data"{{migration_blocker:336}}')
+
+    completed_blocked()
+    s.stop()
+    s.start()
+    completed_blocked()
+    s.sprint(320)
+    completed_blocked()
+
+
 def tier_fixtures():
     # Same forced chunk as the existing fixtures, but a separate row.
     return [(tier, ticks, batch, f"{i + 1} 200 10")
@@ -235,6 +272,8 @@ def stage(s):
     s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
     s.command(f"setblock {WET_SPONGE} ironfurnaces:iron_furnace")
     s.condition(f"if block {WET_SPONGE} ironfurnaces:iron_furnace")
+    s.command(f"setblock {BLOCKED} ironfurnaces:iron_furnace")
+    s.condition(f"if block {BLOCKED} ironfurnaces:iron_furnace")
     remote_loaded(s, True)
     s.command(f"setblock {REMOTE} ironfurnaces:iron_furnace")
     s.condition(f"if block {REMOTE} ironfurnaces:iron_furnace")
@@ -256,6 +295,10 @@ def stage(s):
     s.command(f"item replace block {WET_SPONGE} container.1 with minecraft:lava_bucket 1")
     s.slot(0, "wet_sponge", 1, WET_SPONGE)
     s.slot(1, "lava_bucket", 1, WET_SPONGE)
+    s.command(f"data merge block {BLOCKED} {{AutoInput:0,AutoOutput:0}}")
+    s.command(f"item replace block {BLOCKED} container.0 with minecraft:raw_iron 1")
+    s.command(f"item replace block {BLOCKED} container.1 with minecraft:coal 1")
+    s.command(f"item replace block {BLOCKED} container.2 with minecraft:iron_ingot[minecraft:custom_data={{migration_blocker:336}}] 1")
     s.sprint(57)
     check_pending(s, 57, 2575, 1224)
     check_remote_pending(s, 57, 1224)
@@ -264,6 +307,7 @@ def stage(s):
     require(wet_burn > 103, ("insufficient remaining lava burn", wet_burn))
     check_wet_pending(s, 57, wet_burn)
     check_idle_tiers(s)
+    check_component_blocked(s)
     return wet_burn
 
 
@@ -327,6 +371,7 @@ def main():
             remote_loaded(old, True)
             check_remote_pending(old, 57, 1224)
             check_idle_tiers(old)
+            check_component_blocked(old)
             receipt["checkpoints"].append("old-release restart preserved pending state")
         finally:
             old.stop()
@@ -347,6 +392,7 @@ def main():
             remote_loaded(new, True)
             check_remote_pending(new, 57, 1224)
             check_idle_tiers(new)
+            check_component_blocked(new)
             receipt["checkpoints"].append("candidate first load preserved pending state, including remote gold recipe")
             phase = "candidate remote pending chunk eviction"
             remote_loaded(new, False)
@@ -366,7 +412,8 @@ def main():
             new.sprint(320)
             completed(new)
             new.condition(f"unless loaded {REMOTE}")
-            receipt["checkpoints"].append("full destination preserved through restart and 320 retry ticks; remote still unloaded")
+            check_component_blocked(new)
+            receipt["checkpoints"].append("full destination and component-blocked ordinary furnace preserved through restart and 320 retry ticks; remote still unloaded")
             phase = "candidate disabled output and delivery"
             # A full destination survived both the upgrade and candidate restart.
             # Free capacity only after temporarily disabling the output face.
@@ -402,6 +449,9 @@ def main():
             phase = "all migrated tier identity, recipe timing and output conservation"
             receipt["migrated_tiers"] = finish_migrated_tiers(new)
             receipt["checkpoints"].append("all 13 migrated tiers completed at their exact tick boundaries and retained outputs through restart and 320 ticks")
+            phase = "migrated component-blocked ordinary furnace unblocked"
+            finish_component_blocked(new)
+            receipt["checkpoints"].append("component-blocked furnace retained original input, fuel and marked output until cleared; one fresh 160-tick recipe and no duplicate after restart and 320 ticks")
         finally:
             new.stop()
         phase = "original fixture integrity"
@@ -415,6 +465,9 @@ def main():
                        copied_files=len(before), old_save_unchanged=True,
                        old_same_version_restarts=1, candidate_restarts=3, full_sink_retry_ticks=320,
                        migrated_tier_restarts=1, migrated_tier_duplicate_check_ticks=320,
+                       component_blocked_restarts=1, component_blocked_cook_ticks=160,
+                       component_blocked_duplicate_check_ticks=320,
+                       component_blocked_new_outputs=1, component_blocked_coal_consumed=1,
                        disabled_output_ticks=10, factory_delivered_to_chest=1,
                        post_delivery_duplicate_check_ticks=320,
                        remote_saved_progress_ticks=57, remote_unloaded_sprint_ticks=754,
