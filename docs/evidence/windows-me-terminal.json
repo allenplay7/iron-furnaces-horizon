@@ -1,0 +1,16 @@
+{
+  "sdk": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+  "client_sha256": "2c032a814eb2f048c8ffe114844922f0e234b44b53b97bc51011313d97525adb",
+  "server_sha256": "5f9bde4010ae401f73df7868fd6b60ae9f0d646012549c20ff01a97aedf5c1a3",
+  "foundry_source_sha256": "0dbe85850bd4881126f32bdadd51b7c096a172a6f7cf344e055fed0f0c046de3",
+  "ae2_sha256": "dc7ac7ec89a38b4cff7c3d47c95f1d4882d637e216e174a50a8437be03c4c8c4",
+  "checks": [
+    "actual_recipe_and_network_power",
+    "player_took_one_ingot",
+    "shift_click_deposit",
+    "one_ingot_in_drive_and_none_in_player_after_restart",
+    "withdraw_after_restart",
+    "empty_retry_no_duplicate"
+  ],
+  "status": "passed"
+}
