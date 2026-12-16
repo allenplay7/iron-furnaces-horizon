@@ -45,6 +45,9 @@ def run(args):
               "checks": [], "jei_observer": args.jei, "recipe_mode": mode,
               "ingredient": ingredient, "output": output}
 
+    if args.wsl_distro:
+        result["classification"] = "Windows rendered actor and headless peer, offline Linux WSL loopback"
+
     def mark(name):
         result["checks"].append(name)
 
@@ -212,6 +215,19 @@ def run(args):
                     {index: catalyst_counts[index]})
             mark("jei_blasting_and_smoking_augment_catalysts_expose_full_category")
 
+        # A left-click on the result exercises Recipes, distinct from the
+        # right-click Uses lookup. Wait for this machine's own recipe target.
+        query = output.replace("_", " ")
+        actor.ctl("type", query)
+        jei_click(jei_hit("item", "minecraft:" + output))
+        jei_click(jei_hit("tab", "ironfurnaces:" + mode))
+        by_result = jei_hit("transfer", "ironfurnaces:" + mode + "#", contains=True)
+        result["jei_output_recipe"] = by_result[2]
+        mark("jei_" + output + "_recipe_lookup")
+        actor.ctl("key", "escape", "tap")
+        jei_click(jei_hit("search", "search"))
+        for _ in query:
+            actor.ctl("key", "backspace", "tap")
         actor.ctl("type", search)
         jei_click(jei_hit("item", "minecraft:" + ingredient), right=True)
         if mode == "smelting":
@@ -637,6 +653,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
+    ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
     ap.add_argument("--accept-eula", action="store_true")
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")

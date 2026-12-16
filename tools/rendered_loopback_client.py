@@ -30,9 +30,12 @@ class LoopbackClient:
             env[key] = str(folder)
         env["HORIZON_CONTROL"] = str(self.sock)
         address = f"127.0.0.1:{self.fixture.port}"
+        display = [] if self.rendered else ["--headless"]
+        if self.rendered and self.args.wsl_distro:
+            display = ["--offscreen"]
         with self.log.open("w") as log:
             self.process = subprocess.Popen(
-                [str(self.args.client), *([] if self.rendered else ["--headless"]),
+                [str(self.args.client), *display,
                  "--resources", str(self.args.resources),
                  "--game-dir", str(self.directory), "--server", address, "--name", self.name,
                  "--control", "--control-socket", str(self.sock), "--render-distance", "3"],
@@ -50,7 +53,7 @@ class LoopbackClient:
         return answer
 
     def until(self, predicate):
-        end = time.monotonic() + 120
+        end = time.monotonic() + (360 if self.args.wsl_distro else 120)
         last = None
         while time.monotonic() < end:
             require(self.process.poll() is None,

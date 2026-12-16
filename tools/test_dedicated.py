@@ -70,12 +70,40 @@ class Dedicated:
             time.sleep(.05)
         raise TimeoutError((pattern, self.lines[-20:]))
 
+    def server_command(self):
+        flags = ["--dedicated", "--nogui"]
+        distro = getattr(self.args, "wsl_distro", None)
+        if not distro:
+            return [str(self.args.engine), "--resources", str(self.args.resources), *flags]
+        # Keep the client and server on localhost. WSL translates the new
+        # fixture's working directory, while the export stays on Linux.
+        require(os.name == "nt", "WSL mode requires a Windows test driver")
+        require(re.fullmatch(r"[A-Za-z0-9_.-]+", distro), "Invalid WSL distribution")
+        parts = self.args.engine.parts
+        require(parts[0].lower() in (f"//wsl.localhost/{distro}/".replace("/", chr(92)).lower(),
+                                     f"//wsl$/{distro}/".replace("/", chr(92)).lower()),
+                "Use a WSL UNC path to the Linux export")
+        engine = "/" + "/".join(parts[1:])
+        home = subprocess.check_output(
+            ["wsl.exe", "-d", distro, "--cd", str(self.world), "--exec", "pwd"],
+            text=True, timeout=30).strip()
+        require(home.startswith("/") and home.endswith("/server"), "Invalid WSL fixture path")
+        resources = engine.rsplit("/", 1)[0] + "/.local/horizon-client/26.3"
+        return ["wsl.exe", "-d", distro, "--cd", str(self.world), "--exec",
+                "env", "-i", "PATH=/usr/bin:/bin", "HOME=" + home,
+                "HORIZON_NO_AUDIO=1", "HORIZON_NO_DISCORD=1",
+                "HORIZON_LAUNCHER_NO_SELF_UPDATE=1",
+                *[key + "=" + home + "/" + key.lower() for key in (
+                    "HORIZON_HOME", "HORIZON_LAUNCHER_HOME", "XDG_DATA_HOME",
+                    "XDG_CONFIG_HOME", "XDG_CACHE_HOME")],
+                engine, "--resources", resources, *flags]
+
     def start(self):
         self.generation += 1
         self.lines = []
         log = self.root / f"server-{self.generation}.log"
         self.process = subprocess.Popen(
-            [str(self.args.engine), "--resources", str(self.args.resources), "--dedicated", "--nogui"],
+            self.server_command(),
             cwd=self.world, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         def collect():
