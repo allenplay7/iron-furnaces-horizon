@@ -237,7 +237,7 @@ def run(args):
 
         # A left-click on the result exercises Recipes, distinct from the
         # right-click Uses lookup. Wait for this machine's own recipe target.
-        query = output.replace("_", " ")
+        query = "steak" if output == "cooked_beef" else output.replace("_", " ")
         actor.ctl("type", query)
         jei_click(jei_hit("item", "minecraft:" + output))
         jei_click(jei_hit("tab", "ironfurnaces:" + mode))
