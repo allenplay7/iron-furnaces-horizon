@@ -5,6 +5,7 @@ inventory state; they do not transfer ingredients or results into the furnace.
 A simultaneous headless peer checks that the result belongs only to the actor.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import re
@@ -45,6 +46,18 @@ def run(args):
               "checks": [], "jei_observer": args.jei, "recipe_mode": mode,
               "ingredient": ingredient, "output": output}
 
+    if args.wsl_distro:
+        records = [json.loads(binary.with_name("native-mods.json").read_text())
+                   for binary in (args.client, args.engine)]
+        def sources(record):
+            return {mod["id"]: (mod["version"], mod["sha256"]) for mod in record["mods"]}
+        require(sources(records[0]) == sources(records[1]), "Client/server source mismatch")
+        result["native_sources"] = sources(records[0])
+        if args.jei:
+            require(set(result["native_sources"]) == {"ironfurnaces_foundry", "jei_hzn"},
+                    "Expected the paired JEI and Foundry builds")
+        result["classification"] = "Windows rendered actor and headless peer, offline Linux WSL loopback"
+
     def mark(name):
         result["checks"].append(name)
 
@@ -79,7 +92,18 @@ def run(args):
 
     def jei_text(name):
         path = jei_file(name)
-        return path.read_text() if path else ""
+        # A Windows writer can hold an exclusive handle while replacing a
+        # receipt. Never substitute stale hitboxes or accept a missing file.
+        if not path:
+            return ""
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                return path.read_text(encoding="utf-8")
+            except (PermissionError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.025)
 
     def jei_wait(predicate, description, timeout=25):
         deadline = time.monotonic() + timeout
@@ -212,6 +236,19 @@ def run(args):
                     {index: catalyst_counts[index]})
             mark("jei_blasting_and_smoking_augment_catalysts_expose_full_category")
 
+        # A left-click on the result exercises Recipes, distinct from the
+        # right-click Uses lookup. Wait for this machine's own recipe target.
+        query = "steak" if output == "cooked_beef" else output.replace("_", " ")
+        actor.ctl("type", query)
+        jei_click(jei_hit("item", "minecraft:" + output))
+        jei_click(jei_hit("tab", "ironfurnaces:" + mode))
+        by_result = jei_hit("transfer", "ironfurnaces:" + mode + "#", contains=True)
+        result["jei_output_recipe"] = by_result[2]
+        mark("jei_" + output + "_recipe_lookup")
+        actor.ctl("key", "escape", "tap")
+        jei_click(jei_hit("search", "search"))
+        for _ in query:
+            actor.ctl("key", "backspace", "tap")
         actor.ctl("type", search)
         jei_click(jei_hit("item", "minecraft:" + ingredient), right=True)
         if mode == "smelting":
@@ -558,7 +595,7 @@ def run(args):
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
         fixture.command(f"tp {ACTOR} 4.5 200 0.5")
-        fixture.command(f"tp {PEER} 6.5 200 4.5")
+        fixture.command(f"tp {PEER} 4.5 200 4.5" if args.contested_restart else f"tp {PEER} 6.5 200 4.5")
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
         fixture.command(f"item replace entity {ACTOR} hotbar.1 with minecraft:coal 1")
         inventory_count(actor, ingredient, 1)
@@ -612,6 +649,67 @@ def run(args):
             result["gui_atlas_diagnostics"] = warnings
             require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
             mark("no_gui_atlas_rejection_diagnostics")
+        if args.contested_restart:
+            fixture.command("tick freeze")
+            for client in (actor, peer):
+                client.stop()
+            for name in (ACTOR, PEER):
+                fixture.condition(f"unless entity @a[name={name}]")
+            other = "5 200 2"
+            for pos in (POS, other):
+                fixture.command(f"setblock {pos} minecraft:air")
+                fixture.command(f"setblock {pos} ironfurnaces:iron_furnace")
+            fixture.sprint(1)
+            for pos in (POS, other):
+                fixture.command(f"item replace block {pos} container.0 with minecraft:raw_gold 1")
+                fixture.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+            fixture.sprint(57)
+
+            def pending():
+                for pos in (POS, other):
+                    fixture.condition(f"if data block {pos} {{CookTime:57,BurnTime:1224}}")
+                    fixture.slot(0, "raw_gold", 1, pos)
+                    fixture.slot(2, "gold_ingot", 0, pos)
+            pending()
+            fixture.stop()
+            fixture.start()
+            pending()
+            mark("both_pending_after_server_restart")
+            fixture.sprint(103)
+            for pos in (POS, other):
+                fixture.slot(0, "raw_gold", 0, pos)
+                fixture.slot(2, "gold_ingot", 1, pos)
+            mark("two_simultaneous_recipes_completed")
+            fixture.command("tick unfreeze")
+            actor = LoopbackClient(args, fixture, ACTOR, "-return-a", rendered=True)
+            peer = LoopbackClient(args, fixture, PEER, "-return-b", rendered=True)
+            for client in (actor, peer):
+                client.start()
+                client.until(lambda state: bool(state.get("server") and state.get("player")))
+                fixture.condition(f"if entity @a[name={client.name}]")
+                inventory_count(client, output, int(client is actor))
+                inventory_count(client, "gold_ingot", 0)
+                client.ctl("interact", "4", "200", "2", "north" if client is actor else "south")
+                client.until(lambda state: state.get("screen") not in (None, "", "playing"))
+            mark("returning_players_retained_distinct_inventories_and_opened_shared_menu")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda c: c.ctl("click-slot", "302", "shift"), (actor, peer)))
+            eventually(f"unless data block {POS} Items[{{Slot:2b}}]")
+            fixture.command("tick freeze")
+            fixture.sprint(320)
+            fixture.command("tick unfreeze")
+            fixture.slot(2, "gold_ingot", 0)
+            fixture.slot(2, "gold_ingot", 1, other)
+            winners = [c for c in (actor, peer) if fixture.probe_condition(
+                f'if data entity {c.name} Inventory[{{id:"minecraft:gold_ingot",count:1}}]')[0]]
+            require(len(winners) == 1, "Expected a single recipient")
+            for client in (actor, peer):
+                inventory_count(client, "gold_ingot", int(client in winners))
+                inventory_count(client, output, int(client is actor))
+                if client not in winners:
+                    fixture.condition(f'unless data entity {client.name} Inventory[{{id:"minecraft:gold_ingot"}}]')
+            result["contested_recipient"] = winners[0].name
+            mark("two_rendered_clients_contested_one_result_no_duplicate_after_320_ticks")
         result.update(status="passed", simultaneous_clients=2)
     except Exception as error:
         result.update(status="failed", error=str(error))
@@ -637,6 +735,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
+    ap.add_argument("--contested-restart", action="store_true",
+                    help="restart with two pending furnaces and race two rendered players for one result")
+    ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
     ap.add_argument("--accept-eula", action="store_true")
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")

@@ -29,6 +29,11 @@ class Dedicated:
         self.args = args
         self.root = args.run_dir
         self.world = self.root / "server"
+        if getattr(args, "wsl_distro", None):
+            # Thousands of prepared files make a Windows-mounted server
+            # directory very slow. Use a fresh sibling of the WSL export.
+            self.root.mkdir(parents=True, exist_ok=False)
+            self.world = args.engine.parent.parent / ("foundry-fixture-" + uuid.uuid4().hex)
         self.world.mkdir(parents=True, exist_ok=False)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -70,13 +75,42 @@ class Dedicated:
             time.sleep(.05)
         raise TimeoutError((pattern, self.lines[-20:]))
 
+    def server_command(self):
+        flags = ["--dedicated", "--nogui"]
+        distro = getattr(self.args, "wsl_distro", None)
+        if not distro:
+            return [str(self.args.engine), "--resources", str(self.args.resources), *flags]
+        # Keep the client and server on localhost. WSL translates the new
+        # fixture's working directory, while the export stays on Linux.
+        require(os.name == "nt", "WSL mode requires a Windows test driver")
+        require(re.fullmatch(r"[A-Za-z0-9_.-]+", distro), "Invalid WSL distribution")
+        def linux_path(path):
+            parts = path.parts
+            roots = {Path(f"//{host}/{distro}/").anchor.lower()
+                     for host in ("wsl.localhost", "wsl$")}
+            require(path.anchor.lower() in roots, "Use a WSL UNC path to the Linux export")
+            return "/" + "/".join(parts[1:])
+
+        engine = linux_path(self.args.engine)
+        home = linux_path(self.world)
+        resources = engine.rsplit("/", 1)[0] + "/.local/horizon-client/26.3"
+        return ["wsl.exe", "-d", distro, "--cd", home, "--exec",
+                "env", "-i", "PATH=/usr/bin:/bin", "HOME=" + home,
+                "HORIZON_NO_AUDIO=1", "HORIZON_NO_DISCORD=1",
+                "HORIZON_LAUNCHER_NO_SELF_UPDATE=1",
+                *[key + "=" + home + "/" + key.lower() for key in (
+                    "HORIZON_HOME", "HORIZON_LAUNCHER_HOME", "XDG_DATA_HOME",
+                    "XDG_CONFIG_HOME", "XDG_CACHE_HOME")],
+                engine, "--resources", resources, *flags]
+
     def start(self):
         self.generation += 1
         self.lines = []
         log = self.root / f"server-{self.generation}.log"
         self.process = subprocess.Popen(
-            [str(self.args.engine), "--resources", str(self.args.resources), "--dedicated", "--nogui"],
-            cwd=self.world, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.server_command(),
+            cwd=self.root if getattr(self.args, 'wsl_distro', None) else self.world,
+            env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         def collect():
             with log.open("w", encoding="utf-8") as out:

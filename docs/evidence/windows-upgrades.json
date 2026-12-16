@@ -1,0 +1,103 @@
+{
+  "survival_upgrade_routes": {
+    "status": "passed",
+    "detail": {
+      "ironfurnaces:upgrade_copper": {
+        "source": "minecraft:furnace",
+        "target": "ironfurnaces:copper_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_iron": {
+        "source": "minecraft:furnace",
+        "target": "ironfurnaces:iron_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_iron2": {
+        "source": "ironfurnaces:copper_furnace",
+        "target": "ironfurnaces:iron_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_silver": {
+        "source": "ironfurnaces:copper_furnace",
+        "target": "ironfurnaces:silver_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_silver2": {
+        "source": "ironfurnaces:iron_furnace",
+        "target": "ironfurnaces:silver_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_gold": {
+        "source": "ironfurnaces:iron_furnace",
+        "target": "ironfurnaces:gold_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_gold2": {
+        "source": "ironfurnaces:silver_furnace",
+        "target": "ironfurnaces:gold_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_diamond": {
+        "source": "ironfurnaces:gold_furnace",
+        "target": "ironfurnaces:diamond_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_emerald": {
+        "source": "ironfurnaces:diamond_furnace",
+        "target": "ironfurnaces:emerald_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_crystal": {
+        "source": "ironfurnaces:diamond_furnace",
+        "target": "ironfurnaces:crystal_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_obsidian": {
+        "source": "ironfurnaces:emerald_furnace",
+        "target": "ironfurnaces:obsidian_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_obsidian2": {
+        "source": "ironfurnaces:crystal_furnace",
+        "target": "ironfurnaces:obsidian_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_netherite": {
+        "source": "ironfurnaces:obsidian_furnace",
+        "target": "ironfurnaces:netherite_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_allthemodium": {
+        "source": "ironfurnaces:netherite_furnace",
+        "target": "ironfurnaces:allthemodium_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_vibranium": {
+        "source": "ironfurnaces:allthemodium_furnace",
+        "target": "ironfurnaces:vibranium_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      },
+      "ironfurnaces:upgrade_unobtainium": {
+        "source": "ironfurnaces:vibranium_furnace",
+        "target": "ironfurnaces:unobtainium_furnace",
+        "retained_input": 7,
+        "invalid_repeat_spent": 0
+      }
+    }
+  }
+}
