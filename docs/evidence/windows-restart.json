@@ -1,0 +1,35 @@
+{
+  "sdk": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+  "server_sha256": "5f9bde4010ae401f73df7868fd6b60ae9f0d646012549c20ff01a97aedf5c1a3",
+  "client_sha256": "2c032a814eb2f048c8ffe114844922f0e234b44b53b97bc51011313d97525adb",
+  "classification": "Windows rendered actor, headless peer, then two rendered returning players, offline Linux WSL loopback",
+  "checks": [
+    "two_clients_joined",
+    "player_opened_menu",
+    "player_input_transfer",
+    "player_fuel_transfer_and_recipe",
+    "player_result_extraction_and_peer_isolation",
+    "no_duplicate_after_320_ticks",
+    "no_gui_atlas_rejection_diagnostics",
+    "both_pending_after_server_restart",
+    "two_simultaneous_recipes_completed",
+    "returning_players_retained_distinct_inventories_and_opened_shared_menu",
+    "two_rendered_clients_contested_one_result_no_duplicate_after_320_ticks"
+  ],
+  "jei_observer": false,
+  "recipe_mode": "smelting",
+  "ingredient": "raw_iron",
+  "output": "iron_ingot",
+  "native_sources": {
+    "ironfurnaces_foundry": [
+      "0.3.4",
+      "0dbe85850bd4881126f32bdadd51b7c096a172a6f7cf344e055fed0f0c046de3"
+    ]
+  },
+  "gui_atlas_diagnostics": [],
+  "contested_recipient": "FurnaceMenuCI",
+  "status": "passed",
+  "simultaneous_clients": 2,
+  "harness": "f7778fa053b0688c64b7c68ca2f1af08fe2c0e19",
+  "package_sha256": "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
+}

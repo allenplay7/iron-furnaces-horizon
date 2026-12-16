@@ -1,0 +1,21 @@
+# Windows clients on a Linux dedicated server
+
+Local checks on Windows x86-64 and Ubuntu 22.04 under WSL2. Each used a new allowlisted world on 127.0.0.1 and two synthetic players in separate game directories. The renderer ran offscreen, with actual control clicks. The server inspected inventory and arranged fixtures. This is offline multiplayer on one host. Graphical launcher Play, signed-in play, independent hosts and a Windows server remain separate checks.
+
+The inputs were Minecraft 26.3, launcher 0.2.110, signed SDK 7ec3f5b46c2cd06bff377e8080bffef3e7edff19 and [Foundry 0.3.4](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.4) at 995647e75309a120018efa79efe939460aa51c56. The JSON files include test revisions, binary hashes and the paired source hashes from both launcher manifests. The engine executable hashes alone do not identify native modules. The receipts omit the initial menu dump.
+
+| Run | Observed |
+| --- | --- |
+| [Smelting](windows-smelting.json) | 27 checks. All 13 tier catalysts returned full tabs of 73 smelting, 25 blasting and 9 smoking recipes. Both augment catalysts returned their full respective tabs. |
+| [Blasting](windows-blasting.json) | 26 checks. Raw iron to iron ingot with the blasting augment. |
+| [Smoking](windows-smoking.json) | 26 checks. Beef to steak with the smoking augment. |
+| [Contested output](windows-restart.json) | 11 checks without JEI. The actor kept one cooked ingot through disconnect. Two gold recipes saved at tick 57 with 1,224 burn remaining, restarted and completed in 103 ticks. Both returning rendered clients opened one machine and sent concurrent shift-clicks. One got one ingot, the other zero. The adjacent furnace retained its own ingot after 320 ticks. |
+
+Every JEI mode checks result and ingredient lookup, normal and maximum transfer, multiple sources, partial and full inputs, incompatible and missing stacks, custom components and limits, repeat clicks and player isolation. The actor supplies fuel, cooks, extracts and keeps one output. The peer is headless for JEI. These checks exercise the server inventory path. They do not exhaust adversarial packets or establish visual fidelity.
+
+## Reproduction
+
+1. Use verified launcher builds for Windows client and Linux dedicated server with matching manifests. Supply the verified portable Java 25 home explicitly to preparation. Keep both installations disposable. Keep Linux export and its .local/horizon-client/26.3 tree together in an isolated writable WSL workspace.
+2. For JEI follow the paired preparation in [hosted-gameplay.yml](../../.github/workflows/hosted-gameplay.yml). Preserve the MIT license at Hippeds source 4b0f4bb48744a7b2d01286e5781efd938858490d. The only direct dependency is the local Horizon API. Retarget the manifest from 2b77287de099c9316278ba7ac4d83590fdb7ef30. Verify all 103 duplicate assets against originals before omitting the redundant tree. Apply tools/instrument_jei_hitboxes.py to the isolated copy. The observer records geometry and routes. The public JEI binary was not tested.
+3. Run python tools/test_hosted_player_menu.py with --client, --ctl and --resources pointing to Windows paths, --engine pointing to the WSL UNC path of horizon-engine, --wsl-distro naming that distribution, --require-gui-atlas and a fresh short --run-dir. Include --accept-eula only if accepted. Add --jei --jei-mode smelting, blasting or smoking in separate runs. With Foundry alone add --contested-restart. Each run creates a fresh foundry-fixture-UUID directory next to the export directory. Retain only the specific test directories needed.
+4. The first smelting attempt encountered a Windows file sharing violation. A bounded read retry handles an exclusive writer without accepting stale clicks. The first race fixture obstructed one player's view. The revised start positions give the two players unobstructed opposite faces.
