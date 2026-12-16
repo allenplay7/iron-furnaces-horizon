@@ -225,9 +225,30 @@ def collect_content(upstream: Path = DEFAULT_UPSTREAM, *, with_silver: bool = Fa
         if not path.is_file():
             continue
         relative = path.relative_to(assets)
-        # Every upstream block/item entry point is supported by the v2 companion;
-        # copy the original models, skins, animations and GUI atlas unchanged.
+        # Keep the original models, skins, animations and texture bytes.
         files[(Path("assets/ironfurnaces") / relative).as_posix()] = path.read_bytes()
+    # NeoForge's namespaced_directory is not a supported sprite source in
+    # this Horizon SDK. A vanilla directory source would include other mods'
+    # textures too, so enumerate only our namespace with explicit singles.
+    atlas_path = "assets/ironfurnaces/atlases/gui.json"
+    atlas = json.loads(files[atlas_path])
+    expected_sources = [{
+        "type": "neoforge:namespaced_directory", "namespace": "ironfurnaces",
+        "source": "gui", "prefix": "",
+    }]
+    if atlas.get("sources") != expected_sources:
+        raise ValueError("Unexpected upstream GUI atlas; review its sprite mapping")
+    gui_root = assets / "textures" / "gui"
+    gui_ids = sorted(path.relative_to(gui_root).with_suffix("").as_posix()
+                     for path in gui_root.rglob("*.png") if path.is_file())
+    if not gui_ids:
+        raise ValueError("No upstream GUI textures for the atlas")
+    atlas["sources"] = [
+        {"type": "minecraft:single", "resource": f"ironfurnaces:gui/{name}",
+         "sprite": f"ironfurnaces:{name}"}
+        for name in gui_ids
+    ]
+    files[atlas_path] = encoded(modified(atlas, "expanded NeoForge-only GUI atlas to namespace-preserving vanilla single sources"))
     english_path = "assets/ironfurnaces/lang/en_us.json"
     english = json.loads(files[english_path])
     english.update({f"gui.ironfurnaces.{key}": value for key, value in UI_LABELS.items()})

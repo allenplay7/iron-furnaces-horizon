@@ -6,6 +6,7 @@ The Horizon port contributors made the following changes in 2026:
 
 - Reimplemented the Java machines in Rust, including fuel furnaces, electric factories, generators, wireless heating, upgrades, augments, redstone, automation and saved state.
 - Added Horizon block, item and menu registrations, material tags and settings labels. Adapted recipe loader conditions and loot definitions. Changed upstream JSON files carry a `_comment` change notice. Original textures, models and unmodified resources retain their original bytes.
+- Expanded the original NeoForge-only GUI atlas into explicit vanilla single sprite sources for the Horizon SDK, preserving the original namespace, sprite IDs and PNG bytes.
 - Added automated rule, resource, gameplay and interface checks, packaging helpers and compatibility documentation.
 - Migrated the native implementation from the old paired content/native packages to Horizon's typed mod API, transaction-aware item and energy capabilities, chunk tickets and unified source `.hmod` packaging. Narrow function-replacement hooks provide menu layout, redstone and removal behavior not exposed by the typed events used here.
 

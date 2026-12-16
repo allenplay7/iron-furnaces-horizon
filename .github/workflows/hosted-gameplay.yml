@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.4-nightly-7ec3f5b]
+    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,9 +10,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dedicated:
-    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b'
+    if: >-
+      github.repository == 'allenplay7/iron-furnaces-horizon' &&
+      (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
+       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
     steps:
@@ -39,13 +42,37 @@ jobs:
       - name: Install launcher runtime libraries on the headless runner
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
       - name: Install pinned Horizon launcher and verify the Nightly revision
         run: |
           set -euo pipefail
           mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
-          curl -fsSL --retry 3 https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.109/horizon-launcher-linux-x86_64.tar.gz -o "$TEST_ROOT/launcher.tar.gz"
-          echo "def1febd8f1a30f108d81ae321b9b687d4971150489cc9b4ab8fff4317d8b145  $TEST_ROOT/launcher.tar.gz" | sha256sum -c -
+          launcher_release="$TEST_ROOT/launcher-download"
+          mkdir -p "$launcher_release"
+          (
+            cd "$launcher_release"
+            for file in horizon-launcher-linux-x86_64.tar.gz SHA256SUMS SHA256SUMS.sig; do
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.110/$file" -o "$file"
+            done
+            { printf 'horizon release launcher@0.2.110\n'; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            expected=$(awk '$2 == "horizon-launcher-linux-x86_64.tar.gz" {print $1}' SHA256SUMS)
+            test "$expected" = 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
+            printf '%s  %s\n' "$expected" horizon-launcher-linux-x86_64.tar.gz | sha256sum -c -
+          )
+          mv "$launcher_release/horizon-launcher-linux-x86_64.tar.gz" "$TEST_ROOT/launcher.tar.gz"
           tar -xzf "$TEST_ROOT/launcher.tar.gz" -C "$TEST_ROOT/launcher"
           test -x "$TEST_ROOT/launcher/horizon-launcher"
           ldd "$TEST_ROOT/launcher/horizon-launcher" | tee "$TEST_ROOT/launcher-ldd.txt"
@@ -140,7 +167,7 @@ jobs:
           set -euo pipefail
           python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$TEST_ROOT/minecraft"
           "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --prepare \
-            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar"
+            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar" --java-home "$JAVA_HOME"
           # A direct client can lease the installed build, but the launcher's
           # cache does not own these job-generated resources. Give the test
           # its own independent resource tree and leave launcher locks intact.
@@ -187,6 +214,18 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/client-scenario"
+      - name: Verify rendered Foundry menu and GUI atlas diagnostics with an offline peer
+        run: |
+          set -euo pipefail
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+              --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/rendered-menu-scenario"
       - name: Upload exact gameplay-tested deterministic candidate
         uses: actions/upload-artifact@v4
         with:
@@ -222,13 +261,157 @@ jobs:
             ${{ env.TEST_ROOT }}/client-scenario/results.json
             ${{ env.TEST_ROOT }}/client-scenario/client.log
             ${{ env.TEST_ROOT }}/client-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/results.json
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/client*.log
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
+          if-no-files-found: warn
+
+      # Hosted-only JEI regression for the GUI draft using the new signed launcher.
+      # Never execute this locally retargeted third-party source on Flowberry.
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        with:
+          repository: HippedPainter68/hippeds-jei
+          ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
+          path: .build/jei-pinned
+          persist-credentials: false
+      - name: Compile paired JEI and exact Foundry on the signed SDK (not gameplay)
+        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        run: |
+          set -euo pipefail
+          test "$(git -C .build/jei-pinned rev-parse HEAD)" = 4b0f4bb48744a7b2d01286e5781efd938858490d
+          mkdir -p "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
+          git -C .build/jei-pinned archive HEAD | tar -x -C "$TEST_ROOT/paired-mods/jei"
+          cp -a "$TEST_ROOT/exact-package" "$TEST_ROOT/paired-mods/foundry"
+          # Only the disposable source checkout is retargeted. Keep the original
+          # license and assert the old manifest pin, version, game and mixins.
+          python3 - "$TEST_ROOT/paired-mods/jei" "$HORIZON_PIN" <<'PY'
+          import pathlib, sys, tomllib
+          root = pathlib.Path(sys.argv[1])
+          manifest = root / "horizon-mod.toml"
+          raw = manifest.read_text()
+          before = tomllib.loads(raw)
+          old = "2b77287de099c9316278ba7ac4d83590fdb7ef30"
+          assert before["id"] == "jei_hzn" and before["version"] == "0.10.12"
+          assert before["api"] == "0.2" and before["native"]["game"] == "26.3"
+          assert before["native"]["mixins"] == "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+          assert before["native"]["horizon"] == old and raw.count(old) == 1
+          assert "MIT License" in (root / "LICENSE").read_text()
+          updated = raw.replace(old, sys.argv[2])
+          before["native"]["horizon"] = sys.argv[2]
+          assert tomllib.loads(updated) == before
+          manifest.write_text(updated)
+          # The pinned JEI source tracks a second, invalid assets/assets tree.
+          # Validate every duplicate byte-for-byte before removing only that
+          # redundant subtree from the disposable checkout. Never relax the
+          # launcher's namespace validation or alter the published artifacts.
+          import hashlib, json, shutil
+          nested = root / "assets" / "assets"
+          canonical = root / "assets"
+          assert nested.is_dir() and not nested.is_symlink()
+          receipts = {}
+          for duplicate in sorted(nested.rglob("*")):
+              assert not duplicate.is_symlink(), duplicate
+              if duplicate.is_dir():
+                  continue
+              assert duplicate.is_file(), duplicate
+              relative = duplicate.relative_to(nested)
+              assert relative.parts[0] == "jei_hzn", relative
+              original = canonical / relative
+              assert original.is_file() and not original.is_symlink(), original
+              data = duplicate.read_bytes()
+              assert data == original.read_bytes(), relative
+              receipts[relative.as_posix()] = hashlib.sha256(data).hexdigest()
+          assert receipts, "expected duplicate assets in pinned JEI source"
+          receipt = root.parent.parent / "jei-evidence" / "duplicate-assets.json"
+          receipt.write_text(json.dumps(receipts, indent=2, sort_keys=True) + "\n")
+          print(f"Verified {len(receipts)} byte-identical redundant JEI assets")
+          shutil.rmtree(nested)
+          assert not nested.exists()
+          PY
+          (
+            cd "$TEST_ROOT/paired-mods/jei"
+            sha256sum LICENSE horizon-mod.toml Cargo.toml
+          ) > "$TEST_ROOT/jei-evidence/retargeted-inputs.sha256"
+          python3 tools/instrument_jei_hitboxes.py "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
+          printf '%s\n' '4b0f4bb48744a7b2d01286e5781efd938858490d' > "$TEST_ROOT/jei-evidence/jei-source.txt"
+          cp "$TEST_ROOT/paired-mods/jei/horizon-mod.toml" "$TEST_ROOT/jei-evidence/jei-retargeted.toml"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
+            --server-output "$TEST_ROOT/paired-export" --version "$HORIZON_TAG" --trust-native-code \
+            2>&1 | tee "$TEST_ROOT/jei-evidence/server-build.log"
+          grep -F 'Checking 2 mods' "$TEST_ROOT/jei-evidence/server-build.log"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/paired-export/native-mods.json"
+          cp "$TEST_ROOT/paired-export/native-mods.json" "$TEST_ROOT/jei-evidence/server-native-mods.json"
+          find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json | sort > "$TEST_ROOT/before-paired-client.txt"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
+            --version "$HORIZON_TAG" --trust-native-code \
+            2>&1 | tee "$TEST_ROOT/jei-evidence/client-build.log"
+          grep -F 'Checking 2 mods' "$TEST_ROOT/jei-evidence/client-build.log"
+          find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json | sort > "$TEST_ROOT/after-paired-client.txt"
+          mapfile -t paired < <(comm -13 "$TEST_ROOT/before-paired-client.txt" "$TEST_ROOT/after-paired-client.txt")
+          test "${#paired[@]}" -eq 1
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "${paired[0]}"
+          cp "${paired[0]}" "$TEST_ROOT/jei-evidence/client-native-mods.json"
+          printf 'PAIRED_CLIENT=%s\n' "$(dirname "${paired[0]}")/horizon-client" >> "$GITHUB_ENV"
+      - name: Verify ordinary furnace gameplay with both native mods loaded (not JEI lookup or transfer)
+        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/paired-menu-scenario"
+      - name: Verify actual JEI machine lookup and ingredient transfer
+        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-transfer-scenario"
+      - name: Verify actual JEI blasting lookup, rejection and transfer
+        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei --jei-mode blasting \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-blasting-scenario"
+      - name: Verify actual JEI smoking lookup, rejection and transfer
+        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        run: |
+          set -euo pipefail
+          test -n "$PAIRED_CLIENT"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei --jei-mode smoking \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-smoking-scenario"
+      - name: Save separate JEI compatibility evidence
+        if: always() && github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-jei-compatibility-evidence
+          path: |
+            ${{ env.TEST_ROOT }}/jei-evidence/
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/results.json
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/client*.log
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/results.json
+            ${{ env.TEST_ROOT }}/jei-*-scenario/jei-*.txt
+            ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
           if-no-files-found: warn
 
   windows-gameplay:
-    # Only owner pushes and dispatches on this exact draft branch may use the personal runner.
+    # Only owner pushes and dispatches on these two explicitly trusted draft branches may use the personal runner.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' &&
+      (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
+       github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b') &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
@@ -348,7 +531,8 @@ jobs:
               printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
             done
           )
-          verify_release "$root/launcher-download" launcher%400.2.109 launcher@0.2.109 SHA256SUMS.sig horizon-launcher-windows-x64.zip
+          verify_release "$root/launcher-download" launcher%400.2.110 launcher@0.2.110 SHA256SUMS.sig horizon-launcher-windows-x64.zip
+          printf '%s  %s\n' 7fee5bb42751653da2b6334171cdb6bc9ec551aaa0e60493d8a4446b024b2f92 "$root/launcher-download/horizon-launcher-windows-x64.zip" | sha256sum -c -
           verify_release "$root/nightly-download" nightly "$HORIZON_TAG" SHA256SUMS.v2.sig horizon-windows-x64.zip sdk.json
           python -c 'import json,sys; assert json.load(open(sys.argv[1]))["build"]["commit"] == sys.argv[2]' "$(cygpath -w "$root/nightly-download/sdk.json")" "$HORIZON_PIN"
           # Use the same signed exact-build folder mirror on Windows, without
@@ -522,6 +706,54 @@ jobs:
         run: |
           python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/integrated-scenario" --only processing_retry_restart
           exit $LASTEXITCODE
+      - name: Play disposable Windows factory tiers, recipe modes, sided I/O and reservation restart
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/integrated-parity" --only factory_tier_batches,factory_recipe_modes,hopper_routes,factory_reservation_restart
+          exit $LASTEXITCODE
+      - name: Play disposable Windows ordinary furnace tier timings, fuel and saved-state regressions
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/ordinary-parity" --windowed --offscreen --keep-going --only timings,economics,blocked,batch_capacity,remainders,persistence
+          exit $LASTEXITCODE
+      - name: Play disposable Windows augment changes, upgrades and ordinary hoppers
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/augment-parity" --windowed --offscreen --keep-going --only augments,upgrades,hoppers,augment_swap
+          exit $LASTEXITCODE
+      - name: Play disposable Windows generator economics, special fuels and redstone
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/generator-parity" --keep-going --only generator_economics,special_fuels,energy_link,redstone,copy_reload
+          exit $LASTEXITCODE
+      - name: Play disposable Windows wireless heating, remote reload and rainbow network
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/wireless-parity" --keep-going --only wireless,wireless_unloaded,rainbow_network
+          exit $LASTEXITCODE
+      - name: Play disposable Windows external factory transport, Auto Split and input replacement
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/factory-transport-parity" --keep-going --only factory_safety,factory_input_replacement,factory_hopper_pattern
+          exit $LASTEXITCODE
+      - name: Play disposable Windows vanilla upgrade and seasonal model state
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/upgrade-skin-parity" --windowed --offscreen --keep-going --only vanilla_upgrade,modes_skins
+          exit $LASTEXITCODE
+      - name: Verify rendered integrated Windows furnace menu (offscreen, no personal desktop)
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/rendered-integrated" --windowed --offscreen --only menu
+          exit $LASTEXITCODE
       - name: Build exact native Windows dedicated server
         id: win_server
         if: ${{ !cancelled() && env.EXACT_BUNDLE != '' }}
@@ -545,13 +777,35 @@ jobs:
         if: always()
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
-          foreach ($case in @('client-scenario','scenario','integrated-scenario')) {
+          foreach ($case in @('client-scenario','scenario','integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity','wireless-parity','factory-transport-parity','upgrade-skin-parity')) {
             $file = Join-Path $env:TEST_ROOT "$case/results.json"
             if (Test-Path -LiteralPath $file) {
               $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
               $summary = [ordered]@{classification=$result.classification; status=$result.status; sdk=$env:HORIZON_PIN}
               foreach ($key in @('engine_sha256','server_sha256','client_sha256','joined','synchronized_hotbar','cases')) {
                 if ($null -ne $result.$key) { $summary[$key] = $result.$key }
+              }
+              # The integrated Python harnesses use a case-keyed JSON object,
+              # unlike the dedicated receipts. Report only known names/statuses.
+              if ($case -in @('integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity','wireless-parity','factory-transport-parity','upgrade-skin-parity')) {
+                $summary.classification = if ($case -in @('ordinary-parity','rendered-integrated','augment-parity','upgrade-skin-parity')) { 'rendered integrated gameplay (offscreen)' } else { 'headless integrated gameplay' }
+                $expectedCases = switch ($case) {
+                  'integrated-scenario' { 'processing_retry_restart' }
+                  'integrated-parity' { 'factory_tier_batches','factory_recipe_modes','hopper_routes','factory_reservation_restart' }
+                  'ordinary-parity' { 'timings','economics','blocked','batch_capacity','remainders','persistence' }
+                  'rendered-integrated' { 'menu' }
+                  'augment-parity' { 'augments','upgrades','hoppers','augment_swap' }
+                  'generator-parity' { 'generator_economics','special_fuels','energy_link','redstone','copy_reload' }
+                  'wireless-parity' { 'wireless','wireless_unloaded','rainbow_network' }
+                  'factory-transport-parity' { 'factory_safety','factory_input_replacement','factory_hopper_pattern' }
+                  'upgrade-skin-parity' { 'vanilla_upgrade','modes_skins' }
+                }
+                $summary.cases = [ordered]@{}
+                foreach ($key in $expectedCases) {
+                  $entry = $result.PSObject.Properties[$key]
+                  $summary.cases[$key] = if ($null -ne $entry -and $entry.Value.status -in @('passed','failed','skipped')) { $entry.Value.status } else { 'not recorded' }
+                }
+                $summary.status = if ($summary.cases.Values -contains 'failed') { 'failed' } elseif ($summary.cases.Values -contains 'skipped' -or $summary.cases.Values -contains 'not recorded') { 'incomplete' } else { 'all expected cases passed' }
               }
               $summary | ConvertTo-Json -Depth 20
             }

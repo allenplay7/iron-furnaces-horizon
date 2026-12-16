@@ -209,6 +209,68 @@ class Dedicated:
         self.results["partial_batch_capacity"] = {"produced": 3, "remaining_input": 61,
                                                   "blocked_ticks": 40}
 
+    def ordinary_mid_cook_backpressure_restart(self):
+        """A blocked output cancels ordinary cook progress, not paid fuel.
+
+        Java ordinary furnace tick resets cookTime when a recipe is invalid
+        (including output capacity/identity); this is not factory lane pause.
+        Use real machine ticks and a stopped save, with command-seeded output.
+        """
+        outcomes = {}
+        for label, blocker, count in (
+            ("full", "minecraft:iron_ingot", 64),
+            ("different_components",
+             "minecraft:iron_ingot[minecraft:custom_data={blocker:71}]", 1),
+        ):
+            self.seed("iron", count=1)
+            self.sprint(57)
+            self.condition(f"if data block {POS} {{CookTime:57,BurnTime:1224,BurnTotal:1280}}")
+            self.slot(0, "raw_iron", 1)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", 0)
+            self.command(f"item replace block {POS} container.2 with {blocker} {count}")
+            marker = 'Items[{Slot:2b}].components."minecraft:custom_data"{blocker:71}'
+
+            def checkpoint(burn):
+                self.condition(f"if data block {POS} {{CookTime:0,BurnTime:{burn},BurnTotal:1280}}")
+                self.slot(0, "raw_iron", 1)
+                self.slot(1, "coal", 0)
+                self.slot(2, "iron_ingot", count)
+                if label == "different_components":
+                    self.condition(f"if data block {POS} {marker}")
+
+            self.sprint(1)
+            checkpoint(1223)
+            self.stop()
+            self.start()
+            checkpoint(1223)
+            self.sprint(40)
+            checkpoint(1183)
+            # Remove only the command-seeded blocker; do not grant fresh fuel.
+            self.command(f"item replace block {POS} container.2 with minecraft:air")
+            self.slot(2, "iron_ingot", 0)
+            self.sprint(159)
+            self.condition(f"if data block {POS} {{CookTime:159,BurnTime:1024}}")
+            self.slot(0, "raw_iron", 1)
+            self.slot(2, "iron_ingot", 0)
+            self.sprint(1)
+            self.condition(f"if data block {POS} {{CookTime:0,BurnTime:1023}}")
+            self.slot(0, "raw_iron", 0)
+            self.slot(1, "coal", 0)
+            self.slot(2, "iron_ingot", 1)
+            self.condition(f"unless data block {POS} {marker}")
+            self.sprint(320)
+            self.slot(2, "iron_ingot", 1)
+            outcomes[label] = {
+                "cancelled_cook_ticks": 57, "saved_burn_ticks": 1223,
+                "blocked_ticks_after_restart": 40, "fresh_cook_ticks": 160,
+                "coal_consumed": 1, "new_outputs": 1, "duplicate_check_ticks": 320,
+            }
+        self.results["ordinary_mid_cook_backpressure_restart"] = {
+            "cases": outcomes, "restarts": 2,
+            "transport": "command-seeded output, actual server machine ticks; not AE2",
+        }
+
     def recipe_remainders(self):
         """Check the vanilla lava fuel and wet sponge container remainders."""
         for input_item, output_item, remainder in (
@@ -798,6 +860,141 @@ class Dedicated:
             "initial_damage": 5118, "damage_after_first_ignition": 5119,
             "fuel_removed_on_final_ignition": True, "restarts": 2,
             "outputs": 2, "remaining_input": 1, "duplicate_check_ticks": 320,
+        }
+
+    def ordinary_tier_batch_restart(self):
+        """Stagger all tier recipes to one tick before completion, then restart once.
+
+        The one-tick unobtainium tier has no partial state: save it with its
+        input/fuel still waiting, then require completion on the first tick.
+        All machines are in the same forced chunk, isolated from other fixtures.
+        """
+        fixtures = [(tier, ticks, batch, f"{i + 1} 200 10")
+                    for i, (tier, ticks, batch) in enumerate(TIERS)]
+        for tier, _, _, pos in fixtures:
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} ironfurnaces:{tier}_furnace")
+            self.condition(f"if block {pos} ironfurnaces:{tier}_furnace")
+        self.sprint(1)
+        elapsed = 0
+        longest = max(ticks for _, ticks, _, _ in fixtures)
+        for tier, ticks, batch, pos in sorted(fixtures, key=lambda row: -row[1]):
+            offset = longest - ticks
+            if offset > elapsed:
+                self.sprint(offset - elapsed)
+                elapsed = offset
+            self.command(f"item replace block {pos} container.0 with minecraft:raw_iron {batch}")
+            self.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+            self.slot(0, "raw_iron", batch, pos)
+            self.slot(1, "coal", 1, pos)
+        require(elapsed == longest - 1, ("tier staging did not reach pre-completion", elapsed))
+
+        def snapshot():
+            result = {}
+            for tier, ticks, batch, pos in fixtures:
+                self.slot(0, "raw_iron", batch, pos)
+                self.slot(1, "coal", int(ticks == 1), pos)
+                self.slot(2, "iron_ingot", 0, pos)
+                if ticks == 1:
+                    result[tier] = {"pending_ticks": 1, "unspent_coal": 1}
+                    continue
+                values = {key: self.number(
+                    f"data get block {pos} {key}",
+                    r"has the following block data:\s*(-?\d+)(?:[bBsSlL])?\s*$")
+                    for key in ("CookTime", "CookTotal", "BurnTime", "BurnTotal")}
+                require(values["CookTime"] == ticks - 1 and values["CookTotal"] == ticks,
+                        (tier, "unexpected pre-completion state", values))
+                require(0 < values["BurnTime"] <= values["BurnTotal"],
+                        (tier, "invalid saved fuel state", values))
+                result[tier] = values
+            return result
+
+        before = snapshot()
+        self.stop()
+        self.start()
+        require(snapshot() == before, ("tier progress/fuel changed on reload", before))
+        self.sprint(1)
+        for tier, ticks, batch, pos in fixtures:
+            self.slot(0, "raw_iron", 0, pos)
+            self.slot(1, "coal", 0, pos)
+            self.slot(2, "iron_ingot", batch, pos)
+        self.sprint(320)
+        for tier, ticks, batch, pos in fixtures:
+            self.slot(0, "raw_iron", 0, pos)
+            self.slot(2, "iron_ingot", batch, pos)
+            self.command(f"setblock {pos} minecraft:air")
+        self.results["ordinary_tier_batch_restart"] = {
+            "tiers": {tier: {"ticks": ticks, "batch": batch, "saved_state": before[tier]}
+                      for tier, ticks, batch, _ in fixtures},
+            "restarts": 1, "remaining_ticks_to_output": 1, "duplicate_check_ticks": 320,
+        }
+
+    def ordinary_remote_chunk_reload(self):
+        """Require a remote chunk to become command-visible unloaded and resume.
+
+        Keep the clock frozen during ticket removal/reacquisition to separate
+        streaming from cooking. A server that cannot unload while frozen must
+        fail this fixture rather than report a false chunk-eviction pass.
+        """
+        pos = "4100 200 4100"
+        ticket = "4100 4100"
+
+        def await_loaded(expected):
+            expression = ("if" if expected else "unless") + " loaded " + pos
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                observed, output = self.probe_condition(expression)
+                if observed:
+                    return
+                time.sleep(.20)
+            raise AssertionError(("Remote chunk did not reach requested loaded state",
+                                  expected, pos, output))
+
+        self.command(f"forceload add {ticket}")
+        await_loaded(True)
+        self.command(f"setblock {pos} minecraft:air")
+        self.command(f"setblock {pos} ironfurnaces:iron_furnace")
+        self.condition(f"if block {pos} ironfurnaces:iron_furnace")
+        self.sprint(1)
+        self.command(f"item replace block {pos} container.0 with minecraft:raw_iron 1")
+        self.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+        self.sprint(57)
+
+        def checkpoint():
+            self.condition(f"if data block {pos} {{CookTime:57,BurnTime:1224,BurnTotal:1280}}")
+            self.slot(0, "raw_iron", 1, pos)
+            self.slot(1, "coal", 0, pos)
+            self.slot(2, "iron_ingot", 0, pos)
+
+        checkpoint()
+        before = self.game_time()
+        self.command(f"forceload remove {ticket}")
+        await_loaded(False)
+        require(self.game_time() == before, "Clock advanced during ticket removal")
+        self.sprint(320)
+        self.condition(f"unless loaded {pos}")
+        before = self.game_time()
+        self.command(f"forceload add {ticket}")
+        await_loaded(True)
+        require(self.game_time() == before, "Clock advanced during ticket reacquisition")
+        checkpoint()
+        self.sprint(102)
+        self.condition(f"if data block {pos} {{CookTime:159,BurnTime:1122}}")
+        self.slot(2, "iron_ingot", 0, pos)
+        self.sprint(1)
+        self.slot(0, "raw_iron", 0, pos)
+        self.slot(1, "coal", 0, pos)
+        self.slot(2, "iron_ingot", 1, pos)
+        self.sprint(320)
+        self.slot(2, "iron_ingot", 1, pos)
+        self.command(f"setblock {pos} minecraft:air")
+        self.command(f"forceload remove {ticket}")
+        self.results["ordinary_remote_chunk_reload"] = {
+            "position": pos, "saved_cook_ticks": 57, "saved_burn_ticks": 1224,
+            "unloaded_ticks": 320, "remaining_cook_ticks": 103,
+            "outputs": 1, "duplicate_check_ticks": 320,
+            "unload_evidence": "execute unless loaded before and after sprint; "
+                               "not independent heap or region-file instrumentation",
         }
 
     def ordinary_fuel_economy(self):
@@ -1641,6 +1838,7 @@ class Dedicated:
         self.hopper_output_backpressure_restart()
         self.auto_io_chest_backpressure_restart()
         self.blocked_and_capacity()
+        self.ordinary_mid_cook_backpressure_restart()
         self.recipe_remainders()
         self.factory_tier_batches()
         self.factory_recipe_modes()
@@ -1651,6 +1849,7 @@ class Dedicated:
         self.factory_redstone_pause_restart()
         self.ordinary_redstone_reset_restart()
         self.ordinary_fuel_economy()
+        self.ordinary_tier_batch_restart()
         self.rainbow_coal_final_uses_restart()
         self.ordinary_comparator_signal_restart()
         self.fuel_and_recipe_augments()
@@ -1659,6 +1858,7 @@ class Dedicated:
         self.generator_to_factory_restart()
         self.generator_recipe_fuel_hopper_restart()
         self.wireless_bound_receiver_restart()
+        self.ordinary_remote_chunk_reload()
 
 
 def main():
