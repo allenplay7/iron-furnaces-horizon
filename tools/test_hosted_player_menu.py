@@ -5,6 +5,7 @@ inventory state; they do not transfer ingredients or results into the furnace.
 A simultaneous headless peer checks that the result belongs only to the actor.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import re
@@ -648,6 +649,67 @@ def run(args):
             result["gui_atlas_diagnostics"] = warnings
             require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
             mark("no_gui_atlas_rejection_diagnostics")
+        if args.contested_restart:
+            fixture.command("tick freeze")
+            for client in (actor, peer):
+                client.stop()
+            for name in (ACTOR, PEER):
+                fixture.condition(f"unless entity @a[name={name}]")
+            other = "5 200 2"
+            for pos in (POS, other):
+                fixture.command(f"setblock {pos} minecraft:air")
+                fixture.command(f"setblock {pos} ironfurnaces:iron_furnace")
+            fixture.sprint(1)
+            for pos in (POS, other):
+                fixture.command(f"item replace block {pos} container.0 with minecraft:raw_gold 1")
+                fixture.command(f"item replace block {pos} container.1 with minecraft:coal 1")
+            fixture.sprint(57)
+
+            def pending():
+                for pos in (POS, other):
+                    fixture.condition(f"if data block {pos} {{CookTime:57,BurnTime:1224}}")
+                    fixture.slot(0, "raw_gold", 1, pos)
+                    fixture.slot(2, "gold_ingot", 0, pos)
+            pending()
+            fixture.stop()
+            fixture.start()
+            pending()
+            mark("both_pending_after_server_restart")
+            fixture.sprint(103)
+            for pos in (POS, other):
+                fixture.slot(0, "raw_gold", 0, pos)
+                fixture.slot(2, "gold_ingot", 1, pos)
+            mark("two_simultaneous_recipes_completed")
+            fixture.command("tick unfreeze")
+            actor = LoopbackClient(args, fixture, ACTOR, "-return-a", rendered=True)
+            peer = LoopbackClient(args, fixture, PEER, "-return-b", rendered=True)
+            for client in (actor, peer):
+                client.start()
+                client.until(lambda state: bool(state.get("server") and state.get("player")))
+                fixture.condition(f"if entity @a[name={client.name}]")
+                inventory_count(client, output, int(client is actor))
+                inventory_count(client, "gold_ingot", 0)
+                client.ctl("interact", "4", "200", "2", "north")
+                client.until(lambda state: state.get("screen") not in (None, "", "playing"))
+            mark("returning_players_retained_distinct_inventories_and_opened_shared_menu")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda c: c.ctl("click-slot", "302", "shift"), (actor, peer)))
+            eventually(f"unless data block {POS} Items[{{Slot:2b}}]")
+            fixture.command("tick freeze")
+            fixture.sprint(320)
+            fixture.command("tick unfreeze")
+            fixture.slot(2, "gold_ingot", 0)
+            fixture.slot(2, "gold_ingot", 1, other)
+            winners = [c for c in (actor, peer) if fixture.probe_condition(
+                f'if data entity {c.name} Inventory[{{id:"minecraft:gold_ingot",count:1}}]')[0]]
+            require(len(winners) == 1, "Expected a single recipient")
+            for client in (actor, peer):
+                inventory_count(client, "gold_ingot", int(client in winners))
+                inventory_count(client, output, int(client is actor))
+                if client not in winners:
+                    fixture.condition(f'unless data entity {client.name} Inventory[{{id:"minecraft:gold_ingot"}}]')
+            result["contested_recipient"] = winners[0].name
+            mark("two_rendered_clients_contested_one_result_no_duplicate_after_320_ticks")
         result.update(status="passed", simultaneous_clients=2)
     except Exception as error:
         result.update(status="failed", error=str(error))
@@ -673,6 +735,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
+    ap.add_argument("--contested-restart", action="store_true",
+                    help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
     ap.add_argument("--accept-eula", action="store_true")
     ap.add_argument("--require-gui-atlas", action="store_true",
