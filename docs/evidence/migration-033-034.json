@@ -1,0 +1,154 @@
+{
+  "classification": "dedicated gameplay, copied disposable old-release save, no clients",
+  "old": {
+    "sdk": "f1bb66f353cf67f2aa4665293fc75c8d91186fc7",
+    "package_sha256": "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0",
+    "version": "0.3.3",
+    "recorded_mod_source_sha256": "2a14a44b89dc7505aa53fb4b4cdefb625d07add332003fcd79003fa2c74e0f8e",
+    "engine_sha256": "d4d71e2005bfbfde9c04bfb9eb456bb2f97f68e493d426daf449097b400d33f1",
+    "native_export_manifest_sha256": "77d12749fa04fe7606bae9f2812f7c0a6e03266e0def46f1a803cb9450863cab",
+    "prepared_resource_sha256": {
+      "horizon-resources.json": "99c68c3b7a8106c3372f30b2fa38bf4df4a8e0496545c1051f10d2672cb5a5ae",
+      "facts.json": "1d24883ee807b0b71473f0bbf8ed548ddaf712148caeb3fcc7aa13ab973a97b0",
+      "block-tags.json": "54213f0039ba8ece55d3c76b6f7a287c50ce52ff8cef2b72122a5fb2a1b22763",
+      "registries.json": "51f62d56f8bd0e9134ee88dd9226b64e9e56cf6a32377540d44291bf47ecdac6",
+      "commands.json": "776c67b0209b88fabc20cd609d9e9967e147194f1f6dc165daaf2972fa1eae6e"
+    }
+  },
+  "new": {
+    "sdk": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+    "package_sha256": "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c",
+    "version": "0.3.4",
+    "recorded_mod_source_sha256": "0dbe85850bd4881126f32bdadd51b7c096a172a6f7cf344e055fed0f0c046de3",
+    "engine_sha256": "5f9bde4010ae401f73df7868fd6b60ae9f0d646012549c20ff01a97aedf5c1a3",
+    "native_export_manifest_sha256": "259b2e495f528939c520ce92e23754a4b41a9295e32275e710416936882cb818",
+    "prepared_resource_sha256": {
+      "horizon-resources.json": "1523695d082f4d596af604ba6c4f4bc7ed19275b73076c69b03fc28f1508e8a2",
+      "facts.json": "1d24883ee807b0b71473f0bbf8ed548ddaf712148caeb3fcc7aa13ab973a97b0",
+      "block-tags.json": "54213f0039ba8ece55d3c76b6f7a287c50ce52ff8cef2b72122a5fb2a1b22763",
+      "registries.json": "51f62d56f8bd0e9134ee88dd9226b64e9e56cf6a32377540d44291bf47ecdac6",
+      "commands.json": "776c67b0209b88fabc20cd609d9e9967e147194f1f6dc165daaf2972fa1eae6e"
+    }
+  },
+  "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
+  "checkpoints": [
+    "old-release staged at 57 paid ticks",
+    "old-release restart preserved pending state",
+    "stopped copy matches original file hashes",
+    "candidate first load preserved pending state, including remote gold recipe",
+    "remote pending chunk became command-visible unloaded",
+    "three local recipes completed at 160 total paid ticks, including wet sponge and water bucket, while remote stayed unloaded",
+    "Rainbow Coal durability survived migration; final ignition removed fuel, paid burn survived restart and exactly two outputs remained",
+    "full destination and component-blocked ordinary furnace preserved through restart and 320 retry ticks; remote still unloaded",
+    "one output delivered after enabling face",
+    "remote migrated recipe retained 57 ticks across eviction and two restarts, then completed exactly once; exhausted Rainbow Coal did not produce a third output",
+    "all 13 migrated tiers completed at their exact tick boundaries and retained outputs through restart and 320 ticks",
+    "component-blocked furnace retained original input, fuel and marked output until cleared; one fresh 160-tick recipe and no duplicate after restart and 320 ticks",
+    "saved Auto Input waited for west face, pulled once and cooked one ingot",
+    "original stopped fixture remained byte-identical"
+  ],
+  "wet_sponge_saved_burn_ticks": 15944,
+  "migrated_tiers": {
+    "copper": {
+      "cook_ticks": 180,
+      "output_count": 1
+    },
+    "iron": {
+      "cook_ticks": 160,
+      "output_count": 1
+    },
+    "silver": {
+      "cook_ticks": 140,
+      "output_count": 1
+    },
+    "gold": {
+      "cook_ticks": 120,
+      "output_count": 1
+    },
+    "diamond": {
+      "cook_ticks": 80,
+      "output_count": 1
+    },
+    "emerald": {
+      "cook_ticks": 40,
+      "output_count": 1
+    },
+    "crystal": {
+      "cook_ticks": 40,
+      "output_count": 1
+    },
+    "obsidian": {
+      "cook_ticks": 20,
+      "output_count": 1
+    },
+    "netherite": {
+      "cook_ticks": 5,
+      "output_count": 1
+    },
+    "million": {
+      "cook_ticks": 20,
+      "output_count": 64
+    },
+    "allthemodium": {
+      "cook_ticks": 5,
+      "output_count": 16
+    },
+    "vibranium": {
+      "cook_ticks": 3,
+      "output_count": 32
+    },
+    "unobtainium": {
+      "cook_ticks": 1,
+      "output_count": 64
+    }
+  },
+  "status": "passed",
+  "saved_progress_ticks": 57,
+  "saved_reserved_fe": 2575,
+  "total_factory_debit_fe": 4000,
+  "remaining_ticks_to_output": 103,
+  "ordinary_outputs": 1,
+  "factory_outputs": 1,
+  "duplicate_check_ticks": 320,
+  "wet_sponge_outputs": 1,
+  "wet_sponge_water_buckets": 1,
+  "wet_sponge_lava_buckets_consumed": 1,
+  "wet_sponge_resume_ticks": 103,
+  "generator_stored_fe": 80000,
+  "generator_remaining_fe": 31975,
+  "wireless_debit_fe": 2000,
+  "wireless_outputs": 1,
+  "redstone_coal_retained": 1,
+  "copied_files": 25,
+  "old_save_unchanged": true,
+  "old_same_version_restarts": 1,
+  "candidate_restarts": 4,
+  "auto_input_outputs": 1,
+  "auto_input_guard_ticks": 320,
+  "full_sink_retry_ticks": 320,
+  "rainbow_initial_damage": 5118,
+  "rainbow_saved_damage": 5119,
+  "rainbow_saved_progress_ticks": 57,
+  "rainbow_saved_burn_ticks": 104,
+  "rainbow_final_ignition_restart": true,
+  "rainbow_outputs": 2,
+  "rainbow_remaining_input": 1,
+  "rainbow_duplicate_check_ticks_at_least": 320,
+  "migrated_tier_restarts": 1,
+  "migrated_tier_duplicate_check_ticks": 320,
+  "component_blocked_restarts": 1,
+  "component_blocked_cook_ticks": 160,
+  "component_blocked_duplicate_check_ticks": 320,
+  "component_blocked_new_outputs": 1,
+  "component_blocked_coal_consumed": 1,
+  "disabled_output_ticks": 10,
+  "factory_delivered_to_chest": 1,
+  "post_delivery_duplicate_check_ticks": 320,
+  "remote_saved_progress_ticks": 57,
+  "remote_unloaded_sprint_ticks": 754,
+  "remote_restarts_while_unloaded": 2,
+  "remote_gold_outputs": 1,
+  "remote_duplicate_check_ticks": 320,
+  "remote_unload_evidence": "command-visible unloaded, not independent heap instrumentation",
+  "transport": "vanilla chest, not AE2"
+}
