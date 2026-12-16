@@ -108,6 +108,7 @@ def world_snapshot(world):
 
 
 def check_pending(s, progress, energy, burn):
+    check_power(s, progress)
     s.condition(f"if block {POS} ironfurnaces:iron_furnace")
     s.condition(f"if block {ORDINARY} ironfurnaces:iron_furnace")
     s.condition(f"if data block {POS} {{energy:{energy},LaneProgress2:{progress},LaneReserved2:{energy},AutoSplit:0,AutoInput:0,AutoOutput:1,Side5:2}}")
@@ -276,6 +277,50 @@ def check_completed_tiers(s):
         s.slot(2, "iron_ingot", batch, pos)
 
 
+HEATER = "8 200 2"
+WIRELESS = "9 200 2"
+GENERATOR = "3 200 6"
+REDSTONE = "4 200 6"
+
+
+def stage_power(s):
+    for pos in (WIRELESS, GENERATOR, REDSTONE):
+        s.command(f"setblock {pos} ironfurnaces:iron_furnace")
+    s.command(f"setblock {HEATER} ironfurnaces:heater")
+    s.sprint(1)
+    s.command(f"item replace block {HEATER} container.0 with ironfurnaces:item_heater 1")
+    s.command(f"item replace block {GENERATOR} container.5 with ironfurnaces:augment_generator 1")
+    s.sprint(1)
+    s.command(f"data merge block {GENERATOR} {{energy:79975,Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0}}")
+    s.command(f"item replace block {GENERATOR} container.6 with minecraft:coal 1")
+    s.command(f"item replace block {WIRELESS} container.1 from block {HEATER} container.0")
+    s.command(f"item replace block {HEATER} container.0 with minecraft:air")
+    s.command(f"data merge block {HEATER} {{energy:2000}}")
+    s.command(f"item replace block {WIRELESS} container.0 with minecraft:raw_iron 2")
+    s.command(f"data merge block {WIRELESS} {{Side4:0,AutoInput:0,AutoOutput:0}}")
+    s.command(f"data merge block {REDSTONE} {{RedstoneMode:1,Side4:0,AutoInput:0,AutoOutput:0}}")
+    s.command(f"item replace block {REDSTONE} container.0 with minecraft:raw_gold 1")
+    s.command(f"item replace block {REDSTONE} container.1 with minecraft:coal 1")
+
+
+def check_power(s, progress=None):
+    s.condition(f"if data block {GENERATOR} {{energy:80000,GeneratorTotal:32000,GeneratorRemaining:31975}}")
+    s.condition(f'if data block {GENERATOR} Items[{{Slot:5b,id:"ironfurnaces:augment_generator",count:1}}]')
+    s.slot(6, "coal", 0, GENERATOR)
+    s.condition(f"if data block {HEATER} {{energy:0}}")
+    s.slot(0, "air", 0, HEATER)
+    s.condition(f'if data block {WIRELESS} Items[{{Slot:1b,id:"ironfurnaces:item_heater",count:1}}].components."minecraft:custom_data"{{HeaterPosX:8,HeaterPosY:200,HeaterPosZ:2}}')
+    s.condition(f"if data block {REDSTONE} {{RedstoneMode:1,CookTime:0,BurnTime:0}}")
+    s.slot(0, "raw_gold", 1, REDSTONE)
+    s.slot(1, "coal", 1, REDSTONE)
+    s.slot(2, "gold_ingot", 0, REDSTONE)
+    if progress is not None:
+        s.condition(f"if data block {WIRELESS} {{CookTime:{progress},BurnTime:{161-progress}}}")
+    done = int(progress is None)
+    s.slot(0, "raw_iron", 2 - done, WIRELESS)
+    s.slot(2, "iron_ingot", done, WIRELESS)
+
+
 def stage(s):
     s.start()
     s.factory_fixture()
@@ -298,6 +343,7 @@ def stage(s):
         s.command(f"item replace block {DESTINATION} container.{slot} with minecraft:cobblestone 64")
     check_destination(s, delivered=False)
     stage_idle_tiers(s)
+    stage_power(s)
     s.command(f"data merge block {POS} {{energy:4000,Side5:2,AutoOutput:1}}")
     for pos, slot in ((POS, 9), (ORDINARY, 0)):
         s.command(f"item replace block {pos} container.{slot} with minecraft:raw_iron[minecraft:custom_data={{migration_marker:334}}] 1")
@@ -341,6 +387,7 @@ def check_destination(s, *, delivered):
 
 
 def completed(s, *, delivered=False):
+    check_power(s)
     s.slot(9, "raw_iron", 0)
     s.slot(15, "iron_ingot", 0 if delivered else 1)
     check_destination(s, delivered=delivered)
@@ -489,6 +536,7 @@ def main():
             receipt["checkpoints"].append("all 13 migrated tiers completed at their exact tick boundaries and retained outputs through restart and 320 ticks")
             phase = "migrated component-blocked ordinary furnace unblocked"
             finish_component_blocked(new)
+            check_power(new)
             receipt["checkpoints"].append("component-blocked furnace retained original input, fuel and marked output until cleared; one fresh 160-tick recipe and no duplicate after restart and 320 ticks")
         finally:
             new.stop()
@@ -500,6 +548,8 @@ def main():
                        ordinary_outputs=1, factory_outputs=1, duplicate_check_ticks=320,
                        wet_sponge_outputs=1, wet_sponge_water_buckets=1,
                        wet_sponge_lava_buckets_consumed=1, wet_sponge_resume_ticks=103,
+                       generator_stored_fe=80000, generator_remaining_fe=31975,
+                       wireless_debit_fe=2000, wireless_outputs=1, redstone_coal_retained=1,
                        copied_files=len(before), old_save_unchanged=True,
                        old_same_version_restarts=1, candidate_restarts=3, full_sink_retry_ticks=320,
                        rainbow_initial_damage=5118, rainbow_saved_damage=5119,
