@@ -1,0 +1,196 @@
+{
+  "settings": {
+    "status": "passed",
+    "detail": {
+      "clicks": [
+        {
+          "field": "AugmentTab",
+          "expected": 1,
+          "actual": 1,
+          "right": false
+        },
+        {
+          "field": "AugmentTab",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "Side0",
+          "expected": 3,
+          "actual": 3,
+          "right": false
+        },
+        {
+          "field": "Side0",
+          "expected": 2,
+          "actual": 2,
+          "right": true
+        },
+        {
+          "field": "Side1",
+          "expected": 2,
+          "actual": 2,
+          "right": false
+        },
+        {
+          "field": "Side1",
+          "expected": 1,
+          "actual": 1,
+          "right": true
+        },
+        {
+          "field": "Side2",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "Side2",
+          "expected": 4,
+          "actual": 4,
+          "right": true
+        },
+        {
+          "field": "Side3",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "Side3",
+          "expected": 4,
+          "actual": 4,
+          "right": true
+        },
+        {
+          "field": "Side4",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "Side4",
+          "expected": 4,
+          "actual": 4,
+          "right": true
+        },
+        {
+          "field": "Side5",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "Side5",
+          "expected": 4,
+          "actual": 4,
+          "right": true
+        },
+        {
+          "field": "AutoInput",
+          "expected": 1,
+          "actual": 1,
+          "right": false
+        },
+        {
+          "field": "AutoInput",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "AutoOutput",
+          "expected": 1,
+          "actual": 1,
+          "right": false
+        },
+        {
+          "field": "AutoOutput",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "RedstoneMode",
+          "expected": 1,
+          "actual": 1,
+          "right": false
+        },
+        {
+          "field": "RedstoneMode",
+          "expected": 2,
+          "actual": 2,
+          "right": false
+        },
+        {
+          "field": "RedstoneMode",
+          "expected": 3,
+          "actual": 3,
+          "right": false
+        },
+        {
+          "field": "RedstoneMode",
+          "expected": 4,
+          "actual": 4,
+          "right": false
+        },
+        {
+          "field": "RedstoneMode",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "RedstoneValue",
+          "expected": 1,
+          "actual": 1,
+          "right": false
+        },
+        {
+          "field": "RedstoneValue",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "RedstoneValue",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "RedstoneValue",
+          "expected": 15,
+          "actual": 15,
+          "right": false
+        },
+        {
+          "field": "RedstoneValue",
+          "expected": 15,
+          "actual": 15,
+          "right": false
+        },
+        {
+          "field": "Side0",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        },
+        {
+          "field": "AutoSplit",
+          "expected": 1,
+          "actual": 1,
+          "right": false
+        },
+        {
+          "field": "AutoSplit",
+          "expected": 0,
+          "actual": 0,
+          "right": false
+        }
+      ],
+      "reset_faces": 6
+    }
+  }
+}
