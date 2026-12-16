@@ -1,0 +1,66 @@
+{
+  "sdk": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+  "package_sha256": "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c",
+  "version": "0.3.4",
+  "recorded_mod_source_sha256": "0dbe85850bd4881126f32bdadd51b7c096a172a6f7cf344e055fed0f0c046de3",
+  "engine_sha256": "5f9bde4010ae401f73df7868fd6b60ae9f0d646012549c20ff01a97aedf5c1a3",
+  "native_export_manifest_sha256": "259b2e495f528939c520ce92e23754a4b41a9295e32275e710416936882cb818",
+  "prepared_resource_sha256": {
+    "horizon-resources.json": "1523695d082f4d596af604ba6c4f4bc7ed19275b73076c69b03fc28f1508e8a2",
+    "facts.json": "1d24883ee807b0b71473f0bbf8ed548ddaf712148caeb3fcc7aa13ab973a97b0",
+    "block-tags.json": "54213f0039ba8ece55d3c76b6f7a287c50ce52ff8cef2b72122a5fb2a1b22763",
+    "registries.json": "51f62d56f8bd0e9134ee88dd9226b64e9e56cf6a32377540d44291bf47ecdac6",
+    "commands.json": "776c67b0209b88fabc20cd609d9e9967e147194f1f6dc165daaf2972fa1eae6e"
+  },
+  "ae2_sha256": "dc7ac7ec89a38b4cff7c3d47c95f1d4882d637e216e174a50a8437be03c4c8c4",
+  "ae2_project": "ae2_horizon",
+  "ae2_version": "0.8.2-preview.6",
+  "checks": {
+    "disabled": {
+      "generator_fe": 800,
+      "fuel_remaining_fe": 31200,
+      "acceptor_fe": null,
+      "terminal_powered_probe": {
+        "true": false,
+        "false": true
+      }
+    },
+    "connected": {
+      "generator_fe": 0,
+      "fuel_remaining_fe": 29600,
+      "acceptor_fe": 2280,
+      "terminal_powered_probe": {
+        "true": false,
+        "false": true
+      }
+    },
+    "restart": {
+      "generator_fe": 0,
+      "fuel_remaining_fe": 28800,
+      "acceptor_fe": 3020,
+      "terminal_powered_probe": {
+        "true": false,
+        "false": true
+      }
+    },
+    "drained": {
+      "generator_fe": 28800,
+      "fuel_remaining_fe": 0,
+      "acceptor_fe": 0,
+      "terminal_powered_probe": {
+        "true": false,
+        "false": true
+      }
+    },
+    "restored": {
+      "generator_fe": 0,
+      "fuel_remaining_fe": 0,
+      "acceptor_fe": 28680,
+      "terminal_powered_probe": {
+        "true": false,
+        "false": true
+      }
+    }
+  },
+  "status": "FE checks passed"
+}
