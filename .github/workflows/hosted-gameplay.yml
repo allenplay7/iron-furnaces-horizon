@@ -718,6 +718,18 @@ jobs:
         run: |
           python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/ordinary-parity" --windowed --offscreen --keep-going --only timings,economics,blocked,batch_capacity,remainders,persistence
           exit $LASTEXITCODE
+      - name: Play disposable Windows augment changes, upgrades and ordinary hoppers
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/augment-parity" --windowed --offscreen --keep-going --only augments,upgrades,hoppers,augment_swap
+          exit $LASTEXITCODE
+      - name: Play disposable Windows generator economics, special fuels and redstone
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/generator-parity" --keep-going --only generator_economics,special_fuels,energy_link,redstone,copy_reload
+          exit $LASTEXITCODE
       - name: Verify rendered integrated Windows furnace menu (offscreen, no personal desktop)
         if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
         timeout-minutes: 8
@@ -747,7 +759,7 @@ jobs:
         if: always()
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
-          foreach ($case in @('client-scenario','scenario','integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated')) {
+          foreach ($case in @('client-scenario','scenario','integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity')) {
             $file = Join-Path $env:TEST_ROOT "$case/results.json"
             if (Test-Path -LiteralPath $file) {
               $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
@@ -757,13 +769,15 @@ jobs:
               }
               # The integrated Python harnesses use a case-keyed JSON object,
               # unlike the dedicated receipts. Report only known names/statuses.
-              if ($case -in @('integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated')) {
-                $summary.classification = if ($case -in @('ordinary-parity','rendered-integrated')) { 'rendered integrated gameplay (offscreen)' } else { 'headless integrated gameplay' }
+              if ($case -in @('integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity')) {
+                $summary.classification = if ($case -in @('ordinary-parity','rendered-integrated','augment-parity')) { 'rendered integrated gameplay (offscreen)' } else { 'headless integrated gameplay' }
                 $expectedCases = switch ($case) {
                   'integrated-scenario' { 'processing_retry_restart' }
                   'integrated-parity' { 'factory_tier_batches','factory_recipe_modes','hopper_routes','factory_reservation_restart' }
                   'ordinary-parity' { 'timings','economics','blocked','batch_capacity','remainders','persistence' }
                   'rendered-integrated' { 'menu' }
+                  'augment-parity' { 'augments','upgrades','hoppers','augment_swap' }
+                  'generator-parity' { 'generator_economics','special_fuels','energy_link','redstone','copy_reload' }
                 }
                 $summary.cases = [ordered]@{}
                 foreach ($key in $expectedCases) {
