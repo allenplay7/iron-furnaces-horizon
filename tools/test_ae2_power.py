@@ -1,4 +1,4 @@
-"""Run an actual Foundry generator against the AE2 0.8.0 WASM energy acceptor.
+"""Run an actual Foundry generator against the AE2 WASM energy acceptor.
 
 Use the unmodified release archives. This checks FE and idle ME demand, not
 storage I/O, the terminal UI, pattern providers or autocrafting.
@@ -15,7 +15,10 @@ from smoke import require
 from test_dedicated import Dedicated, POS
 from test_foundry_save_migration import NEW_PACKAGE, NEW_PIN, digest, provenance
 
-AE2 = "af4b3aed451fe68c8c6af1a38a94aea70d475779fdd2cbb05cde64d78dbcbeb4"
+RELEASES = {
+    "af4b3aed451fe68c8c6af1a38a94aea70d475779fdd2cbb05cde64d78dbcbeb4": ("ae2", "0.8.0"),
+    "dc7ac7ec89a38b4cff7c3d47c95f1d4882d637e216e174a50a8437be03c4c8c4": ("ae2_horizon", "0.8.2-preview.6"),
+}
 
 
 def exercise(s, receipt):
@@ -74,18 +77,20 @@ def main():
     if not args.accept_eula or args.run_dir.exists():
         parser.error("Requires --accept-eula and a fresh --run-dir")
     receipt = provenance(args.engine, args.resources, args.package, NEW_PIN, NEW_PACKAGE, "0.3.4")
-    require(digest(args.ae2) == AE2, "Wrong AE2 release")
+    archive_hash = digest(args.ae2)
+    require(archive_hash in RELEASES, "Wrong AE2 release")
+    project, version = RELEASES[archive_hash]
     with zipfile.ZipFile(args.ae2) as archive:
         metadata = tomllib.loads(archive.read("horizon-mod.toml").decode())
-        require(metadata["id"] == "ae2" and metadata["version"] == "0.8.0", "Wrong AE2 manifest")
+        require(metadata["id"] == project and metadata["version"] == version, "Wrong AE2 manifest")
         require(hashlib.sha512(archive.read("mod.wasm")).hexdigest() == metadata["wasm"]["sha512"],
                 "AE2 module does not match manifest")
     s = Dedicated(args)
     folder = s.world / "horizon-mods"
     folder.mkdir()
-    shutil.copyfile(args.ae2, folder / "ae2.hmod")
-    (s.world / "horizon-mods.txt").write_text("mod.ae2:true\n", encoding="ascii")
-    receipt.update(ae2_sha256=AE2, checks={}, status="incomplete")
+    shutil.copyfile(args.ae2, folder / f"{project}.hmod")
+    (s.world / "horizon-mods.txt").write_text(f"mod.{project}:true\n", encoding="ascii")
+    receipt.update(ae2_sha256=archive_hash, ae2_project=project, ae2_version=version, checks={}, status="incomplete")
     try:
         try:
             exercise(s, receipt)
