@@ -46,6 +46,15 @@ def run(args):
               "ingredient": ingredient, "output": output}
 
     if args.wsl_distro:
+        records = [json.loads(binary.with_name("native-mods.json").read_text())
+                   for binary in (args.client, args.engine)]
+        def sources(record):
+            return {mod["id"]: (mod["version"], mod["sha256"]) for mod in record["mods"]}
+        require(sources(records[0]) == sources(records[1]), "Client/server source mismatch")
+        result["native_sources"] = sources(records[0])
+        if args.jei:
+            require(set(result["native_sources"]) == {"ironfurnaces_foundry", "jei_hzn"},
+                    "Expected the paired JEI and Foundry builds")
         result["classification"] = "Windows rendered actor and headless peer, offline Linux WSL loopback"
 
     def mark(name):
@@ -82,7 +91,18 @@ def run(args):
 
     def jei_text(name):
         path = jei_file(name)
-        return path.read_text() if path else ""
+        # A Windows writer can hold an exclusive handle while replacing a
+        # receipt. Never substitute stale hitboxes or accept a missing file.
+        if not path:
+            return ""
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                return path.read_text(encoding="utf-8")
+            except (PermissionError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.025)
 
     def jei_wait(predicate, description, timeout=25):
         deadline = time.monotonic() + timeout
