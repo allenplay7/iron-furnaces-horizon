@@ -595,7 +595,7 @@ def run(args):
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
         fixture.command(f"tp {ACTOR} 4.5 200 0.5")
-        fixture.command(f"tp {PEER} 6.5 200 4.5")
+        fixture.command(f"tp {PEER} 4.5 200 4.5" if args.contested_restart else f"tp {PEER} 6.5 200 4.5")
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
         fixture.command(f"item replace entity {ACTOR} hotbar.1 with minecraft:coal 1")
         inventory_count(actor, ingredient, 1)
@@ -689,7 +689,7 @@ def run(args):
                 fixture.condition(f"if entity @a[name={client.name}]")
                 inventory_count(client, output, int(client is actor))
                 inventory_count(client, "gold_ingot", 0)
-                client.ctl("interact", "4", "200", "2", "north")
+                client.ctl("interact", "4", "200", "2", "north" if client is actor else "south")
                 client.until(lambda state: state.get("screen") not in (None, "", "playing"))
             mark("returning_players_retained_distinct_inventories_and_opened_shared_menu")
             with ThreadPoolExecutor(max_workers=2) as pool:
