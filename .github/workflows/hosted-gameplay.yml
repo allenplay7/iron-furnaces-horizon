@@ -706,6 +706,18 @@ jobs:
         run: |
           python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/integrated-scenario" --only processing_retry_restart
           exit $LASTEXITCODE
+      - name: Play disposable Windows factory tiers, recipe modes, sided I/O and reservation restart
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/integrated-parity" --only factory_tier_batches,factory_recipe_modes,hopper_routes,factory_reservation_restart
+          exit $LASTEXITCODE
+      - name: Verify rendered integrated Windows furnace menu (offscreen, no personal desktop)
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/rendered-integrated" --windowed --offscreen --only menu
+          exit $LASTEXITCODE
       - name: Build exact native Windows dedicated server
         id: win_server
         if: ${{ !cancelled() && env.EXACT_BUNDLE != '' }}
@@ -729,13 +741,26 @@ jobs:
         if: always()
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
-          foreach ($case in @('client-scenario','scenario','integrated-scenario')) {
+          foreach ($case in @('client-scenario','scenario','integrated-scenario','integrated-parity','rendered-integrated')) {
             $file = Join-Path $env:TEST_ROOT "$case/results.json"
             if (Test-Path -LiteralPath $file) {
               $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
               $summary = [ordered]@{classification=$result.classification; status=$result.status; sdk=$env:HORIZON_PIN}
               foreach ($key in @('engine_sha256','server_sha256','client_sha256','joined','synchronized_hotbar','cases')) {
                 if ($null -ne $result.$key) { $summary[$key] = $result.$key }
+              }
+              # The integrated Python harnesses use a case-keyed JSON object,
+              # unlike the dedicated receipts. Report only known names/statuses.
+              if ($case -in @('integrated-scenario','integrated-parity','rendered-integrated')) {
+                $summary.classification = if ($case -eq 'rendered-integrated') { 'rendered integrated gameplay (offscreen)' } else { 'headless integrated gameplay' }
+                $summary.cases = [ordered]@{}
+                foreach ($key in @('processing_retry_restart','factory_tier_batches','factory_recipe_modes','hopper_routes','factory_reservation_restart','menu')) {
+                  $entry = $result.PSObject.Properties[$key]
+                  if ($null -ne $entry -and $entry.Value.status -in @('passed','failed','skipped')) {
+                    $summary.cases[$key] = $entry.Value.status
+                  }
+                }
+                $summary.status = if ($summary.cases.Count -eq 0) { 'no case receipt' } elseif ($summary.cases.Values -contains 'failed') { 'failed' } elseif ($summary.cases.Values -contains 'skipped') { 'incomplete' } else { 'recorded cases passed' }
               }
               $summary | ConvertTo-Json -Depth 20
             }
