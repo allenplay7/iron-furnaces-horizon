@@ -730,6 +730,24 @@ jobs:
         run: |
           python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/generator-parity" --keep-going --only generator_economics,special_fuels,energy_link,redstone,copy_reload
           exit $LASTEXITCODE
+      - name: Play disposable Windows wireless heating, remote reload and rainbow network
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/wireless-parity" --keep-going --only wireless,wireless_unloaded,rainbow_network
+          exit $LASTEXITCODE
+      - name: Play disposable Windows external factory transport, Auto Split and input replacement
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/factory-transport-parity" --keep-going --only factory_safety,factory_input_replacement,factory_hopper_pattern
+          exit $LASTEXITCODE
+      - name: Play disposable Windows vanilla upgrade and seasonal model state
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          python -u tools/test_power.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/upgrade-skin-parity" --windowed --offscreen --keep-going --only vanilla_upgrade,modes_skins
+          exit $LASTEXITCODE
       - name: Verify rendered integrated Windows furnace menu (offscreen, no personal desktop)
         if: ${{ !cancelled() && steps.win_client.outcome == 'success' }}
         timeout-minutes: 8
@@ -759,7 +777,7 @@ jobs:
         if: always()
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
-          foreach ($case in @('client-scenario','scenario','integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity')) {
+          foreach ($case in @('client-scenario','scenario','integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity','wireless-parity','factory-transport-parity','upgrade-skin-parity')) {
             $file = Join-Path $env:TEST_ROOT "$case/results.json"
             if (Test-Path -LiteralPath $file) {
               $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
@@ -769,8 +787,8 @@ jobs:
               }
               # The integrated Python harnesses use a case-keyed JSON object,
               # unlike the dedicated receipts. Report only known names/statuses.
-              if ($case -in @('integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity')) {
-                $summary.classification = if ($case -in @('ordinary-parity','rendered-integrated','augment-parity')) { 'rendered integrated gameplay (offscreen)' } else { 'headless integrated gameplay' }
+              if ($case -in @('integrated-scenario','integrated-parity','ordinary-parity','rendered-integrated','augment-parity','generator-parity','wireless-parity','factory-transport-parity','upgrade-skin-parity')) {
+                $summary.classification = if ($case -in @('ordinary-parity','rendered-integrated','augment-parity','upgrade-skin-parity')) { 'rendered integrated gameplay (offscreen)' } else { 'headless integrated gameplay' }
                 $expectedCases = switch ($case) {
                   'integrated-scenario' { 'processing_retry_restart' }
                   'integrated-parity' { 'factory_tier_batches','factory_recipe_modes','hopper_routes','factory_reservation_restart' }
@@ -778,6 +796,9 @@ jobs:
                   'rendered-integrated' { 'menu' }
                   'augment-parity' { 'augments','upgrades','hoppers','augment_swap' }
                   'generator-parity' { 'generator_economics','special_fuels','energy_link','redstone','copy_reload' }
+                  'wireless-parity' { 'wireless','wireless_unloaded','rainbow_network' }
+                  'factory-transport-parity' { 'factory_safety','factory_input_replacement','factory_hopper_pattern' }
+                  'upgrade-skin-parity' { 'vanilla_upgrade','modes_skins' }
                 }
                 $summary.cases = [ordered]@{}
                 foreach ($key in $expectedCases) {
