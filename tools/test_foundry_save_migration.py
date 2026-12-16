@@ -31,6 +31,7 @@ NEW_PACKAGE = "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"
 ORDINARY = "10 200 2"
 WET_SPONGE = "12 200 2"
 BLOCKED = "11 200 2"
+RAINBOW = "13 200 2"
 DESTINATION = "5 200 2"
 REMOTE = "4100 200 4100"
 REMOTE_TICKET = "4100 4100"
@@ -196,6 +197,18 @@ def finish_component_blocked(s):
     completed_blocked()
 
 
+def check_rainbow(s, *, progress, burn, inputs, outputs, damage):
+    """Observe durability and paid burn through a real old-release save."""
+    s.condition(f"if block {RAINBOW} ironfurnaces:iron_furnace")
+    s.condition(f"if data block {RAINBOW} {{CookTime:{progress},BurnTime:{burn},AutoInput:0,AutoOutput:0}}")
+    s.slot(0, "raw_iron", inputs, RAINBOW)
+    s.slot(2, "iron_ingot", outputs, RAINBOW)
+    if damage is None:
+        s.slot(1, "coal", 0, RAINBOW)
+    else:
+        s.condition(f'if data block {RAINBOW} Items[{{Slot:1b,id:"ironfurnaces:rainbow_coal",count:1,components:{{"minecraft:damage":{damage}}}}}]')
+
+
 def tier_fixtures():
     # Same forced chunk as the existing fixtures, but a separate row.
     return [(tier, ticks, batch, f"{i + 1} 200 10")
@@ -274,6 +287,8 @@ def stage(s):
     s.condition(f"if block {WET_SPONGE} ironfurnaces:iron_furnace")
     s.command(f"setblock {BLOCKED} ironfurnaces:iron_furnace")
     s.condition(f"if block {BLOCKED} ironfurnaces:iron_furnace")
+    s.command(f"setblock {RAINBOW} ironfurnaces:iron_furnace")
+    s.condition(f"if block {RAINBOW} ironfurnaces:iron_furnace")
     remote_loaded(s, True)
     s.command(f"setblock {REMOTE} ironfurnaces:iron_furnace")
     s.condition(f"if block {REMOTE} ironfurnaces:iron_furnace")
@@ -299,7 +314,14 @@ def stage(s):
     s.command(f"item replace block {BLOCKED} container.0 with minecraft:raw_iron 1")
     s.command(f"item replace block {BLOCKED} container.1 with minecraft:coal 1")
     s.command(f"item replace block {BLOCKED} container.2 with minecraft:iron_ingot[minecraft:custom_data={{migration_blocker:336}}] 1")
+    s.command(f"data merge block {RAINBOW} {{AutoInput:0,AutoOutput:0}}")
+    s.command(f"item replace block {RAINBOW} container.0 with minecraft:raw_iron 3")
+    s.command(f"item replace block {RAINBOW} container.1 with ironfurnaces:rainbow_coal[minecraft:damage=5118] 1")
+    # Java consumes one durability point per ignition; final use removes fuel.
+    # Reuse the established dedicated regression's exact burn boundaries.
+    check_rainbow(s, progress=0, burn=0, inputs=3, outputs=0, damage=5118)
     s.sprint(57)
+    check_rainbow(s, progress=57, burn=104, inputs=3, outputs=0, damage=5119)
     check_pending(s, 57, 2575, 1224)
     check_remote_pending(s, 57, 1224)
     wet_burn = s.number(f"data get block {WET_SPONGE} BurnTime",
@@ -372,6 +394,7 @@ def main():
             check_remote_pending(old, 57, 1224)
             check_idle_tiers(old)
             check_component_blocked(old)
+            check_rainbow(old, progress=57, burn=104, inputs=3, outputs=0, damage=5119)
             receipt["checkpoints"].append("old-release restart preserved pending state")
         finally:
             old.stop()
@@ -393,6 +416,7 @@ def main():
             check_remote_pending(new, 57, 1224)
             check_idle_tiers(new)
             check_component_blocked(new)
+            check_rainbow(new, progress=57, burn=104, inputs=3, outputs=0, damage=5119)
             receipt["checkpoints"].append("candidate first load preserved pending state, including remote gold recipe")
             phase = "candidate remote pending chunk eviction"
             remote_loaded(new, False)
@@ -401,16 +425,29 @@ def main():
             new.sprint(102)
             check_pending(new, 159, 25, 1122)
             check_wet_pending(new, 159, wet_burn - 102)
+            check_rainbow(new, progress=159, burn=2, inputs=3, outputs=0, damage=5119)
             new.sprint(1)
             completed(new)
+            check_rainbow(new, progress=0, burn=1, inputs=2, outputs=1, damage=5119)
             new.condition(f"unless loaded {REMOTE}")
             receipt["checkpoints"].append("three local recipes completed at 160 total paid ticks, including wet sponge and water bucket, while remote stayed unloaded")
-            phase = "candidate blocked-output restart and retry"
+            phase = "candidate blocked-output restart and final Rainbow Coal ignition"
+            # Advance one tick into the final paid burn before restarting.
+            # The entire retry interval is still exactly 320 ticks, so the
+            # remote chunk and existing backpressure assertions are unchanged.
+            new.sprint(1)
+            check_rainbow(new, progress=1, burn=160, inputs=2, outputs=1, damage=None)
             new.stop()
             new.start()
             completed(new)
-            new.sprint(320)
+            check_rainbow(new, progress=1, burn=160, inputs=2, outputs=1, damage=None)
+            new.sprint(158)
+            check_rainbow(new, progress=159, burn=2, inputs=2, outputs=1, damage=None)
+            new.sprint(1)
+            new.sprint(160)
             completed(new)
+            check_rainbow(new, progress=0, burn=0, inputs=1, outputs=2, damage=None)
+            receipt["checkpoints"].append("Rainbow Coal durability survived migration; final ignition removed fuel, paid burn survived restart and exactly two outputs remained")
             new.condition(f"unless loaded {REMOTE}")
             check_component_blocked(new)
             receipt["checkpoints"].append("full destination and component-blocked ordinary furnace preserved through restart and 320 retry ticks; remote still unloaded")
@@ -445,7 +482,8 @@ def main():
             new.sprint(320)
             new.slot(2, "gold_ingot", 1, REMOTE)
             completed(new, delivered=True)
-            receipt["checkpoints"].append("remote migrated recipe retained 57 ticks across eviction and two restarts, then completed exactly once")
+            check_rainbow(new, progress=0, burn=0, inputs=1, outputs=2, damage=None)
+            receipt["checkpoints"].append("remote migrated recipe retained 57 ticks across eviction and two restarts, then completed exactly once; exhausted Rainbow Coal did not produce a third output")
             phase = "all migrated tier identity, recipe timing and output conservation"
             receipt["migrated_tiers"] = finish_migrated_tiers(new)
             receipt["checkpoints"].append("all 13 migrated tiers completed at their exact tick boundaries and retained outputs through restart and 320 ticks")
@@ -464,6 +502,10 @@ def main():
                        wet_sponge_lava_buckets_consumed=1, wet_sponge_resume_ticks=103,
                        copied_files=len(before), old_save_unchanged=True,
                        old_same_version_restarts=1, candidate_restarts=3, full_sink_retry_ticks=320,
+                       rainbow_initial_damage=5118, rainbow_saved_damage=5119,
+                       rainbow_saved_progress_ticks=57, rainbow_saved_burn_ticks=104,
+                       rainbow_final_ignition_restart=True, rainbow_outputs=2,
+                       rainbow_remaining_input=1, rainbow_duplicate_check_ticks_at_least=320,
                        migrated_tier_restarts=1, migrated_tier_duplicate_check_ticks=320,
                        component_blocked_restarts=1, component_blocked_cook_ticks=160,
                        component_blocked_duplicate_check_ticks=320,
