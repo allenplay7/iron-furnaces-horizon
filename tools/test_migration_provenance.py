@@ -1,13 +1,14 @@
 """Synthetic migration preflight tests; no Horizon engine or game is executed."""
 import hashlib
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
 import zipfile
 
 from test_foundry_save_migration import (
-    NEW_PIN, RESOURCES, digest, package_source_digest, provenance,
+    NEW_PIN, OLD_PIN, RESOURCES, digest, package_source_digest, provenance, world_snapshot,
 )
 
 
@@ -82,6 +83,57 @@ class MigrationProvenanceTest(unittest.TestCase):
         (self.resources / RESOURCES[0]).unlink()
         with self.assertRaises(AssertionError):
             self.verify()
+
+
+    def test_wrong_export_pin(self):
+        self.data["horizon"] = OLD_PIN
+        with self.assertRaises(AssertionError):
+            self.verify()
+
+    def test_wrong_manifest_pin_even_with_matching_archive_hash(self):
+        with zipfile.ZipFile(self.package, "w") as archive:
+            archive.writestr("horizon-mod.toml",
+                'id = "ironfurnaces_foundry"\nversion = "0.3.4"\n[native]\n'
+                'game = "26.3"\nhorizon = "' + OLD_PIN + '"\n')
+        self.expected_archive = digest(self.package)
+        self.data["mods"][0]["sha256"] = package_source_digest(self.package)[1]
+        with self.assertRaises(AssertionError):
+            self.verify()
+
+
+class MigrationWorldSnapshotTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.original = self.root / "original"
+        (self.original / "region").mkdir(parents=True)
+        (self.original / "level.dat").write_bytes(b"synthetic level")
+        (self.original / "region" / "r.0.0.mca").write_bytes(b"synthetic region")
+
+    def test_copy_and_mutation_are_distinguishable(self):
+        before = world_snapshot(self.original)
+        copied = self.root / "copy"
+        shutil.copytree(self.original, copied)
+        self.assertEqual(world_snapshot(copied), before)
+        (copied / "region" / "r.0.0.mca").write_bytes(b"changed region")
+        self.assertNotEqual(world_snapshot(copied), before)
+        self.assertEqual(world_snapshot(self.original), before)
+
+    def test_missing_level_dat(self):
+        (self.original / "level.dat").unlink()
+        with self.assertRaises(AssertionError):
+            world_snapshot(self.original)
+
+    def test_nested_symlink_refused(self):
+        outside = self.root / "outside.dat"
+        outside.write_bytes(b"outside world")
+        try:
+            (self.original / "region" / "external.dat").symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation not available")
+        with self.assertRaises(AssertionError):
+            world_snapshot(self.original)
 
 
 if __name__ == "__main__":
