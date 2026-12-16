@@ -281,11 +281,14 @@ HEATER = "8 200 2"
 WIRELESS = "9 200 2"
 GENERATOR = "3 200 6"
 REDSTONE = "4 200 6"
+AUTO = "9 200 6"
+SOURCE = "8 200 6"
 
 
 def stage_power(s):
-    for pos in (WIRELESS, GENERATOR, REDSTONE):
+    for pos in (WIRELESS, GENERATOR, REDSTONE, AUTO):
         s.command(f"setblock {pos} ironfurnaces:iron_furnace")
+    s.command(f"setblock {SOURCE} minecraft:chest")
     s.command(f"setblock {HEATER} ironfurnaces:heater")
     s.sprint(1)
     s.command(f"item replace block {HEATER} container.0 with ironfurnaces:item_heater 1")
@@ -298,12 +301,22 @@ def stage_power(s):
     s.command(f"data merge block {HEATER} {{energy:2000}}")
     s.command(f"item replace block {WIRELESS} container.0 with minecraft:raw_iron 2")
     s.command(f"data merge block {WIRELESS} {{Side4:0,AutoInput:0,AutoOutput:0}}")
+    # A disabled west face must not pull before the upgrade, even with
+    # automatic input enabled. The copied world will enable just that face.
+    s.command(f"data merge block {AUTO} {{Side4:0,AutoInput:1,AutoOutput:0}}")
+    s.command(f"item replace block {SOURCE} container.0 with minecraft:raw_iron 1")
+    s.command(f"item replace block {AUTO} container.1 with minecraft:coal 1")
     s.command(f"data merge block {REDSTONE} {{RedstoneMode:1,Side4:0,AutoInput:0,AutoOutput:0}}")
     s.command(f"item replace block {REDSTONE} container.0 with minecraft:raw_gold 1")
     s.command(f"item replace block {REDSTONE} container.1 with minecraft:coal 1")
 
 
 def check_power(s, progress=None):
+    s.condition(f"if data block {AUTO} {{Side4:0,AutoInput:1,AutoOutput:0}}")
+    s.slot(0, "raw_iron", 1, SOURCE)
+    s.slot(0, "raw_iron", 0, AUTO)
+    s.slot(1, "coal", 1, AUTO)
+    s.slot(2, "iron_ingot", 0, AUTO)
     s.condition(f"if data block {GENERATOR} {{energy:80000,GeneratorTotal:32000,GeneratorRemaining:31975}}")
     s.condition(f'if data block {GENERATOR} Items[{{Slot:5b,id:"ironfurnaces:augment_generator",count:1}}]')
     s.slot(6, "coal", 0, GENERATOR)
@@ -538,6 +551,21 @@ def main():
             finish_component_blocked(new)
             check_power(new)
             receipt["checkpoints"].append("component-blocked furnace retained original input, fuel and marked output until cleared; one fresh 160-tick recipe and no duplicate after restart and 320 ticks")
+            phase = "migrated automatic input"
+            new.command(f"data merge block {AUTO} {{Side4:1}}")
+            new.sprint(159)
+            new.slot(0, "raw_iron", 0, SOURCE)
+            new.slot(0, "raw_iron", 1, AUTO)
+            new.slot(1, "coal", 0, AUTO)
+            new.slot(2, "iron_ingot", 0, AUTO)
+            new.condition(f"if data block {AUTO} {{CookTime:159,AutoInput:1,Side4:1}}")
+            new.sprint(1)
+            new.slot(2, "iron_ingot", 1, AUTO)
+            new.sprint(320)
+            new.slot(0, "raw_iron", 0, SOURCE)
+            new.slot(0, "raw_iron", 0, AUTO)
+            new.slot(2, "iron_ingot", 1, AUTO)
+            receipt["checkpoints"].append("saved Auto Input waited for west face, pulled once and cooked one ingot")
         finally:
             new.stop()
         phase = "original fixture integrity"
@@ -551,7 +579,8 @@ def main():
                        generator_stored_fe=80000, generator_remaining_fe=31975,
                        wireless_debit_fe=2000, wireless_outputs=1, redstone_coal_retained=1,
                        copied_files=len(before), old_save_unchanged=True,
-                       old_same_version_restarts=1, candidate_restarts=3, full_sink_retry_ticks=320,
+                       old_same_version_restarts=old.generation - 1, candidate_restarts=new.generation - 1,
+                       auto_input_outputs=1, auto_input_guard_ticks=320, full_sink_retry_ticks=320,
                        rainbow_initial_damage=5118, rainbow_saved_damage=5119,
                        rainbow_saved_progress_ticks=57, rainbow_saved_burn_ticks=104,
                        rainbow_final_ignition_restart=True, rainbow_outputs=2,
