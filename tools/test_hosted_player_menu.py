@@ -73,6 +73,17 @@ def run(args):
             time.sleep(0.2)
         raise AssertionError((expression, last))
 
+    def take_recipe(client, recipe, expected):
+        reply = fixture.command(f"recipe take {client.name} minecraft:{recipe}")
+        message = (f"Took 1 recipe(s) from {client.name}" if expected else
+                   "No recipes could be forgotten")
+        require(any(line.endswith(message) for line in reply), (message, reply))
+
+    def reset_recipe(client, recipe):
+        fixture.command(f"recipe give {client.name} minecraft:{recipe}")
+        take_recipe(client, recipe, True)
+        take_recipe(client, recipe, False)
+
     def inventory_count(client, item, count):
         deadline = time.monotonic() + 20
         last = None
@@ -594,6 +605,13 @@ def run(args):
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
+        iron_recipe = "iron_ingot_from_smelting_raw_iron"
+        gold_recipe = "gold_ingot_from_smelting_raw_gold"
+        if args.verify_recipe_awards:
+            for client in (actor, peer):
+                reset_recipe(client, iron_recipe)
+                reset_recipe(client, gold_recipe)
+            mark("positive_and_negative_recipe_controls")
         fixture.command(f"tp {ACTOR} 4.5 200 0.5")
         fixture.command(f"tp {PEER} 4.5 200 4.5" if args.contested_restart else f"tp {PEER} 6.5 200 4.5")
         fixture.command(f"item replace entity {ACTOR} hotbar.0 with minecraft:{ingredient} 1")
@@ -636,6 +654,11 @@ def run(args):
         for client in (actor, peer):
             fixture.condition(f"if entity @a[name={client.name}]")
         mark("no_duplicate_after_320_ticks")
+        if args.verify_recipe_awards:
+            take_recipe(actor, iron_recipe, True)
+            take_recipe(peer, iron_recipe, False)
+            take_recipe(actor, iron_recipe, False)
+            mark("only_iron_recipient_learned_smelting")
         if args.require_gui_atlas:
             # Check the pinned renderer's rejection diagnostics after the
             # rendered actor has opened the menu and exercised the recipe.
@@ -692,6 +715,9 @@ def run(args):
                 client.ctl("interact", "4", "200", "2", "north" if client is actor else "south")
                 client.until(lambda state: state.get("screen") not in (None, "", "playing"))
             mark("returning_players_retained_distinct_inventories_and_opened_shared_menu")
+            if args.verify_recipe_awards:
+                for client in (actor, peer):
+                    take_recipe(client, gold_recipe, False)
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(lambda c: c.ctl("click-slot", "302", "shift"), (actor, peer)))
             eventually(f"unless data block {POS} Items[{{Slot:2b}}]")
@@ -708,6 +734,11 @@ def run(args):
                 inventory_count(client, output, int(client is actor))
                 if client not in winners:
                     fixture.condition(f'unless data entity {client.name} Inventory[{{id:"minecraft:gold_ingot"}}]')
+            if args.verify_recipe_awards:
+                for client in (actor, peer):
+                    take_recipe(client, gold_recipe, client in winners)
+                    take_recipe(client, gold_recipe, False)
+                mark("only_contested_gold_recipient_learned_after_restart")
             result["contested_recipient"] = winners[0].name
             mark("two_rendered_clients_contested_one_result_no_duplicate_after_320_ticks")
         result.update(status="passed", simultaneous_clients=2)
@@ -735,6 +766,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
+    ap.add_argument("--verify-recipe-awards", action="store_true",
+                    help="check recipe discovery for the winner and absence for the peer")
     ap.add_argument("--contested-restart", action="store_true",
                     help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
@@ -746,6 +779,8 @@ if __name__ == "__main__":
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.verify_recipe_awards and (args.jei or not args.contested_restart):
+        ap.error("--verify-recipe-awards requires a Foundry-only --contested-restart fixture")
     if args.jei_mode != "smelting" and not args.jei:
         ap.error("--jei-mode requires --jei")
     if not args.accept_eula:
