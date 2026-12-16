@@ -109,8 +109,10 @@ pub fn tick(host: &mut dyn mod_api::ServerHost, pos: [i32; 3], e: &mut ModBlockE
         .filter_map(|i| e.items.get(i).and_then(Option::as_ref))
         .map(|s| s.count().min(i32::MAX as u32) as i32)
         .sum();
+    let recipient = string(&e.nbt, "FoundryRecipePlayer").and_then(|s| s.parse::<u128>().ok());
+    e.nbt.remove(&"FoundryRecipePlayer".into());
     if pending > count {
-        award_experience(host, pos, e);
+        award_experience(host, pos, e, recipient);
     }
     if let Some(owner) = crate::network::owner(&e.nbt) {
         crate::network::track(host, pos, owner);
@@ -218,8 +220,10 @@ fn award_experience(
     host: &mut dyn mod_api::ServerHost,
     pos: [i32; 3],
     e: &mut ModBlockEntityView<'_>,
+    recipient: Option<u128>,
 ) {
     use mod_api::{RandomSource, Tag};
+    let mut learned = Vec::new();
     let Some(level) = host.level(host.dimension()) else {
         return;
     };
@@ -241,11 +245,15 @@ fn award_experience(
             Tag::Int(n) => n.max(0) as u32,
             _ => 0,
         };
-        let xp = recipes
-            .iter()
-            .find(|r| r.id == id.to_string_lossy())
-            .and_then(|r| r.experience)
-            .unwrap_or(0.0);
+        if count == 0 {
+            continue;
+        }
+        let id = id.to_string_lossy();
+        let Some(recipe) = recipes.iter().find(|r| r.id == id) else {
+            continue;
+        };
+        learned.push(id);
+        let xp = recipe.experience.unwrap_or(0.0);
         let total = count as f32 * xp;
         let whole = total.floor().max(0.0) as u32;
         let fraction = total - total.floor();
@@ -258,6 +266,12 @@ fn award_experience(
     }
     if let Some(random) = random {
         level.set_random(host, random);
+    }
+    if !learned.is_empty()
+        && let Some(player) = recipient.and_then(|uuid| host.player(uuid))
+    {
+        let ids: Vec<_> = learned.iter().map(String::as_str).collect();
+        let _ = player.award_recipes(host, &ids);
     }
     level.award_experience(
         host,

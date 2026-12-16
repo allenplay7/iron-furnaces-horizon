@@ -27,9 +27,9 @@ fn menu_packet(game: &mut Game<'_>, conn: u32, packet: &S) {
             return None;
         }
         menu.hidden = iron_furnaces_horizon::ui::hidden(e.id(), &e.data, e.items.len());
-        Some(pos)
+        Some((pos, guest.uuid))
     });
-    if let Some(pos) = key {
+    if let Some((pos, player)) = key {
         if let Some(menus) = host.menus.get_mut(&conn) {
             *menus.crafting.machine = None;
         }
@@ -42,10 +42,20 @@ fn menu_packet(game: &mut Game<'_>, conn: u32, packet: &S) {
                     .filter_map(|i| e.items.get(i).and_then(Option::as_ref))
                     .map(|s| s.count.min(i32::MAX as u32) as i32)
                     .sum();
-                e.nbt.insert(
-                    "PendingExtraction".into(),
-                    horizon_core::nbt::Tag::Int(count),
-                );
+                // Keep the first successful extraction through another
+                // player's empty or rejected click in the same tick.
+                use horizon_core::nbt::Tag;
+                if matches!(e.nbt.get(&"PendingExtraction".into()), Some(Tag::Int(n)) if *n > count) {
+                    return;
+                }
+                if count > 0 && (click.input == 6 || usize::try_from(click.slot).ok()
+                    .is_some_and(|slot| e.items.get(slot).is_some_and(Option::is_some))) {
+                    e.nbt.insert("PendingExtraction".into(), Tag::Int(count));
+                    e.nbt.insert(
+                        "FoundryRecipePlayer".into(),
+                        Tag::String(player.to_string().as_str().into()),
+                    );
+                }
             }
         }
     }
