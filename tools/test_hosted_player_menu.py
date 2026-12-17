@@ -741,6 +741,72 @@ def run(args):
                 mark("only_contested_gold_recipient_learned_after_restart")
             result["contested_recipient"] = winners[0].name
             mark("two_rendered_clients_contested_one_result_no_duplicate_after_320_ticks")
+            if args.verify_recipe_awards:
+                # The other furnace still holds its independently cooked gold
+                # result. Exercise a real successful click followed by logout
+                # before any additional world tick, not a synthetic NBT award.
+                for client in (actor, peer):
+                    client.ctl("close")
+                    take_recipe(client, gold_recipe, False)
+                fixture.command(f"tp {ACTOR} 5.5 200 0.5")
+                actor.ctl("interact", "5", "200", "2", "north")
+                actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                bank = 'RecipesUsed."minecraft:' + gold_recipe + '"'
+                fixture.condition(f"if data block {other} {bank}")
+                before = int(actor in winners)
+                fixture.command("tick freeze")
+                frozen = fixture.game_time()
+                actor.ctl("click-slot", "302", "shift")
+                eventually(f"unless data block {other} Items[{{Slot:2b}}]")
+                inventory_count(actor, "gold_ingot", before + 1)
+                inventory_count(peer, "gold_ingot", 1 - before)
+                require(fixture.game_time() == frozen,
+                        "World advanced during frozen extraction; logout window not established")
+                result["disconnect_award"] = {
+                    "frozen_tick": frozen,
+                    "bank_pending_after_click": fixture.probe_condition(
+                        f"if data block {other} {bank}")[0],
+                    "pending_extraction_after_click": fixture.probe_condition(
+                        f"if data block {other} PendingExtraction")[0],
+                    "actor_gold_before": before,
+                    "actor_gold_after_click": before + 1,
+                }
+                actor.stop()
+                deadline = time.monotonic() + 30
+                while not fixture.probe_condition(f"unless entity @a[name={ACTOR}]")[0]:
+                    require(time.monotonic() < deadline,
+                            "Actor did not leave while world was frozen")
+                    time.sleep(0.2)
+                require(fixture.game_time() == frozen,
+                        "World advanced before logout; pending-award window not established")
+                fixture.condition(f"if entity @a[name={PEER}]")
+                mark("successful_extraction_then_logout_without_world_tick")
+                fixture.sprint(1)
+                result["disconnect_award"]["bank_pending_after_offline_tick"] = (
+                    fixture.probe_condition(f"if data block {other} {bank}")[0])
+                fixture.command("tick unfreeze")
+                actor = LoopbackClient(args, fixture, ACTOR, "-award-rejoin", rendered=True)
+                actor.start()
+                actor.until(lambda state: bool(state.get("server") and state.get("player")))
+                fixture.condition(f"if entity @a[name={ACTOR}]")
+                inventory_count(actor, "gold_ingot", before + 1)
+                inventory_count(peer, "gold_ingot", 1 - before)
+                fixture.command("tick freeze")
+                fixture.sprint(320)
+                fixture.command("tick unfreeze")
+                fixture.slot(2, "gold_ingot", 0, other)
+                inventory_count(actor, "gold_ingot", before + 1)
+                inventory_count(peer, "gold_ingot", 1 - before)
+                take_recipe(peer, gold_recipe, False)
+                # Java unlockRecipes awards to the extracting ServerPlayer
+                # before clearing the bank. Rejoining must not lose the award.
+                take_recipe(actor, gold_recipe, True)
+                fixture.command("tick freeze")
+                fixture.sprint(320)
+                fixture.command("tick unfreeze")
+                take_recipe(actor, gold_recipe, False)
+                take_recipe(peer, gold_recipe, False)
+                mark("logout_recipe_award_preserved_only_for_recipient")
         result.update(status="passed", simultaneous_clients=2)
     except Exception as error:
         result.update(status="failed", error=str(error))
