@@ -65,6 +65,17 @@ bindings = [
  { name = "taken", ty = "&ItemStack", value = "taken" },
 ]
 
+# Machine menus settle without the generic hub slot-take callback.
+[[native.mixin]]
+id = "machine-click-after"
+target = "horizon_client::game::lan_actions::interaction::Game<'_>::provenance_click_after"
+kind = "HEAD"
+helper = "src/mixins/machine_click_after.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "packet", ty = "&play::ContainerClick", value = "p" },
+]
+
 [[native.module]]
 id="compatibility"
 file="crates/horizon-client/src/game.rs"

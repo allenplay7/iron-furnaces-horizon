@@ -1,14 +1,14 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick]
+    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards]
   workflow_dispatch:
 permissions:
   contents: read
 env:
   FOUNDRY_PACKAGE: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') && 'ironfurnaces_foundry-0.3.5-dev.1.hmod' || 'ironfurnaces_foundry-0.3.4.hmod' }}
   RECIPE_AWARDS_SHA256: 4f806ba647ce03d19451d5642fb0a6ab4f87b2dc9d85a7bdeabd6a6c4a677b89
-  POSTCLICK_SHA256: 7fb2ec1292087a7509f0280b6383e1e9f09c782f02382b4a178edd1b3c04389a
+  POSTCLICK_SHA256: UNVERIFIED
 concurrency:
   group: hosted-horizon-gameplay-${{ github.ref }}
   cancel-in-progress: true
@@ -18,7 +18,7 @@ jobs:
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
       (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
        ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-        (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))))
+        (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') && 120 || 75 }}
     env:

@@ -1,4 +1,5 @@
 fn menu_packet(game: &mut Game<'_>, conn: u32, packet: &S) {
+    crate::game::ironfurnaces_compat::clear_recipe_click();
     let S::ContainerClick(click) = packet else {
         return;
     };
@@ -27,6 +28,10 @@ fn menu_packet(game: &mut Game<'_>, conn: u32, packet: &S) {
             return None;
         }
         menu.hidden = iron_furnaces_horizon::ui::hidden(e.id(), &e.data, e.items.len());
+        crate::game::ironfurnaces_compat::capture_recipe_click(
+            pos, guest.uuid, click.container, i32::from(click.slot),
+            i32::from(click.input), i32::from(click.button), e,
+        );
         Some(())
     });
     if key.is_some() {
