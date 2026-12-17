@@ -771,6 +771,12 @@ def run(args):
                     "actor_gold_before": before,
                     "actor_gold_after_click": before + 1,
                 }
+                # Recipe ownership has already been awarded synchronously, but
+                # the XP bank must still belong to the pending furnace tick.
+                fixture.condition(f"if data block {other} {bank}")
+                fixture.condition(f"if data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                mark("recipe_recipient_settled_before_tick_xp_bank_pending")
                 actor.stop()
                 deadline = time.monotonic() + 30
                 while not fixture.probe_condition(f"unless entity @a[name={ACTOR}]")[0]:
@@ -784,6 +790,11 @@ def run(args):
                 fixture.sprint(1)
                 result["disconnect_award"]["bank_pending_after_offline_tick"] = (
                     fixture.probe_condition(f"if data block {other} {bank}")[0])
+                require(not result["disconnect_award"]["bank_pending_after_offline_tick"],
+                        "Offline furnace tick did not settle the bank")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                mark("offline_tick_consumed_recipe_bank_and_pending_markers")
                 fixture.command("tick unfreeze")
                 actor = LoopbackClient(args, fixture, ACTOR, "-award-rejoin", rendered=True)
                 actor.start()
@@ -806,6 +817,9 @@ def run(args):
                 fixture.command("tick unfreeze")
                 take_recipe(actor, gold_recipe, False)
                 take_recipe(peer, gold_recipe, False)
+                fixture.condition(f"unless data block {other} {bank}")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
                 mark("logout_recipe_award_preserved_only_for_recipient")
         result.update(status="passed", simultaneous_clients=2)
     except Exception as error:
