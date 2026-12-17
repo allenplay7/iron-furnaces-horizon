@@ -83,18 +83,20 @@ def factory_awards(s):
 
 
 
-def automation_awards(s):
-    """A failed player extraction and an ordinary hopper must not spend the recipe bank."""
-    pos = (4, 200, 2)
-    hopper = (4, 199, 2)
-    chest = (4, 198, 2)
+def _automation_awards(s, x, *, first_tick):
+    """Keep the failed player click distinct from a hopper extraction."""
+    pos = (x, 200, 2)
+    hopper = (x, 199, 2)
+    chest = (x, 198, 2)
+    coordinates = " ".join(map(str, pos))
     recipe = "minecraft:iron_ingot_from_smelting_raw_iron"
     bank = 'RecipesUsed."' + recipe + '"'
     learned = ["Took 1 recipe(s) from FurnaceTest"]
     absent = ["No recipes could be forgotten"]
     s.setblock(hopper, "minecraft:bedrock")
+    s.setblock(chest, "minecraft:chest")
     s.seed(pos, "iron", 1)
-    s.command("data merge block 4 200 2 {Side0:2,AutoOutput:0}")
+    s.command("data merge block " + coordinates + " {Side0:2,AutoOutput:0}")
     s.sprint(160)
     s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
     require(s.integer(pos, bank) == 1, "First recipe was not banked")
@@ -111,31 +113,50 @@ def automation_awards(s):
     s.call("wait", 4)
     counts = s.call("inventory")["counts"]
     require(counts.get("minecraft:cobblestone") == 2304, "Player inventory is not full")
+    xp_before = s.call("state")["player"]["xp"]["total"]
+    frozen_tick = s.numeric("time query gametime")
     s.call("click-slot", 302, "shift")
     s.call("wait", 4)
     s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
     require(s.call("inventory")["counts"] == counts, "Rejected click changed inventory")
     s.call("close")
-    s.sprint(2)
+    if not first_tick:
+        # Sequential control: settle the rejected click before adding a hopper.
+        s.sprint(2)
     require(s.command("recipe take @s " + recipe)["chat"] == absent, "Failed click taught recipe")
     require(s.integer(pos, bank) == 1, "Failed click spent the recipe bank")
 
-    # This is intentionally a sequential control, not a same-tick race:
-    # the previous click has settled before installing the real hopper.
-    s.setblock(chest, "minecraft:chest")
     s.setblock(hopper, "minecraft:hopper[facing=down]")
-    s.sprint(40)
+    if first_tick:
+        # Prove there was no intervening game tick between the failed click
+        # and the hopper becoming available. Frame waits are not game ticks.
+        require(s.numeric("time query gametime") == frozen_tick,
+                "World advanced before first-tick hopper test")
+        s.sprint(1)
+        s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
+        first_slots = s.slots(chest) + s.slots(hopper)
+        require(sum(slot["count"] for slot in first_slots if slot and
+                    slot["item"] == "minecraft:iron_ingot") == 1, first_slots)
+        require(s.integer(pos, bank) == 1, "First-tick hopper spent recipe bank")
+        require(s.command("recipe take @s " + recipe)["chat"] == absent,
+                "First-tick hopper taught recipe")
+        s.sprint(39)
+    else:
+        s.sprint(40)
     s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
     stored = s.slots(chest) + s.slots(hopper)
     require(sum(slot["count"] for slot in stored if slot and
                 slot["item"] == "minecraft:iron_ingot") == 1, stored)
     require(s.command("recipe take @s " + recipe)["chat"] == absent, "Hopper taught recipe")
     require(s.integer(pos, bank) == 1, "Hopper spent the recipe bank")
+    require(s.call("state")["player"]["xp"]["total"] == xp_before,
+            "Failed click or hopper granted player XP")
+    require(s.call("inventory")["counts"] == counts, "Automation changed player inventory")
 
     # Cook one more item in the same furnace, then verify a successful
     # player extraction unlocks the banked recipe exactly once.
     s.setblock(hopper, "minecraft:bedrock")
-    s.command("item replace block 4 200 2 container.0 with minecraft:raw_iron 1")
+    s.command("item replace block " + coordinates + " container.0 with minecraft:raw_iron 1")
     s.sprint(160)
     s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
     require(s.integer(pos, bank) == 2, "Second recipe did not accumulate")
@@ -152,7 +173,17 @@ def automation_awards(s):
     s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
     return dict(recipe=recipe, rejected_click=True, hopper_output=1,
                 bank_after_hopper=1, bank_before_manual=2, manual_output=1,
-                repeated_awards=0, same_tick_race=False)
+                repeated_awards=0, hopper_on_first_tick=first_tick,
+                xp_before_automation=xp_before, xp_after_automation=xp_before,
+                same_tick_race=False)
+
+
+def automation_awards(s):
+    # Independent machines in the disposable world. The first case also
+    # controls for the original, deliberately separated extraction order.
+    sequential = _automation_awards(s, 4, first_tick=False)
+    first_tick = _automation_awards(s, 12, first_tick=True)
+    return dict(sequential=sequential, first_tick=first_tick)
 
 
 if __name__ == "__main__":
