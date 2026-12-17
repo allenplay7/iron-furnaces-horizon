@@ -50,6 +50,18 @@ bindings = [
  { name = "packet", ty = "&S", value = "&packet" },
 ]
 
+# Resolve player recipe ownership in the packet handler, before logout or automation.
+[[native.mixin]]
+id = "menu-packet-after"
+target = "horizon_client::game::lan_actions::packets::Game<'_>::lan_guest_packet"
+kind = "RETURN"
+helper = "src/mixins/menu_packet_after.rs"
+bindings = [
+ { name = "value", ty = "()", value = "$value" },
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "conn", ty = "u32", value = "conn" },
+]
+
 [[native.module]]
 id="compatibility"
 file="crates/horizon-client/src/game.rs"
