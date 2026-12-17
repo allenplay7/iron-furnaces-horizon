@@ -748,10 +748,66 @@ def run(args):
                 for client in (actor, peer):
                     client.ctl("close")
                     take_recipe(client, gold_recipe, False)
+                # A rejected shift-click by a second player with no compatible
+                # destination must not claim the other furnace's bank. Use a
+                # rendered client and the same real result for the subsequent
+                # successful extraction/disconnect control.
+                bank = 'RecipesUsed."minecraft:' + gold_recipe + '"'
+                bank_one = f'{{RecipesUsed:{{"minecraft:{gold_recipe}":1}}}}'
+                fixture.command(f"tp {PEER} 5.5 200 4.5")
+                fixture.command(f"clear {PEER}")
+                for group, size in (("hotbar", 9), ("inventory", 27)):
+                    for index in range(size):
+                        fixture.command(
+                            f"item replace entity {PEER} {group}.{index} with minecraft:cobblestone 64")
+                inventory_count(peer, "cobblestone", 2304)
+                full_counts = peer.ctl("inventory")["counts"]
+
+                def rejected_checkpoint():
+                    fixture.slot(2, "gold_ingot", 1, other)
+                    fixture.condition(f"if data block {other} {bank_one}")
+                    fixture.condition(f"unless data block {other} PendingExtraction")
+                    fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                    for slot in range(36):
+                        fixture.condition(
+                            f'if data entity {PEER} Inventory[{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}]')
+                    require(peer.ctl("inventory")["counts"] == full_counts,
+                            "Rejected shift-click changed the full player inventory")
+                    inventory_count(actor, "gold_ingot", int(actor in winners))
+                    for client in (actor, peer):
+                        take_recipe(client, gold_recipe, False)
+
+                peer.ctl("interact", "5", "200", "2", "south")
+                peer.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                fixture.command("tick freeze")
+                rejected_checkpoint()
+                rejected_tick = fixture.game_time()
+                peer.ctl("click-slot", "302", "shift")
+                # Give the rendered client time to send the click while the
+                # world is frozen, then check again after actual server ticks.
+                time.sleep(1)
+                require(fixture.game_time() == rejected_tick,
+                        "World advanced during rejected extraction")
+                rejected_checkpoint()
+                fixture.sprint(4)
+                rejected_checkpoint()
+                result["full_inventory_rejection"] = {
+                    "actor": peer.name, "slot": 302, "incompatible_items": 2304,
+                    "frozen_tick": rejected_tick, "subsequent_ticks": 4,
+                    "remaining_output": 1, "remaining_recipe_bank": 1,
+                    "pending_extraction": False, "recipe_awards": 0,
+                }
+                mark("full_inventory_shift_click_preserves_output_recipe_bank_and_both_players")
+                peer.ctl("close")
+                fixture.command(f"clear {PEER}")
+                if peer in winners:
+                    fixture.command(f"item replace entity {PEER} hotbar.0 with minecraft:gold_ingot 1")
+                inventory_count(peer, "cobblestone", 0)
+                inventory_count(peer, "gold_ingot", int(peer in winners))
+                fixture.command("tick unfreeze")
                 fixture.command(f"tp {ACTOR} 5.5 200 0.5")
                 actor.ctl("interact", "5", "200", "2", "north")
                 actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
-                bank = 'RecipesUsed."minecraft:' + gold_recipe + '"'
                 fixture.condition(f"if data block {other} {bank}")
                 before = int(actor in winners)
                 fixture.command("tick freeze")
