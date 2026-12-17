@@ -29,6 +29,16 @@ See the [behavior matrix](docs/FOUNDRY-PARITY.md) and [per-item, recipe and conf
 
 The [master checklist #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6#issuecomment-7722750235) records independent archive and receipt checksum verification. The [alternate WASM JEI 0.4.8 audit](https://github.com/allenplay7/iron-furnaces-horizon/issues/6#issuecomment-7724027644) is source-only: its exact SDK pin does not provide Foundry's custom-machine integration. Do not install 0.3.3 on the December 13 Nightly or treat 0.3.4 as a fully validated build. Windows dedicated export remains blocked by missing official signed SDK slices; [upstream PR #22042](https://github.com/horizon-rust/horizon/pull/22042) is still open.
 
+## Unreleased recipe-award fix (17 December 2026 UTC)
+
+[Draft PR #16](https://github.com/allenplay7/iron-furnaces-horizon/pull/16) corrects recipe ownership when a player disconnects immediately after extracting furnace output. This correction is **not included in the published 0.3.4 package**. The development package `0.3.5-dev.1` targets the same SDK and launcher as 0.3.4; SHA-256 `4773aeb44981dfb6e6c5290c2d657edcda3ac474f3ba0bf7a4e541ce47d6713a`.
+
+- [Flowberry Windows integrated gameplay](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50107270357/job/154494519999) passed on `38d595bc555161c293931ee196177bcc2c40df60`; the package was independently rehashed. This does not establish Windows JEI or dedicated multiplayer support.
+- [Expanded Linux dedicated gameplay](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50132058938/job/154581750982) and [separate source CI](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50132059066) passed on test-only commit `5784d514d575334de8661e175d5d3e5060830990`. Two rendered offline clients verified recipient-only recipe ownership, pending XP-bank settlement after logout, cleared extraction markers and no recurrence after 320 ticks. Exact spawned XP-orb counts were not measured. Retargeted native JEI smelting, blasting and smoking lookup and transfer also passed.
+- [Latest Windows attempt](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50132058938/job/154581749288) stopped before checkout because scratch had 12.2 GiB free versus the existing 15 GiB minimum. No new Windows gameplay result. See [checklist evidence](https://github.com/allenplay7/iron-furnaces-horizon/issues/6#issuecomment-7818970073).
+
+Actual AE2 pattern execution and exactly-once job completion, unmodified native JEI, authenticated independent-host multiplayer, independent static review and release-specific installation remain outstanding. Do not treat the development artifact as a released build.
+
 ## Choose your version
 
 Use the version that matches your Horizon installation. Do not install both versions in the same instance.
@@ -90,7 +100,7 @@ Back up worlds before migrating. Remove or disable the 0.2.0 pair in a 0.3.1 ins
 
 Thirteen furnace tiers, electric factories, generators, wireless heating, upgrades, augments, per-side automation, redstone controls, settings copying, seasonal skins and Rainbow Coal.
 
-Factories and wireless transmitters accept energy through Horizon's shared `ENERGY` capability. Generators provide energy through the same API. Interoperability with other Horizon native mods using that API is possible but has not been tested with specific third-party mods; Forge Energy compatibility is not guaranteed.
+Factories and wireless transmitters accept energy through Horizon's shared `ENERGY` capability. Generators provide energy through the same API. The [development AE2 power tests](https://github.com/allenplay7/iron-furnaces-horizon/pull/13) demonstrate actual energy interoperability with AE2 0.8.0 and 0.8.2-preview.6; [manual ME terminal storage](https://github.com/allenplay7/iron-furnaces-horizon/pull/14) passed with the preview. These are scoped development results, not validation of every published package or automated pattern execution. Forge Energy compatibility is not guaranteed.
 
 Optional Silver and Allthemodium recipes require mods that provide those materials and tags.
 
