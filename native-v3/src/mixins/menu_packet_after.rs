@@ -1,46 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
-// Resolve successful guest extraction before the guest can disconnect.
-// The block tick still consumes the XP bank exactly once.
-fn menu_packet_after(value: (), game: &mut Game<'_>, conn: u32) -> () {
+// The signed SDK calls native_menu_slot_take only after the server has applied
+// a real slot take and restored the LAN host. A refused click or hopper does
+// not call it. Keep the existing tick-based XP bank settlement.
+fn menu_packet_after(
+    game: &mut Game<'_>,
+    player: u128,
+    menu: &str,
+    pos: Option<[i32; 3]>,
+    slot: i32,
+    taken: &ItemStack,
+) {
     use horizon_core::nbt::Tag;
     use mod_api::Host;
-    let Some((pos, uuid)) = game.lan.as_ref().and_then(|host| {
-        let guest = host.hub.guests.iter().find(|g| g.conn == conn)?;
-        let menu = guest.menu.as_ref()?;
-        let crate::lan::menu::Slots::Block(pos) = menu.slots else {
-            return None;
-        };
-        Some((pos, guest.uuid))
-    }) else {
-        return value;
-    };
-    let player_id = uuid.to_string();
+    if menu != "ironfurnaces:machine"
+        || !(slot == 2 || (13..19).contains(&slot))
+        || taken.count == 0
+    {
+        return;
+    }
+    let Some([x, y, z]) = pos else { return; };
+    let pos = (x, y, z);
     let Some(crate::containers::BlockEntity::Mod(e)) =
         game.world.block_entities.get_mut(&pos)
     else {
-        return value;
+        return;
     };
-    if !iron_furnaces_horizon::ui::owns(e.id())
-        || !matches!(e.nbt.get(&"FoundryRecipePlayer".into()),
-            Some(Tag::String(s)) if s.to_string_lossy() == player_id)
-    {
-        return value;
+    if iron_furnaces_horizon::rules::Tier::from_block(e.id()).is_none() {
+        return;
     }
-    let Some(Tag::Int(pending)) = e.nbt.get(&"PendingExtraction".into()) else {
-        return value;
-    };
     let count: i32 = [2, 13, 14, 15, 16, 17, 18]
         .into_iter()
         .filter_map(|i| e.items.get(i).and_then(Option::as_ref))
         .map(|s| s.count.min(i32::MAX as u32) as i32)
-        .sum();
-    if *pending <= count {
-        // A refused/empty click cannot authorize a subsequent hopper take.
-        e.nbt.remove(&"PendingExtraction".into());
-        e.nbt.remove(&"FoundryRecipePlayer".into());
-        game.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
-        return value;
+        .fold(0, i32::saturating_add);
+    // The first confirmed take owns this bank. Further slot-take notifications
+    // before the next block tick must not change the recipient or repay XP.
+    if matches!(e.nbt.get(&"PendingExtraction".into()), Some(Tag::Int(n)) if *n > count) {
+        return;
     }
+    let player_id = player.to_string();
+    e.nbt.insert("PendingExtraction".into(),
+        Tag::Int(count.saturating_add(taken.count.min(i32::MAX as u32) as i32)));
+    e.nbt.insert("FoundryRecipePlayer".into(),
+        Tag::String(player_id.as_str().into()));
     let recipes: Vec<String> = match e.nbt.get(&"RecipesUsed".into()) {
         Some(Tag::Compound(used)) => used.iter()
             .filter_map(|(id, n)| match n {
@@ -50,16 +52,14 @@ fn menu_packet_after(value: (), game: &mut Game<'_>, conn: u32) -> () {
             .collect(),
         _ => Vec::new(),
     };
-    let Some(player) = game.player(uuid) else {
-        // Keep the existing tick fallback if the engine cannot resolve the player.
-        return value;
-    };
+    game.world.modified.insert((x >> 4, z >> 4));
+    let Some(recipient) = game.player(player) else { return; };
     let ids: Vec<_> = recipes.iter().map(String::as_str).collect();
-    if !ids.is_empty() && player.award_recipes(game, &ids).is_none() {
-        return value;
+    if !ids.is_empty() && recipient.award_recipes(game, &ids).is_none() {
+        return;
     }
-    // Leave the original count and RecipesUsed for the single XP payment.
-    // Clear only the recipient, so a later tick cannot re-award the recipe.
+    // The recipe is already unlocked. Leave the pending count and recipe bank
+    // intact for one XP payout, but do not unlock it again from the tick.
     if let Some(crate::containers::BlockEntity::Mod(e)) =
         game.world.block_entities.get_mut(&pos)
     {
@@ -67,8 +67,7 @@ fn menu_packet_after(value: (), game: &mut Game<'_>, conn: u32) -> () {
             Some(Tag::String(s)) if s.to_string_lossy() == player_id)
         {
             e.nbt.remove(&"FoundryRecipePlayer".into());
-            game.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            game.world.modified.insert((x >> 4, z >> 4));
         }
     }
-    value
 }
