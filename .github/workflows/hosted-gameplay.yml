@@ -1,10 +1,13 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b]
+    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  FOUNDRY_PACKAGE: ${{ github.ref == 'refs/heads/fix/foundry-recipe-awards' && 'ironfurnaces_foundry-0.3.5-dev.1.hmod' || 'ironfurnaces_foundry-0.3.4.hmod' }}
+  RECIPE_AWARDS_SHA256: 4f806ba647ce03d19451d5642fb0a6ab4f87b2dc9d85a7bdeabd6a6c4a677b89
 concurrency:
   group: hosted-horizon-gameplay-${{ github.ref }}
   cancel-in-progress: true
@@ -13,7 +16,8 @@ jobs:
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
       (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
-       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'))
+       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')))
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -181,8 +185,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/package_v3.py
-          (cd dist && sha256sum -c ironfurnaces_foundry-0.3.4.hmod.sha256)
-          python3 -m zipfile -e dist/ironfurnaces_foundry-0.3.4.hmod "$TEST_ROOT/exact-package"
+          (cd dist && sha256sum -c "$FOUNDRY_PACKAGE.sha256")
+          if [[ "$GITHUB_REF" == refs/heads/fix/foundry-recipe-awards ]]; then
+            printf '%s  %s\n' "$RECIPE_AWARDS_SHA256" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
+          fi
+          python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
@@ -226,13 +233,26 @@ jobs:
               --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/rendered-menu-scenario"
+      - name: Verify recipe awards and contested output after restart with two offline clients
+        if: github.ref == 'refs/heads/fix/foundry-recipe-awards'
+        run: |
+          set -euo pipefail
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --contested-restart --verify-recipe-awards \
+              --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/recipe-award-loopback"
       - name: Upload exact gameplay-tested deterministic candidate
         uses: actions/upload-artifact@v4
         with:
-          name: foundry-0.3.4-linux-gameplay-tested-package
+          name: ${{ github.ref == 'refs/heads/fix/foundry-recipe-awards' && 'foundry-0.3.5-dev.1-linux-gameplay-tested-package' || 'foundry-0.3.4-linux-gameplay-tested-package' }}
           path: |
-            dist/ironfurnaces_foundry-0.3.4.hmod
-            dist/ironfurnaces_foundry-0.3.4.hmod.sha256
+            dist/${{ env.FOUNDRY_PACKAGE }}
+            dist/${{ env.FOUNDRY_PACKAGE }}.sha256
           if-no-files-found: error
       - name: Summarize gameplay evidence
         if: always()
@@ -264,6 +284,7 @@ jobs:
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/results.json
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/client*.log
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/recipe-award-loopback/results.json
           if-no-files-found: warn
 
       # Hosted-only JEI regression for the GUI draft using the new signed launcher.
@@ -407,11 +428,12 @@ jobs:
           if-no-files-found: warn
 
   windows-gameplay:
-    # Only owner pushes and dispatches on these two explicitly trusted draft branches may use the personal runner.
+    # Only owner pushes and dispatches on these explicitly trusted draft branches may use the personal runner.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
       (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
-       github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b') &&
+       github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' ||
+       github.ref == 'refs/heads/fix/foundry-recipe-awards') &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
@@ -615,10 +637,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python tools/package_v3.py
           if ($LASTEXITCODE -ne 0) { throw 'Mod package failed' }
-          $package = (Resolve-Path 'dist/ironfurnaces_foundry-0.3.4.hmod').Path
+          $package = (Resolve-Path "dist/$env:FOUNDRY_PACKAGE").Path
           $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
           $expected = (Get-Content -LiteralPath "$package.sha256" -Raw).Split(' ')[0]
           if ($actual -ne $expected) { throw 'Package checksum mismatch' }
+          if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-recipe-awards' -and $actual -ne $env:RECIPE_AWARDS_SHA256) { throw 'Development package differs from the previously verified source CI digest' }
           $bundle = Join-Path $env:TEST_ROOT 'exact-package'
           python -m zipfile -e $package $bundle
           if ($LASTEXITCODE -ne 0) { throw 'Package extraction failed' }
@@ -754,9 +777,29 @@ jobs:
         run: |
           python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/rendered-integrated" --windowed --offscreen --only menu
           exit $LASTEXITCODE
+      - name: Verify rendered Windows recipe-bank automation in three fresh worlds
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' && github.ref == 'refs/heads/fix/foundry-recipe-awards' }}
+        timeout-minutes: 15
+        run: |
+          $failed = $false
+          foreach ($case in @('recipe_award','factory_awards','automation_awards')) {
+            python -u tools/test_recipe_awards.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/$case" --windowed --offscreen --only $case
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
+          exit 0
+      - name: Record known Windows dedicated SDK limit for the recipe draft
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && github.ref == 'refs/heads/fix/foundry-recipe-awards' }}
+        run: |
+          $sdk = Get-Content -LiteralPath "$env:TEST_ROOT/nightly-download/sdk.json" -Raw | ConvertFrom-Json
+          foreach ($kind in @('api','engine','runtime')) {
+            $name = "$kind-x86_64-pc-windows-gnu-server.tar.xz"
+            if ($null -ne $sdk.assets.PSObject.Properties[$name]) { throw 'Windows dedicated SDK changed; review and enable its regression route' }
+            Write-Host "Native Windows dedicated not exercised: authenticated SDK lacks $name"
+          }
       - name: Build exact native Windows dedicated server
         id: win_server
-        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' }}
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && github.ref != 'refs/heads/fix/foundry-recipe-awards' }}
         run: |
           $ErrorActionPreference = 'Stop'
           python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
@@ -809,6 +852,20 @@ jobs:
               }
               $summary | ConvertTo-Json -Depth 20
             }
+          }
+      - name: Report recipe-award case statuses without uploading raw logs
+        if: always() && github.ref == 'refs/heads/fix/foundry-recipe-awards'
+        run: |
+          if (!$env:TEST_ROOT) { exit 0 }
+          foreach ($case in @('recipe_award','factory_awards','automation_awards')) {
+            $file = Join-Path $env:TEST_ROOT "$case/results.json"
+            $status = 'not recorded'
+            if (Test-Path -LiteralPath $file) {
+              $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+              $entry = $result.PSObject.Properties[$case]
+              if ($null -ne $entry -and $entry.Value.status -in @('passed','failed','skipped')) { $status = $entry.Value.status }
+            }
+            Write-Host "Recipe award actual rendered integrated case ${case}: $status"
           }
       - name: Remove this job's marked disposable Windows scratch
         if: always()
