@@ -19,7 +19,7 @@ jobs:
        ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
         (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: ${{ github.ref == 'refs/heads/fix/foundry-recipe-awards' && 120 || 75 }}
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
     steps:
@@ -287,17 +287,17 @@ jobs:
             ${{ env.TEST_ROOT }}/recipe-award-loopback/results.json
           if-no-files-found: warn
 
-      # Hosted-only JEI regression for the GUI draft using the new signed launcher.
+      # Hosted-only JEI regression for the GUI and recipe-award drafts on the signed launcher.
       # Never execute this locally retargeted third-party source on Flowberry.
       - uses: actions/checkout@v4
-        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         with:
           repository: HippedPainter68/hippeds-jei
           ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
           path: .build/jei-pinned
           persist-credentials: false
       - name: Compile paired JEI and exact Foundry on the signed SDK (not gameplay)
-        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         run: |
           set -euo pipefail
           test "$(git -C .build/jei-pinned rev-parse HEAD)" = 4b0f4bb48744a7b2d01286e5781efd938858490d
@@ -375,7 +375,7 @@ jobs:
           cp "${paired[0]}" "$TEST_ROOT/jei-evidence/client-native-mods.json"
           printf 'PAIRED_CLIENT=%s\n' "$(dirname "${paired[0]}")/horizon-client" >> "$GITHUB_ENV"
       - name: Verify ordinary furnace gameplay with both native mods loaded (not JEI lookup or transfer)
-        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -384,7 +384,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/paired-menu-scenario"
       - name: Verify actual JEI machine lookup and ingredient transfer
-        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -393,7 +393,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-transfer-scenario"
       - name: Verify actual JEI blasting lookup, rejection and transfer
-        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -402,7 +402,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-blasting-scenario"
       - name: Verify actual JEI smoking lookup, rejection and transfer
-        if: github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         run: |
           set -euo pipefail
           test -n "$PAIRED_CLIENT"
@@ -412,7 +412,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-smoking-scenario"
       - name: Save separate JEI compatibility evidence
-        if: always() && github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b'
+        if: always() && (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || github.ref == 'refs/heads/fix/foundry-recipe-awards')
         uses: actions/upload-artifact@v4
         with:
           name: foundry-jei-compatibility-evidence
