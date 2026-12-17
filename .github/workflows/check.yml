@@ -34,7 +34,7 @@ jobs:
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
       - name: Syntax-check survival and ME integration harnesses
-        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py
+        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py tools/test_recipe_awards.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py
       - name: Build unified native package
@@ -53,7 +53,7 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.4.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.1.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
@@ -78,7 +78,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.4.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.1.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -98,18 +98,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.4.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.4.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.1.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.1.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.4.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.1.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.4.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.1.hmod.sha256
       - name: Save the SDK-verified package for launcher testing
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.4-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.1-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
       # Full game tests need the matching SDK and privately prepared Minecraft resources.
