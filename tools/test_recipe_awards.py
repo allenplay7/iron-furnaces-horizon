@@ -77,9 +77,11 @@ def award(s):
 def factory_awards(s):
     pos = (4, 200, 2)
     result = {}
-    for mode, ingredient, output, recipe in (
-        ("blasting", "raw_iron", "iron_ingot", "iron_ingot_from_blasting_raw_iron"),
-        ("smoking", "beef", "cooked_beef", "cooked_beef_from_smoking"),
+    for mode, ingredient, output, recipe, expected_xp in (
+        ("blasting", "raw_iron", "iron_ingot", "iron_ingot_from_blasting_raw_iron", (0, 1)),
+        ("smoking", "beef", "cooked_beef", "cooked_beef_from_smoking", (0, 1)),
+        # Gold is integral: unlike one iron or beef recipe, zero is never valid.
+        ("blasting", "raw_gold", "gold_ingot", "gold_ingot_from_blasting_raw_gold", (1,)),
     ):
         data = json.loads((s.args.resources / "data/minecraft/recipe" / (recipe + ".json")).read_text())
         ticks = max(1, 160 * data["cookingtime"] // 200)
@@ -97,11 +99,15 @@ def factory_awards(s):
         s.expect_slot(pos, 15, "minecraft:" + output, 1)
         require(s.integer(pos, "energy") == 0, "Wrong factory energy cost")
         key = "minecraft:" + recipe
+        xp_per_recipe = data["experience"]
+        require(xp_per_recipe == {"raw_iron": 0.7, "beef": 0.35, "raw_gold": 1.0}[ingredient],
+                ("Unexpected pinned factory recipe XP", recipe, xp_per_recipe))
         s.command("recipe give @s " + key)
         learned = ["Took 1 recipe(s) from FurnaceTest"]
         absent = ["No recipes could be forgotten"]
         require(s.command("recipe take @s " + key)["chat"] == learned, "Control failed")
         s.interact(pos, close=False)
+        xp_before = s.call("state")["player"]["xp"]["total"]
         # The other active lane is empty. Clicking it must leave the
         # occupied lane and the player's recipe book unchanged.
         s.call("click-slot", 316, "shift")
@@ -109,16 +115,31 @@ def factory_awards(s):
         s.sprint(2)
         s.expect_slot(pos, 15, "minecraft:" + output, 1)
         require(s.command("recipe take @s " + key)["chat"] == absent, "Empty lane awarded a recipe")
+        # Allow any wrongly spawned XP to be collected before the real take.
+        s.sprint(200)
+        s.call("wait", 4)
+        require(s.call("state")["player"]["xp"]["total"] == xp_before, "Empty lane awarded XP")
+        s.expect_slot(pos, 15, "minecraft:" + output, 1)
         s.call("click-slot", 315, "shift")
         s.call("wait", 4)
         s.call("close")
-        s.sprint(20)
+        s.sprint(200)
+        s.call("wait", 4)
+        xp_after = s.call("state")["player"]["xp"]["total"]
+        require(xp_after - xp_before in expected_xp,
+                ("Wrong factory XP payout", recipe, xp_before, xp_after))
         s.expect_slot(pos, 15, "minecraft:" + output, 0)
         require(s.call("inventory")["counts"].get("minecraft:" + output) == 1, "Missing result")
         require(s.command("recipe take @s " + key)["chat"] == learned, key)
-        s.sprint(40)
+        s.sprint(320)
+        s.call("wait", 4)
         require(s.command("recipe take @s " + key)["chat"] == absent, "Repeated award")
-        result[mode] = dict(recipe=key, energy=cost, ticks=ticks, awards=1, empty_lane_awards=0)
+        require(s.call("state")["player"]["xp"]["total"] == xp_after, "Repeated factory XP")
+        s.expect_slot(pos, 15, "minecraft:" + output, 0)
+        case_key = mode if ingredient != "raw_gold" else "blasting_gold"
+        result[case_key] = dict(recipe=key, energy=cost, ticks=ticks, awards=1,
+                                empty_lane_awards=0, empty_lane_xp=0,
+                                collected_xp=xp_after - xp_before, duplicate_xp=0)
     return result
 
 
