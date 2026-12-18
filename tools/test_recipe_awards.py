@@ -244,6 +244,83 @@ def factory_awards(s):
 
 
 
+def factory_shared_bank(s):
+    """Two naturally completed factory lanes share one XP/recipe bank."""
+    pos = (4, 200, 2)
+    recipe = "gold_ingot_from_blasting_raw_gold"
+    key = "minecraft:" + recipe
+    output = "minecraft:gold_ingot"
+    bank = 'RecipesUsed."' + key + '"'
+    data = json.loads((s.args.resources / "data/minecraft/recipe" / (recipe + ".json")).read_text())
+    require(data["experience"] == 1.0, "Expected integral gold XP")
+    ticks = max(1, 160 * data["cookingtime"] // 200)
+    cost = 20 * data["cookingtime"]
+    learned = ["Took 1 recipe(s) from FurnaceTest"]
+    absent = ["No recipes could be forgotten"]
+    s.command("gamemode survival")
+    s.setblock(pos, "minecraft:air")
+    s.setblock(pos, "ironfurnaces:iron_furnace")
+    for slot, augment in ((5, "factory"), (3, "blasting")):
+        s.interact(pos, "ironfurnaces:augment_" + augment)
+        s.expect_slot(pos, slot, "ironfurnaces:augment_" + augment, 1)
+    s.sprint(1)
+    s.command("data merge block 4 200 2 " + json.dumps(dict(energy=2 * cost, AutoSplit=0)))
+    for slot in (9, 10):
+        s.command(f"item replace block 4 200 2 container.{slot} with minecraft:raw_gold 1")
+    s.sprint(ticks)
+    for slot in (15, 16):
+        s.expect_slot(pos, slot, output, 1)
+    require(s.integer(pos, "energy") == 0, "Wrong two-lane energy cost")
+    require(s.integer(pos, bank) == 2, "Both lane recipes must enter the shared bank")
+    s.command("recipe give @s " + key)
+    require(s.command("recipe take @s " + key)["chat"] == learned, "Recipe control failed")
+    require(s.command("recipe take @s " + key)["chat"] == absent, "Recipe already known")
+    s.interact(pos, close=False)
+    for _ in range(20):
+        menu = factory_menu_snapshot(s)
+        if menu["screen"] == "container" and {315, 316}.issubset(menu["visible_machine_slots"]):
+            break
+        s.call("wait", 5)
+    else:
+        raise AssertionError(("Shared-bank menu not ready", menu))
+    before = s.call("state")["player"]["xp"]["total"]
+    s.call("click-slot", 315, "shift")
+    s.call("wait", 4)
+    s.expect_slot(pos, 15, output, 0)
+    s.expect_slot(pos, 16, output, 1)
+    require(s.call("inventory")["counts"].get(output) == 1, "First lane did not transfer one ingot")
+    s.call("close")
+    s.sprint(200)
+    s.call("wait", 4)
+    first_xp = s.call("state")["player"]["xp"]["total"]
+    require(first_xp - before == 2, ("First lane must pay the whole bank", before, first_xp))
+    require(s.command("recipe take @s " + key)["chat"] == learned, "Missing first recipe award")
+    s.interact(pos, close=False)
+    for _ in range(20):
+        menu = factory_menu_snapshot(s)
+        if menu["screen"] == "container" and {315, 316}.issubset(menu["visible_machine_slots"]):
+            break
+        s.call("wait", 5)
+    else:
+        raise AssertionError(("Second lane menu not ready", menu))
+    second_before = s.call("state")["player"]["xp"]["total"]
+    require(second_before == first_xp, "Unexpected XP before second extraction")
+    s.call("click-slot", 316, "shift")
+    s.call("wait", 4)
+    for slot in (15, 16):
+        s.expect_slot(pos, slot, output, 0)
+    require(s.call("inventory")["counts"].get(output) == 1, "Second lane did not transfer one ingot")
+    s.call("close")
+    s.sprint(320)
+    s.call("wait", 4)
+    require(s.call("state")["player"]["xp"]["total"] == first_xp, "Second lane repaid shared bank")
+    require(s.command("recipe take @s " + key)["chat"] == absent, "Second lane repeated recipe award")
+    return dict(recipe=key, lanes=2, total_energy=2 * cost, first_output=1,
+                second_output=1, first_xp=2, second_xp=0, duplicate_awards=0,
+                subsequent_ticks=320)
+
+
+
 def _automation_awards(s, x, *, first_tick):
     """Keep the failed player click distinct from a hopper extraction."""
     pos = (x, 200, 2)
@@ -372,4 +449,5 @@ if __name__ == "__main__":
     CASES["recipe_award"] = award
     CASES["factory_awards"] = factory_awards
     CASES["automation_awards"] = automation_awards
+    CASES["factory_shared_bank"] = factory_shared_bank
     main()
