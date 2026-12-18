@@ -50,6 +50,32 @@ bindings = [
  { name = "packet", ty = "&S", value = "&packet" },
 ]
 
+# Resolve recipe ownership from the engine's confirmed post-click slot take.
+[[native.mixin]]
+id = "menu-packet-after"
+target = "horizon_client::game::native_hooks::menu_slot_take::Game<'_>::native_menu_slot_take"
+kind = "HEAD"
+helper = "src/mixins/menu_packet_after.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "player", ty = "u128", value = "player" },
+ { name = "menu", ty = "&str", value = "menu" },
+ { name = "pos", ty = "Option<[i32; 3]>", value = "pos" },
+ { name = "slot", ty = "i32", value = "slot" },
+ { name = "taken", ty = "&ItemStack", value = "taken" },
+]
+
+# Machine menus settle without the generic hub slot-take callback.
+[[native.mixin]]
+id = "machine-click-after"
+target = "horizon_client::game::lan_actions::interaction::Game<'_>::provenance_click_after"
+kind = "HEAD"
+helper = "src/mixins/machine_click_after.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "packet", ty = "&play::ContainerClick", value = "p" },
+]
+
 [[native.module]]
 id="compatibility"
 file="crates/horizon-client/src/game.rs"

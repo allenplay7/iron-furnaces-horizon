@@ -748,13 +748,81 @@ def run(args):
                 for client in (actor, peer):
                     client.ctl("close")
                     take_recipe(client, gold_recipe, False)
+                # A rejected shift-click by a second player with no compatible
+                # destination must not claim the other furnace's bank. Use a
+                # rendered client and the same real result for the subsequent
+                # successful extraction/disconnect control.
+                bank = 'RecipesUsed."minecraft:' + gold_recipe + '"'
+                bank_one = f'{{RecipesUsed:{{"minecraft:{gold_recipe}":1}}}}'
+                fixture.command(f"tp {PEER} 5.5 200 4.5")
+                fixture.command(f"clear {PEER}")
+                for group, size in (("hotbar", 9), ("inventory", 27)):
+                    for index in range(size):
+                        fixture.command(
+                            f"item replace entity {PEER} {group}.{index} with minecraft:cobblestone 64")
+                inventory_count(peer, "cobblestone", 2304)
+                full_counts = peer.ctl("inventory")["counts"]
+
+                def rejected_checkpoint():
+                    fixture.slot(2, "gold_ingot", 1, other)
+                    fixture.condition(f"if data block {other} {bank_one}")
+                    fixture.condition(f"unless data block {other} PendingExtraction")
+                    fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                    for slot in range(36):
+                        fixture.condition(
+                            f'if data entity {PEER} Inventory[{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}]')
+                    require(peer.ctl("inventory")["counts"] == full_counts,
+                            "Rejected shift-click changed the full player inventory")
+                    inventory_count(actor, "gold_ingot", int(actor in winners))
+                    for client in (actor, peer):
+                        take_recipe(client, gold_recipe, False)
+
+                peer.ctl("interact", "5", "200", "2", "south")
+                peer.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                fixture.command("tick freeze")
+                rejected_checkpoint()
+                rejected_tick = fixture.game_time()
+                peer.ctl("click-slot", "302", "shift")
+                # Give the rendered client time to send the click while the
+                # world is frozen, then check again after actual server ticks.
+                time.sleep(1)
+                require(fixture.game_time() == rejected_tick,
+                        "World advanced during rejected extraction")
+                rejected_checkpoint()
+                fixture.sprint(4)
+                rejected_checkpoint()
+                result["full_inventory_rejection"] = {
+                    "actor": peer.name, "slot": 302, "incompatible_items": 2304,
+                    "frozen_tick": rejected_tick, "subsequent_ticks": 4,
+                    "remaining_output": 1, "remaining_recipe_bank": 1,
+                    "pending_extraction": False, "recipe_awards": 0,
+                }
+                mark("full_inventory_shift_click_preserves_output_recipe_bank_and_both_players")
+                peer.ctl("close")
+                fixture.command(f"clear {PEER}")
+                if peer in winners:
+                    fixture.command(f"item replace entity {PEER} hotbar.0 with minecraft:gold_ingot 1")
+                inventory_count(peer, "cobblestone", 0)
+                inventory_count(peer, "gold_ingot", int(peer in winners))
+                fixture.command("tick unfreeze")
                 fixture.command(f"tp {ACTOR} 5.5 200 0.5")
                 actor.ctl("interact", "5", "200", "2", "north")
                 actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
-                bank = 'RecipesUsed."minecraft:' + gold_recipe + '"'
                 fixture.condition(f"if data block {other} {bank}")
                 before = int(actor in winners)
                 fixture.command("tick freeze")
+                # Simulate a saved bank from a changed datapack: a real
+                # cooked gold recipe plus a now non-cooking and a missing ID.
+                # Positive give/take controls prove the crafting ID is valid
+                # and neither player knows it before the output click.
+                for client in (actor, peer):
+                    reset_recipe(client, "crafting_table")
+                stale_bank = (
+                    '{RecipesUsed:{"minecraft:' + gold_recipe + '":1,'
+                    '"minecraft:crafting_table":1,"foundry_qa:missing_recipe":1}}'
+                )
+                fixture.command(f"data merge block {other} {stale_bank}")
+                fixture.condition(f"if data block {other} {stale_bank}")
                 frozen = fixture.game_time()
                 actor.ctl("click-slot", "302", "shift")
                 eventually(f"unless data block {other} Items[{{Slot:2b}}]")
@@ -771,6 +839,15 @@ def run(args):
                     "actor_gold_before": before,
                     "actor_gold_after_click": before + 1,
                 }
+                # Recipe ownership has already been awarded synchronously, but
+                # the XP bank must still belong to the pending furnace tick.
+                fixture.condition(f"if data block {other} {bank}")
+                fixture.condition(f"if data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                for client in (actor, peer):
+                    take_recipe(client, "crafting_table", False)
+                mark("stale_non_cooking_bank_does_not_unlock_before_tick")
+                mark("recipe_recipient_settled_before_tick_xp_bank_pending")
                 actor.stop()
                 deadline = time.monotonic() + 30
                 while not fixture.probe_condition(f"unless entity @a[name={ACTOR}]")[0]:
@@ -784,6 +861,11 @@ def run(args):
                 fixture.sprint(1)
                 result["disconnect_award"]["bank_pending_after_offline_tick"] = (
                     fixture.probe_condition(f"if data block {other} {bank}")[0])
+                require(not result["disconnect_award"]["bank_pending_after_offline_tick"],
+                        "Offline furnace tick did not settle the bank")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                mark("offline_tick_consumed_recipe_bank_and_pending_markers")
                 fixture.command("tick unfreeze")
                 actor = LoopbackClient(args, fixture, ACTOR, "-award-rejoin", rendered=True)
                 actor.start()
@@ -806,7 +888,87 @@ def run(args):
                 fixture.command("tick unfreeze")
                 take_recipe(actor, gold_recipe, False)
                 take_recipe(peer, gold_recipe, False)
+                fixture.condition(f"unless data block {other} {bank}")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                for client in (actor, peer):
+                    take_recipe(client, "crafting_table", False)
+                fixture.condition(f"unless data block {other} RecipesUsed")
+                mark("stale_recipe_bank_cleared_without_unrelated_unlock_after_reconnect")
                 mark("logout_recipe_award_preserved_only_for_recipient")
+
+                # A partially fitting shift-click is a successful extraction,
+                # unlike the full-inventory rejection above. Cook two new
+                # results normally; allow the peer to accept exactly one.
+                for client in (actor, peer):
+                    client.ctl("close")
+                    fixture.command(f"clear {client.name}")
+                    reset_recipe(client, gold_recipe)
+                fixture.command("tick freeze")
+                fixture.command(f"setblock {other} minecraft:air")
+                fixture.command(f"setblock {other} ironfurnaces:iron_furnace")
+                fixture.sprint(1)
+                fixture.command(f"item replace block {other} container.0 with minecraft:raw_gold 2")
+                fixture.command(f"item replace block {other} container.1 with minecraft:coal 1")
+                fixture.sprint(320)
+                fixture.slot(0, "raw_gold", 0, other)
+                fixture.slot(2, "gold_ingot", 2, other)
+                fixture.condition(f'if data block {other} {{RecipesUsed:{{"minecraft:{gold_recipe}":2}}}}')
+                for group, size in (("hotbar", 9), ("inventory", 27)):
+                    for index in range(size):
+                        item = "gold_ingot 63" if group == "hotbar" and index == 0 else "cobblestone 64"
+                        fixture.command(f"item replace entity {PEER} {group}.{index} with minecraft:{item}")
+                inventory_count(peer, "gold_ingot", 63)
+                inventory_count(peer, "cobblestone", 2240)
+                fixture.command("tick unfreeze")
+                fixture.command(f"tp {PEER} 5.5 200 4.5")
+                peer.ctl("interact", "5", "200", "2", "south")
+                peer.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                fixture.command("tick freeze")
+                partial_tick = fixture.game_time()
+                peer.ctl("click-slot", "302", "shift")
+                eventually(f'if data block {other} Items[{{Slot:2b,id:"minecraft:gold_ingot",count:1}}]')
+                inventory_count(peer, "gold_ingot", 64)
+                inventory_count(peer, "cobblestone", 2240)
+                inventory_count(actor, "gold_ingot", 0)
+                require(fixture.game_time() == partial_tick, "World advanced during partial extraction")
+                fixture.condition(f'if data entity {PEER} Inventory[{{Slot:0b,id:"minecraft:gold_ingot",count:64}}]')
+                for slot in range(1, 36):
+                    fixture.condition(
+                        f'if data entity {PEER} Inventory[{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}]')
+                fixture.condition(f"if data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                take_recipe(peer, gold_recipe, True)
+                take_recipe(actor, gold_recipe, False)
+                fixture.sprint(1)
+                fixture.condition(f"unless data block {other} {bank}")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.slot(2, "gold_ingot", 1, other)
+                peer.ctl("close")
+                fixture.command("tick unfreeze")
+                fixture.command(f"tp {ACTOR} 5.5 200 0.5")
+                actor.ctl("interact", "5", "200", "2", "north")
+                actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                actor.ctl("click-slot", "302", "shift")
+                eventually(f"unless data block {other} Items[{{Slot:2b}}]")
+                inventory_count(actor, "gold_ingot", 1)
+                fixture.command("tick freeze")
+                fixture.sprint(320)
+                fixture.slot(2, "gold_ingot", 0, other)
+                fixture.condition(f"unless data block {other} {bank}")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                fixture.command("tick unfreeze")
+                inventory_count(actor, "gold_ingot", 1)
+                inventory_count(peer, "gold_ingot", 64)
+                take_recipe(actor, gold_recipe, False)
+                take_recipe(peer, gold_recipe, False)
+                result["partial_inventory_extraction"] = {
+                    "recipient": peer.name, "initial_output": 2, "first_take": 1,
+                    "remaining_output_after_first_take": 1, "second_take": 1,
+                    "duplicate_recipe_awards": 0, "subsequent_ticks": 320,
+                }
+                mark("partial_inventory_shift_click_awards_once_and_preserves_remainder")
         result.update(status="passed", simultaneous_clients=2)
     except Exception as error:
         result.update(status="failed", error=str(error))
