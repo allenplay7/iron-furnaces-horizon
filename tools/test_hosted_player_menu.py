@@ -811,6 +811,18 @@ def run(args):
                 fixture.condition(f"if data block {other} {bank}")
                 before = int(actor in winners)
                 fixture.command("tick freeze")
+                # Simulate a saved bank from a changed datapack: a real
+                # cooked gold recipe plus a now non-cooking and a missing ID.
+                # Positive give/take controls prove the crafting ID is valid
+                # and neither player knows it before the output click.
+                for client in (actor, peer):
+                    reset_recipe(client, "crafting_table")
+                stale_bank = (
+                    '{RecipesUsed:{"minecraft:' + gold_recipe + '":1,'
+                    '"minecraft:crafting_table":1,"foundry_qa:missing_recipe":1}}'
+                )
+                fixture.command(f"data merge block {other} {stale_bank}")
+                fixture.condition(f"if data block {other} {stale_bank}")
                 frozen = fixture.game_time()
                 actor.ctl("click-slot", "302", "shift")
                 eventually(f"unless data block {other} Items[{{Slot:2b}}]")
@@ -832,6 +844,9 @@ def run(args):
                 fixture.condition(f"if data block {other} {bank}")
                 fixture.condition(f"if data block {other} PendingExtraction")
                 fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                for client in (actor, peer):
+                    take_recipe(client, "crafting_table", False)
+                mark("stale_non_cooking_bank_does_not_unlock_before_tick")
                 mark("recipe_recipient_settled_before_tick_xp_bank_pending")
                 actor.stop()
                 deadline = time.monotonic() + 30
@@ -876,6 +891,10 @@ def run(args):
                 fixture.condition(f"unless data block {other} {bank}")
                 fixture.condition(f"unless data block {other} PendingExtraction")
                 fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                for client in (actor, peer):
+                    take_recipe(client, "crafting_table", False)
+                fixture.condition(f"unless data block {other} RecipesUsed")
+                mark("stale_recipe_bank_cleared_without_unrelated_unlock_after_reconnect")
                 mark("logout_recipe_award_preserved_only_for_recipient")
 
                 # A partially fitting shift-click is a successful extraction,
