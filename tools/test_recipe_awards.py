@@ -240,6 +240,7 @@ def factory_awards(s):
                                 empty_lane_awards=0, empty_lane_xp=0,
                                 collected_xp=xp_after - xp_before, duplicate_xp=0,
                                 bank_before_extraction=1, restarts_before_extraction=restarts)
+    result["shared_bank"] = factory_shared_bank(s)
     return result
 
 
@@ -449,5 +450,4 @@ if __name__ == "__main__":
     CASES["recipe_award"] = award
     CASES["factory_awards"] = factory_awards
     CASES["automation_awards"] = automation_awards
-    CASES["factory_shared_bank"] = factory_shared_bank
     main()
