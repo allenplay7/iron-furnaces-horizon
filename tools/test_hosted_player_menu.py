@@ -877,6 +877,79 @@ def run(args):
                 fixture.condition(f"unless data block {other} PendingExtraction")
                 fixture.condition(f"unless data block {other} FoundryRecipePlayer")
                 mark("logout_recipe_award_preserved_only_for_recipient")
+
+                # A partially fitting shift-click is a successful extraction,
+                # unlike the full-inventory rejection above. Cook two new
+                # results normally; allow the peer to accept exactly one.
+                for client in (actor, peer):
+                    client.ctl("close")
+                    fixture.command(f"clear {client.name}")
+                    reset_recipe(client, gold_recipe)
+                fixture.command("tick freeze")
+                fixture.command(f"setblock {other} minecraft:air")
+                fixture.command(f"setblock {other} ironfurnaces:iron_furnace")
+                fixture.sprint(1)
+                fixture.command(f"item replace block {other} container.0 with minecraft:raw_gold 2")
+                fixture.command(f"item replace block {other} container.1 with minecraft:coal 1")
+                fixture.sprint(320)
+                fixture.slot(0, "raw_gold", 0, other)
+                fixture.slot(2, "gold_ingot", 2, other)
+                fixture.condition(f'if data block {other} {{RecipesUsed:{{"minecraft:{gold_recipe}":2}}}}')
+                for group, size in (("hotbar", 9), ("inventory", 27)):
+                    for index in range(size):
+                        item = "gold_ingot 63" if group == "hotbar" and index == 0 else "cobblestone 64"
+                        fixture.command(f"item replace entity {PEER} {group}.{index} with minecraft:{item}")
+                inventory_count(peer, "gold_ingot", 63)
+                inventory_count(peer, "cobblestone", 2240)
+                fixture.command("tick unfreeze")
+                fixture.command(f"tp {PEER} 5.5 200 4.5")
+                peer.ctl("interact", "5", "200", "2", "south")
+                peer.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                fixture.command("tick freeze")
+                partial_tick = fixture.game_time()
+                peer.ctl("click-slot", "302", "shift")
+                eventually(f'if data block {other} Items[{{Slot:2b,id:"minecraft:gold_ingot",count:1}}]')
+                inventory_count(peer, "gold_ingot", 64)
+                inventory_count(peer, "cobblestone", 2240)
+                inventory_count(actor, "gold_ingot", 0)
+                require(fixture.game_time() == partial_tick, "World advanced during partial extraction")
+                fixture.condition(f'if data entity {PEER} Inventory[{{Slot:0b,id:"minecraft:gold_ingot",count:64}}]')
+                for slot in range(1, 36):
+                    fixture.condition(
+                        f'if data entity {PEER} Inventory[{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}]')
+                fixture.condition(f"if data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                take_recipe(peer, gold_recipe, True)
+                take_recipe(actor, gold_recipe, False)
+                fixture.sprint(1)
+                fixture.condition(f"unless data block {other} {bank}")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.slot(2, "gold_ingot", 1, other)
+                peer.ctl("close")
+                fixture.command("tick unfreeze")
+                fixture.command(f"tp {ACTOR} 5.5 200 0.5")
+                actor.ctl("interact", "5", "200", "2", "north")
+                actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                actor.ctl("click-slot", "302", "shift")
+                eventually(f"unless data block {other} Items[{{Slot:2b}}]")
+                inventory_count(actor, "gold_ingot", 1)
+                fixture.command("tick freeze")
+                fixture.sprint(320)
+                fixture.slot(2, "gold_ingot", 0, other)
+                fixture.condition(f"unless data block {other} {bank}")
+                fixture.condition(f"unless data block {other} PendingExtraction")
+                fixture.condition(f"unless data block {other} FoundryRecipePlayer")
+                fixture.command("tick unfreeze")
+                inventory_count(actor, "gold_ingot", 1)
+                inventory_count(peer, "gold_ingot", 64)
+                take_recipe(actor, gold_recipe, False)
+                take_recipe(peer, gold_recipe, False)
+                result["partial_inventory_extraction"] = {
+                    "recipient": peer.name, "initial_output": 2, "first_take": 1,
+                    "remaining_output_after_first_take": 1, "second_take": 1,
+                    "duplicate_recipe_awards": 0, "subsequent_ticks": 320,
+                }
+                mark("partial_inventory_shift_click_awards_once_and_preserves_remainder")
         result.update(status="passed", simultaneous_clients=2)
     except Exception as error:
         result.update(status="failed", error=str(error))
