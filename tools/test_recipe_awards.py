@@ -139,15 +139,37 @@ def factory_awards(s):
         s.expect_slot(pos, 15, "minecraft:" + output, 1)
         s.call("click-slot", 315, "shift")
         s.call("wait", 4)
+        # Distinguish an unsuccessful click from settlement or orb pickup.
+        # Query only the fixture's public recipe count and pending count; never
+        # print whole block/player data or UUIDs from the personal runner.
+        s.expect_slot(pos, 15, "minecraft:" + output, 0)
+        require(s.call("inventory")["counts"].get("minecraft:" + output) == 1,
+                "Factory result not transferred by click")
+        bank_after_click = s.command("data get block 4 200 2 " + bank)["chat"]
+        pending_after_click = s.command("data get block 4 200 2 PendingExtraction")["chat"]
         s.call("close")
         s.sprint(200)
         s.call("wait", 4)
         xp_after = s.call("state")["player"]["xp"]["total"]
+        bank_after_ticks = s.command("data get block 4 200 2 " + bank)["chat"]
+        pending_after_ticks = s.command("data get block 4 200 2 PendingExtraction")["chat"]
+        recipe_awarded = s.command("recipe take @s " + key)["chat"] == learned
+        if xp_after - xp_before not in expected_xp:
+            # Non-mutating probe: report only whether an orb query found a
+            # nearby entity, not raw entity data. The strict 200-tick XP
+            # assertion remains unchanged, even if an orb is still present.
+            orb_reply = s.command("execute if entity @e[type=minecraft:experience_orb,distance=..8]")
+            orb_chat = orb_reply.get("chat", [])
+            print("Factory XP diagnostic:", json.dumps(dict(
+                recipe=recipe, restarts=restarts, bank_after_click=bank_after_click,
+                pending_after_click=pending_after_click, bank_after_ticks=bank_after_ticks,
+                pending_after_ticks=pending_after_ticks, recipe_awarded=recipe_awarded,
+                nearby_orb_query=orb_chat)), flush=True)
         require(xp_after - xp_before in expected_xp,
                 ("Wrong factory XP payout", recipe, xp_before, xp_after))
         s.expect_slot(pos, 15, "minecraft:" + output, 0)
         require(s.call("inventory")["counts"].get("minecraft:" + output) == 1, "Missing result")
-        require(s.command("recipe take @s " + key)["chat"] == learned, key)
+        require(recipe_awarded, key)
         s.sprint(320)
         s.call("wait", 4)
         require(s.command("recipe take @s " + key)["chat"] == absent, "Repeated award")
