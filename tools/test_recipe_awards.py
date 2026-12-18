@@ -74,6 +74,23 @@ def award(s):
                 subsequent_ticks=320)
 
 
+def factory_menu_snapshot(s):
+    """Observe the actual rendered slot IDs, not just the backing inventory."""
+    ui = s.call("ui")
+    menu = s.call("menu")
+    return dict(
+        screen=ui.get("screen"),
+        visible_machine_slots=sorted(
+            int(w["id"][5:]) for w in ui["widgets"]
+            if w.get("id", "").startswith("slot-")
+            and w["id"][5:].isdigit() and 300 <= int(w["id"][5:]) <= 318
+        ),
+        gold_output_visible=any(
+            entry.get("slot") == 315 for entry in menu["slots"]
+        ),
+    )
+
+
 def factory_awards(s):
     pos = (4, 200, 2)
     result = {}
@@ -117,6 +134,8 @@ def factory_awards(s):
             s.expect_slot(pos, 15, "minecraft:" + output, 1)
             require(s.integer(pos, "energy") == 0, "Reload changed paid factory energy")
             require(s.integer(pos, bank) == 1, "Reload lost or duplicated factory recipe bank")
+            s.expect_slot(pos, 5, "ironfurnaces:augment_factory", 1)
+            s.expect_slot(pos, 3, "ironfurnaces:augment_blasting", 1)
             require(s.call("state")["player"]["xp"]["total"] == saved_xp,
                     "Reload changed XP before extraction")
         s.command("recipe give @s " + key)
@@ -125,6 +144,7 @@ def factory_awards(s):
         require(s.command("recipe take @s " + key)["chat"] == learned, "Control failed")
         s.interact(pos, close=False)
         xp_before = s.call("state")["player"]["xp"]["total"]
+        first_menu = factory_menu_snapshot(s) if restarts else None
         # The other active lane is empty. Clicking it must leave the
         # occupied lane and the player's recipe book unchanged.
         s.call("click-slot", 316, "shift")
@@ -140,6 +160,21 @@ def factory_awards(s):
         s.call("click-slot", 315, "shift")
         s.call("wait", 4)
         # Distinguish an unsuccessful click from settlement or orb pickup.
+        # A click-slot reply only acknowledges a coordinate click on this SDK.
+        # On a failed post-restart click, compare the open screen against a
+        # fresh open after the existing 202-tick advance. Do not retry the
+        # extraction or accept a reopened menu as a pass for the original.
+        if restarts and s.slot(pos, 15) is not None:
+            failed_menu = factory_menu_snapshot(s)
+            s.interact(pos, close=False)
+            reopened_menu = factory_menu_snapshot(s)
+            print("Factory restart menu diagnostic:", json.dumps(dict(
+                initial=first_menu, failed=failed_menu, reopened=reopened_menu,
+                factory_augment_retained=s.slot(pos, 5) ==
+                    {"item": "ironfurnaces:augment_factory", "count": 1},
+                blasting_augment_retained=s.slot(pos, 3) ==
+                    {"item": "ironfurnaces:augment_blasting", "count": 1},
+            )), flush=True)
         # Query only the fixture's public recipe count and pending count; never
         # print whole block/player data or UUIDs from the personal runner.
         s.expect_slot(pos, 15, "minecraft:" + output, 0)
