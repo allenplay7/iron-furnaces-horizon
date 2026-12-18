@@ -715,8 +715,38 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # Explicit inherited pipes also preserve CLI diagnostics in the service runner.
           # The launcher uses an isolated account-free home; exclude sensitive diagnostic lines.
-          python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
-          $buildExit = $LASTEXITCODE
+          if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-cooking-award-filter') {
+            # Exercise the real installed-archive staging path, not only an unpacked source build.
+            # The exact SDK's instances::list uses HORIZON_HOME for the default Horizon instance.
+            $root = [IO.Path]::GetFullPath($env:TEST_ROOT)
+            $home = [IO.Path]::GetFullPath($env:HORIZON_HOME)
+            $expectedOwner = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+            $marker = Join-Path $root '.ironfurnaces-ci-owner'
+            if ($home -ne (Join-Path $root 'home') -or (Get-Content -LiteralPath $marker -Raw) -ne $expectedOwner) { throw 'Refusing to stage a package outside the job-owned game home' }
+            if (Test-Path -LiteralPath $home) {
+              if ((Get-Item -LiteralPath $home).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point in game home' }
+            }
+            $mods = Join-Path $home 'horizon-native-mods'
+            $enabled = Join-Path $home 'horizon-mods.txt'
+            if ((Test-Path -LiteralPath $mods) -or (Test-Path -LiteralPath $enabled)) { throw 'Expected a fresh native mod installation' }
+            $source = (Resolve-Path "dist/$env:FOUNDRY_PACKAGE").Path
+            if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Archive digest mismatch before installation' }
+            New-Item -ItemType Directory -Path $mods | Out-Null
+            $installed = Join-Path $mods 'ironfurnaces_foundry.hmod'
+            Copy-Item -LiteralPath $source -Destination $installed
+            [IO.File]::WriteAllText($enabled, "mod.ironfurnaces_foundry:true" + [Environment]::NewLine)
+            if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Installed archive digest mismatch' }
+            # No folder argument: the launcher reads and validates the enabled .hmod itself.
+            python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build --instance Horizon --version $env:HORIZON_TAG --trust-native-code
+            $buildExit = $LASTEXITCODE
+            if ($buildExit -eq 0) {
+              if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Installed archive changed during build' }
+              Write-Host "Installed archive native build passed: $env:COOKING_FILTER_SHA256"
+            }
+          } else {
+            python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
+            $buildExit = $LASTEXITCODE
+          }
           if ($buildExit -ne 0) {
             # Inspect only the managed scratch toolchain, never the user's toolchain or credentials.
             $rust = Join-Path $env:HORIZON_LAUNCHER_HOME 'rust'
