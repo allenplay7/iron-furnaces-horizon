@@ -129,16 +129,26 @@ def _automation_awards(s, x, *, first_tick):
     hopper = (x, 199, 2)
     chest = (x, 198, 2)
     coordinates = " ".join(map(str, pos))
-    recipe = "minecraft:iron_ingot_from_smelting_raw_iron"
+    # The sequential control retains iron. Gold makes the same-tick
+    # race's accumulated two-recipe payout exact.
+    material = "gold" if first_tick else "iron"
+    ingredient = "minecraft:raw_" + material
+    output = "minecraft:" + material + "_ingot"
+    recipe = "minecraft:" + material + "_ingot_from_smelting_raw_" + material
+    data = json.loads((s.args.resources / "data/minecraft/recipe" /
+                       (recipe.split(":", 1)[1] + ".json")).read_text())
+    require(data["experience"] == (1.0 if first_tick else 0.7),
+            "Unexpected pinned recipe XP")
     bank = 'RecipesUsed."' + recipe + '"'
     learned = ["Took 1 recipe(s) from FurnaceTest"]
     absent = ["No recipes could be forgotten"]
     s.setblock(hopper, "minecraft:bedrock")
     s.setblock(chest, "minecraft:chest")
     s.seed(pos, "iron", 1)
+    s.command("item replace block " + coordinates + " container.0 with " + ingredient + " 1")
     s.command("data merge block " + coordinates + " {Side0:2,AutoOutput:0}")
     s.sprint(160)
-    s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 2, output, 1)
     require(s.integer(pos, bank) == 1, "First recipe was not banked")
     s.command("gamemode survival")
     s.command("recipe give @s " + recipe)
@@ -157,7 +167,7 @@ def _automation_awards(s, x, *, first_tick):
     frozen_tick = s.numeric("time query gametime")
     s.call("click-slot", 302, "shift")
     s.call("wait", 4)
-    s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 2, output, 1)
     require(s.call("inventory")["counts"] == counts, "Rejected click changed inventory")
     s.call("close")
     if not first_tick:
@@ -173,20 +183,20 @@ def _automation_awards(s, x, *, first_tick):
         require(s.numeric("time query gametime") == frozen_tick,
                 "World advanced before first-tick hopper test")
         s.sprint(1)
-        s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
+        s.expect_slot(pos, 2, output, 0)
         first_slots = s.slots(chest) + s.slots(hopper)
         require(sum(slot["count"] for slot in first_slots if slot and
-                    slot["item"] == "minecraft:iron_ingot") == 1, first_slots)
+                    slot["item"] == output) == 1, first_slots)
         require(s.integer(pos, bank) == 1, "First-tick hopper spent recipe bank")
         require(s.command("recipe take @s " + recipe)["chat"] == absent,
                 "First-tick hopper taught recipe")
         s.sprint(39)
     else:
         s.sprint(40)
-    s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
+    s.expect_slot(pos, 2, output, 0)
     stored = s.slots(chest) + s.slots(hopper)
     require(sum(slot["count"] for slot in stored if slot and
-                slot["item"] == "minecraft:iron_ingot") == 1, stored)
+                slot["item"] == output) == 1, stored)
     require(s.command("recipe take @s " + recipe)["chat"] == absent, "Hopper taught recipe")
     require(s.integer(pos, bank) == 1, "Hopper spent the recipe bank")
     require(s.call("state")["player"]["xp"]["total"] == xp_before,
@@ -196,25 +206,35 @@ def _automation_awards(s, x, *, first_tick):
     # Cook one more item in the same furnace, then verify a successful
     # player extraction unlocks the banked recipe exactly once.
     s.setblock(hopper, "minecraft:bedrock")
-    s.command("item replace block " + coordinates + " container.0 with minecraft:raw_iron 1")
+    s.command("item replace block " + coordinates + " container.0 with " + ingredient + " 1")
     s.sprint(160)
-    s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 2, output, 1)
     require(s.integer(pos, bank) == 2, "Second recipe did not accumulate")
     s.interact(pos, close=False)
+    manual_before = s.call("state")["player"]["xp"]["total"]
+    require(manual_before == xp_before, "Automation leaked XP before manual extraction")
     s.call("click-slot", 302, "shift")
     s.call("wait", 4)
     s.call("close")
-    s.sprint(20)
-    s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
-    require(s.call("inventory")["counts"].get("minecraft:iron_ingot") == 1, "Missing manual output")
+    s.sprint(200)
+    s.call("wait", 4)
+    manual_after = s.call("state")["player"]["xp"]["total"]
+    expected_xp = (2,) if first_tick else (1, 2)
+    require(manual_after - manual_before in expected_xp,
+            ("Wrong accumulated automation XP payout", material, manual_before, manual_after))
+    s.expect_slot(pos, 2, output, 0)
+    require(s.call("inventory")["counts"].get(output) == 1, "Missing manual output")
     require(s.command("recipe take @s " + recipe)["chat"] == learned, "Manual award missing")
     s.sprint(320)
+    s.call("wait", 4)
+    require(s.call("state")["player"]["xp"]["total"] == manual_after, "Repeated automation XP payout")
     require(s.command("recipe take @s " + recipe)["chat"] == absent, "Repeated award")
-    s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
+    s.expect_slot(pos, 2, output, 0)
     return dict(recipe=recipe, rejected_click=True, hopper_output=1,
                 bank_after_hopper=1, bank_before_manual=2, manual_output=1,
                 repeated_awards=0, hopper_on_first_tick=first_tick,
                 xp_before_automation=xp_before, xp_after_automation=xp_before,
+                manual_xp=manual_after - manual_before, duplicate_xp=0,
                 same_tick_race=False)
 
 
