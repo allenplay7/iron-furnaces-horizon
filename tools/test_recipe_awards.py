@@ -26,12 +26,52 @@ def award(s):
     s.sprint(200)
     s.call("wait", 4)
     after = s.call("state")["player"]["xp"]["total"]
-    require(after > before, (before, after))
+    # Eight vanilla iron recipes at 0.7 XP each yield either five or
+    # six points, depending on the engine's fractional rounding.
+    require(after - before in (5, 6), ("Wrong iron XP payout", before, after))
     result = s.command("recipe take @s " + recipe)
     require(result["chat"] == learned, result)
-    s.sprint(40)
+    s.sprint(320)
+    s.call("wait", 4)
     require(s.command("recipe take @s " + recipe)["chat"] == absent, "Repeated award")
-    return dict(recipe=recipe, xp_before=before, xp_after=after)
+    require(s.call("state")["player"]["xp"]["total"] == after, "Repeated iron XP payout")
+
+    # Gold has an integral one-XP cooking reward, so a real eight-item
+    # batch provides an exact, non-random payout oracle in this same world.
+    gold_recipe = "minecraft:gold_ingot_from_smelting_raw_gold"
+    gold_data = json.loads((s.args.resources / "data/minecraft/recipe" /
+                            "gold_ingot_from_smelting_raw_gold.json").read_text())
+    require(gold_data["experience"] == 1.0, "Expected pinned vanilla gold recipe XP")
+    s.seed(pos, "iron", 8)
+    s.command("item replace block 4 200 2 container.0 with minecraft:raw_gold 8")
+    s.sprint(1280)
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 8)
+    require(s.integer(pos, 'RecipesUsed."' + gold_recipe + '"') == 8,
+            "Eight gold recipes were not banked")
+    s.command("recipe give @s " + gold_recipe)
+    require(s.command("recipe take @s " + gold_recipe)["chat"] == learned, "Gold recipe control failed")
+    require(s.command("recipe take @s " + gold_recipe)["chat"] == absent, "Gold recipe already known")
+    s.interact(pos, close=False)
+    gold_before = s.call("state")["player"]["xp"]["total"]
+    require(gold_before == after, "Unexpected XP before gold extraction")
+    s.call("click-slot", 302, "shift")
+    s.call("wait", 4)
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    require(s.call("inventory")["counts"].get("minecraft:gold_ingot") == 8, "Missing gold output")
+    s.call("close")
+    s.sprint(200)
+    s.call("wait", 4)
+    gold_after = s.call("state")["player"]["xp"]["total"]
+    require(gold_after - gold_before == 8, ("Wrong gold XP payout", gold_before, gold_after))
+    require(s.command("recipe take @s " + gold_recipe)["chat"] == learned, "Gold recipe not awarded")
+    s.sprint(320)
+    s.call("wait", 4)
+    require(s.call("state")["player"]["xp"]["total"] == gold_after, "Repeated gold XP payout")
+    require(s.command("recipe take @s " + gold_recipe)["chat"] == absent, "Repeated gold recipe award")
+    return dict(recipe=recipe, xp_before=before, xp_after=after,
+                iron_xp=after - before, gold_recipe=gold_recipe,
+                gold_xp=gold_after - gold_before, duplicate_xp=0,
+                subsequent_ticks=320)
 
 
 def factory_awards(s):
