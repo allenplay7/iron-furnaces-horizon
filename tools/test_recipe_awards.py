@@ -130,6 +130,19 @@ def factory_awards(s):
             s.stop()
             s.start()
             restarts += 1
+            # The previous run reported screen=playing on the first click,
+            # not a container with a missing factory slot. As in the power
+            # suite's wait_loaded helper, advance the frozen freshly loaded
+            # world and verify chunk readiness before the first interaction.
+            # No output clicks or menu reopens are used to establish readiness.
+            for _ in range(20):
+                s.call("wait", 10)
+                s.sprint(1)
+                block = s.call("block", *pos)
+                if block.get("loaded") and block.get("block") == "ironfurnaces:iron_furnace":
+                    break
+            else:
+                raise AssertionError("Restart factory chunk did not become ready")
             s.command("gamemode survival")
             s.expect_slot(pos, 15, "minecraft:" + output, 1)
             require(s.integer(pos, "energy") == 0, "Reload changed paid factory energy")
@@ -144,7 +157,19 @@ def factory_awards(s):
         require(s.command("recipe take @s " + key)["chat"] == learned, "Control failed")
         s.interact(pos, close=False)
         xp_before = s.call("state")["player"]["xp"]["total"]
-        first_menu = factory_menu_snapshot(s) if restarts else None
+        # Coordinate-click acknowledgement is not evidence that the
+        # container is open. Wait for the original interaction's rendered
+        # menu, without sending another interaction or advancing game ticks.
+        for _ in range(20):
+            first_menu = factory_menu_snapshot(s)
+            if (first_menu["screen"] == "container"
+                    and {315, 316}.issubset(first_menu["visible_machine_slots"])
+                    and first_menu["gold_output_visible"]):
+                break
+            s.call("wait", 5)
+        else:
+            raise AssertionError(("First factory interaction did not open expected menu",
+                                  restarts, first_menu))
         # The other active lane is empty. Clicking it must leave the
         # occupied lane and the player's recipe book unchanged.
         s.call("click-slot", 316, "shift")
