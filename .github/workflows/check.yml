@@ -24,6 +24,8 @@ jobs:
         run: rustup default 1.99.1
       - name: Syntax-check disposable game test harnesses
         run: python3 -m py_compile tools/smoke.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
+      - name: Test isolated Mojang input staging (offline unit tests)
+        run: python3 tools/test_fetch_ci_minecraft.py
       - name: Test typed API adapter and machine rules
         run: python3 tools/check_v3.py --source .build/horizon --test
       - uses: actions/checkout@v4

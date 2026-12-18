@@ -628,6 +628,8 @@ jobs:
           Write-Host "Verified portable Temurin 25 archive SHA-256: $actual"
       - name: Prepare pinned Minecraft inputs without account access
         run: |
+          python tools/test_fetch_ci_minecraft.py
+          if ($LASTEXITCODE -ne 0) { throw 'Offline input staging regressions failed' }
           python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Minecraft input preparation failed' }
           & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar" --java-home "$env:JAVA_HOME"
