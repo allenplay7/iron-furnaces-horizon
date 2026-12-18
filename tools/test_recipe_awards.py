@@ -102,6 +102,23 @@ def factory_awards(s):
         xp_per_recipe = data["experience"]
         require(xp_per_recipe == {"raw_iron": 0.7, "beef": 0.35, "raw_gold": 1.0}[ingredient],
                 ("Unexpected pinned factory recipe XP", recipe, xp_per_recipe))
+        # Gold is the integral XP oracle. Save the completed factory lane
+        # before any player takes it, then reload the same disposable world.
+        bank = 'RecipesUsed."' + key + '"'
+        require(s.integer(pos, bank) == 1, "Factory recipe was not banked")
+        restarts = 0
+        if ingredient == "raw_gold":
+            saved_xp = s.call("state")["player"]["xp"]["total"]
+            s.call("save")
+            s.stop()
+            s.start()
+            restarts += 1
+            s.command("gamemode survival")
+            s.expect_slot(pos, 15, "minecraft:" + output, 1)
+            require(s.integer(pos, "energy") == 0, "Reload changed paid factory energy")
+            require(s.integer(pos, bank) == 1, "Reload lost or duplicated factory recipe bank")
+            require(s.call("state")["player"]["xp"]["total"] == saved_xp,
+                    "Reload changed XP before extraction")
         s.command("recipe give @s " + key)
         learned = ["Took 1 recipe(s) from FurnaceTest"]
         absent = ["No recipes could be forgotten"]
@@ -139,7 +156,8 @@ def factory_awards(s):
         case_key = mode if ingredient != "raw_gold" else "blasting_gold"
         result[case_key] = dict(recipe=key, energy=cost, ticks=ticks, awards=1,
                                 empty_lane_awards=0, empty_lane_xp=0,
-                                collected_xp=xp_after - xp_before, duplicate_xp=0)
+                                collected_xp=xp_after - xp_before, duplicate_xp=0,
+                                bank_before_extraction=1, restarts_before_extraction=restarts)
     return result
 
 
