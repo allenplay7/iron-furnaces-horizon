@@ -719,15 +719,15 @@ jobs:
             # Exercise the real installed-archive staging path, not only an unpacked source build.
             # The exact SDK's instances::list uses HORIZON_HOME for the default Horizon instance.
             $root = [IO.Path]::GetFullPath($env:TEST_ROOT)
-            $home = [IO.Path]::GetFullPath($env:HORIZON_HOME)
+            $gameHome = [IO.Path]::GetFullPath($env:HORIZON_HOME)
             $expectedOwner = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
             $marker = Join-Path $root '.ironfurnaces-ci-owner'
-            if ($home -ne (Join-Path $root 'home') -or (Get-Content -LiteralPath $marker -Raw) -ne $expectedOwner) { throw 'Refusing to stage a package outside the job-owned game home' }
-            if (Test-Path -LiteralPath $home) {
-              if ((Get-Item -LiteralPath $home).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point in game home' }
+            if ($gameHome -ne (Join-Path $root 'home') -or (Get-Content -LiteralPath $marker -Raw) -ne $expectedOwner) { throw 'Refusing to stage a package outside the job-owned game home' }
+            if (Test-Path -LiteralPath $gameHome) {
+              if ((Get-Item -LiteralPath $gameHome).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point in game home' }
             }
-            $mods = Join-Path $home 'horizon-native-mods'
-            $enabled = Join-Path $home 'horizon-mods.txt'
+            $mods = Join-Path $gameHome 'horizon-native-mods'
+            $enabled = Join-Path $gameHome 'horizon-mods.txt'
             if ((Test-Path -LiteralPath $mods) -or (Test-Path -LiteralPath $enabled)) { throw 'Expected a fresh native mod installation' }
             $source = (Resolve-Path "dist/$env:FOUNDRY_PACKAGE").Path
             if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Archive digest mismatch before installation' }
