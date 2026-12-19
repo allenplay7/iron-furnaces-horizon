@@ -357,6 +357,61 @@ def run(args):
             "duplicate_check_ticks": 320,
             "unload_evidence": "execute unless loaded before and after sprint; not heap instrumentation",
         }
+        # Reuse the distant network only after its processing job has settled.
+        # Remove the crafting requester/provider; this tests a real import-bus
+        # pull into ME storage, not furnace push or a second crafting request.
+        s.command(f"setblock {remote_bus} minecraft:air")
+        s.command(f"setblock {remote_provider} minecraft:air")
+        s.command(f"data merge block {remote_furnace} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0,AutoInput:0,AutoOutput:0}}")
+        s.command(f"setblock {remote_provider} ae2:import_bus[facing=west]")
+        s.condition(f"if block {remote_provider} ae2:import_bus[facing=west]")
+        s.command(f'data merge block {remote_provider} {{ae2_filter:{{id:"minecraft:iron_ingot",count:1}}}}')
+        s.command(f"item replace block {remote_furnace} container.0 with minecraft:raw_iron 1")
+        s.command(f"item replace block {remote_furnace} container.1 with minecraft:coal 1")
+        s.sprint(320)
+
+        def import_blocked():
+            s.slot(0, "raw_iron", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 1, remote_furnace)
+            s.condition(f'unless data block {remote_drive} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job")
+
+        import_blocked()
+        s.stop()
+        s.start()
+        await_remote_loaded(True)
+        s.sprint(80)
+        import_blocked()
+        mark("real_import_bus_cannot_extract_on_disabled_face_across_restart")
+        # The accessible face is output-only; a nonmatching filter must still
+        # leave the actual cooked item in the furnace.
+        s.command(f'data merge block {remote_provider} {{ae2_filter:{{id:"minecraft:gold_ingot",count:1}}}}')
+        s.command(f"data merge block {remote_furnace} {{Side5:2}}")
+        s.sprint(80)
+        import_blocked()
+        mark("real_import_bus_respects_nonmatching_filter_on_output_face")
+        s.command(f'data merge block {remote_provider} {{ae2_filter:{{id:"minecraft:iron_ingot",count:1}}}}')
+        s.sprint(80)
+
+        def imported_once():
+            s.slot(0, "raw_iron", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 0, remote_furnace)
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job")
+            s.condition(f'if data block {remote_drive} Items[{{Slot:0b,id:"ae2:item_storage_cell_1k",count:1}}]')
+            data = next(line for line in s.command(f"data get block {remote_drive} Items")
+                        if "has the following block data:" in line)
+            require('a: [L; 1L]' in data and f'k: ["{KEY}"]' in data, data)
+            s.condition(f'if data block {remote_chest} Items[{{id:"minecraft:iron_ingot",count:1}}}]')
+            delivered(2)
+
+        imported_once()
+        s.stop()
+        s.start()
+        await_remote_loaded(True)
+        s.sprint(320)
+        imported_once()
+        mark("real_filtered_import_bus_pulls_one_product_and_persists_without_duplication")
+        result["import_bus_fixture"] = "actual sided pull with AutoOutput off; command-configured filters; 320-tick restart duplicate check"
         s.command(f"forceload remove {ticket}")
         result["status"] = "passed"
     finally:
