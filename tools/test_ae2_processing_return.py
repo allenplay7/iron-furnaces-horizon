@@ -401,7 +401,7 @@ def run(args):
             data = next(line for line in s.command(f"data get block {remote_drive} Items")
                         if "has the following block data:" in line)
             require('a: [L; 1L]' in data and f'k: ["{KEY}"]' in data, data)
-            s.condition(f'if data block {remote_chest} Items[{{id:"minecraft:iron_ingot",count:1}}}]')
+            s.condition(f'if data block {remote_chest} Items[{{id:"minecraft:iron_ingot",count:1}}]')
             delivered(2)
 
         imported_once()

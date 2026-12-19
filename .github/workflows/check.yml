@@ -36,7 +36,7 @@ jobs:
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
       - name: Syntax-check survival and ME integration harnesses
-        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py tools/test_recipe_awards.py
+        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py tools/test_recipe_awards.py tools/test_ae2_processing_return.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py
       - name: Build unified native package
