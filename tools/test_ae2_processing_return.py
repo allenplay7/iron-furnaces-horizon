@@ -32,10 +32,11 @@ def run(args):
         require(manifest["wasm"]["sha512"] == MODULE_SHA
                 and hashlib.sha512(archive.read("mod.wasm")).hexdigest() == MODULE_SHA,
                 "Unexpected AE2 WASM digest")
+    require(sha256(args.foundry) == FOUNDRY_SHA, "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
     mods = json.loads(args.engine.with_name("native-mods.json").read_text())["mods"]
-    require([(m["id"], m["version"], m["sha256"]) for m in mods]
-            == [("ironfurnaces_foundry", "0.3.5-dev.1", FOUNDRY_SHA)], "Unexpected native package")
+    require([(m["id"], m["version"]) for m in mods]
+            == [("ironfurnaces_foundry", "0.3.5-dev.1")], "Unexpected native package")
     s = Dedicated(args)
     folder = s.world / "horizon-mods"
     folder.mkdir()
@@ -43,6 +44,7 @@ def run(args):
     (s.world / "horizon-mods.txt").write_text("mod.ae2_horizon:true\n")
     result = dict(status="incomplete", sdk=PIN, foundry_sha256=FOUNDRY_SHA,
                   ae2_sha256=AE2_SHA, server_sha256=sha256(args.engine),
+                  native_mods=mods,
                   fixture="command-seeded pending CPU job and raw input; actual machine/provider/CPU ticks",
                   checks=[])
     mark = result["checks"].append
@@ -119,7 +121,7 @@ def run(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    for key in ("engine", "resources", "run-dir", "ae2"):
+    for key in ("engine", "resources", "run-dir", "ae2", "foundry"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     ap.add_argument("--accept-eula", action="store_true", required=True)
     run(ap.parse_args())
