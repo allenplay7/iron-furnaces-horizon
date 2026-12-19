@@ -415,7 +415,15 @@ def run(args):
         # Ordinary stock export (no crafting card), independent of the earlier
         # pattern-provider scenario. Reset the disposable cell only after
         # verifying the preceding import result; preserve the destination chest.
+        # Start with a fresh furnace: the preceding import scenario can leave
+        # both a coal stack and previously paid burn time in the reused block.
         s.command(f"setblock {remote_provider} minecraft:air")
+        s.command(f"setblock {remote_furnace} minecraft:air")
+        s.condition(f"if block {remote_furnace} minecraft:air")
+        s.command(f"setblock {remote_furnace} ironfurnaces:iron_furnace")
+        s.condition(f"if block {remote_furnace} ironfurnaces:iron_furnace")
+        for slot_index in (0, 1, 2):
+            s.condition(f"unless data block {remote_furnace} Items[{{Slot:{slot_index}b}}]")
         s.command(f"setblock {remote_provider} ae2:export_bus[facing=west]")
         s.condition(f"if block {remote_provider} ae2:export_bus[facing=west]")
         s.command(f"item replace block {remote_drive} container.0 with {cell} 1")
