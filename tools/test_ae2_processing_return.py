@@ -168,7 +168,50 @@ def run(args):
         s.condition(f"unless data block {CPU} ae2_crafting_job.tasks[0]")
         storage(True)
         mark("real_pattern_dispatch_cooks_one_item_and_waits_for_return")
+        # Fill the requesting inventory only after the real job is in flight.
+        # This isolates destination backpressure from the earlier sided-I/O rejection.
+        fillers = ",".join(
+            f'{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}'
+            for slot in range(27)
+        )
+        s.command(f"data merge block {destination} {{Items:[{fillers}]}}")
+
+        def full_destination():
+            for slot in range(27):
+                s.condition(f'if data block {destination} Items[{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}]')
+            s.condition(f'unless data block {destination} Items[{{id:"minecraft:iron_ingot"}}]')
+
+        full_destination()
         s.command(f"data merge block {POS} {{Side5:2}}")
+        for _ in range(40):
+            s.sprint(8)
+            if s.probe_condition(f'if data block {CPU} ae2_crafting_job.inventory[{{key:"{KEY}",count:1L}}]')[0]:
+                break
+
+        def blocked_delivery():
+            full_destination()
+            s.condition(f'if data block {CPU} ae2_crafting_job.inventory[{{key:"{KEY}",count:1L}}]')
+            s.condition(f"if data block {CPU} {{ae2_crafting_job:{{remaining:1}}}}")
+            s.condition(f"unless data block {CPU} ae2_crafting_job.pending")
+            s.condition(f"unless data block {CPU} ae2_crafting_job.tasks[0]")
+            s.condition(f'unless data block {PROVIDER} Items[{{id:"minecraft:iron_ingot"}}]')
+            s.slot(0, "raw_iron", 0)
+            s.slot(2, "iron_ingot", 0)
+            storage(True)
+
+        blocked_delivery()
+        s.sprint(80)
+        blocked_delivery()
+        mark("full_export_destination_retains_one_completed_product_in_cpu")
+        s.stop()
+        s.start()
+        s.sprint(80)
+        blocked_delivery()
+        mark("full_destination_and_reserved_product_survive_restart")
+        # Remove the fixture filler items while ticks are frozen; the original
+        # request must resume automatically, not be replaced with a new job.
+        s.command(f"data merge block {destination} {{Items:[]}}")
+        s.condition(f"unless data block {destination} Items[0]")
         for _ in range(40):
             s.sprint(8)
             if s.probe_condition(f"unless data block {CPU} ae2_crafting_job")[0]:
