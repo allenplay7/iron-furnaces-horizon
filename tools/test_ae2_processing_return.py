@@ -217,15 +217,17 @@ def run(args):
             if s.probe_condition(f"unless data block {CPU} ae2_crafting_job")[0]:
                 break
 
-        def delivered():
+        def delivered(expected=1):
             s.condition(f"unless data block {CPU} ae2_crafting_job")
             s.condition(f'unless data block {PROVIDER} Items[{{id:"minecraft:iron_ingot"}}]')
             s.slot(0, "raw_iron", 0)
             s.slot(2, "iron_ingot", 0)
             storage(True)
+            # Match the numeric NBT count exactly (not a substring such as 10).
+            s.condition(f'if data block {destination} Items[{{id:"minecraft:iron_ingot",count:{expected}}}]')
             data = next(line for line in s.command(f"data get block {destination} Items")
                         if "has the following block data:" in line)
-            require(data.count("minecraft:iron_ingot") == 1 and "count: 1" in data
+            require(data.count("minecraft:iron_ingot") == 1
                     and data.count("Slot:") == 1, data)
 
         delivered()
@@ -235,6 +237,36 @@ def run(args):
         s.sprint(320)
         delivered()
         mark("real_requested_processing_has_no_duplicate_after_restart")
+        # The crafting-only bus still has room and demand, but the network has
+        # no raw ingredients. Replenish only one raw item and the fixture fuel;
+        # leave the first delivered product and the same pattern/bus intact.
+        s.sprint(160)
+        delivered()
+        mark("empty_stock_retries_do_not_create_a_phantom_job_or_output")
+        s.command(f"data merge block {POS} {{Side5:1}}")
+        s.command(f"item replace block {POS} container.1 with minecraft:coal 1")
+        s.slot(1, "coal", 1)
+        s.command(f"item replace block {DRIVE} container.0 with {cell} 1")
+        s.condition(f'if data block {DRIVE} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+        s.sprint(320)
+        waiting()
+        s.slot(0, "raw_iron", 0)
+        s.slot(2, "iron_ingot", 1)
+        storage(True)
+        s.condition(f'if data block {destination} Items[{{id:"minecraft:iron_ingot",count:1}}]')
+        s.condition(f'unless data block {CPU} ae2_crafting_job.inventory[{{key:"{raw_key}"}}]')
+        mark("restocked_single_ingredient_triggers_a_second_real_processing_job")
+        s.command(f"data merge block {POS} {{Side5:2}}")
+        for _ in range(40):
+            s.sprint(8)
+            if s.probe_condition(f"unless data block {CPU} ae2_crafting_job")[0]:
+                break
+        delivered(2)
+        s.stop()
+        s.start()
+        s.sprint(320)
+        delivered(2)
+        mark("two_sequential_requests_deliver_exactly_two_products_after_restart")
         result["status"] = "passed"
     finally:
         try:
