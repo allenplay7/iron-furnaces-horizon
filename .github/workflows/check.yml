@@ -36,7 +36,7 @@ jobs:
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
       - name: Syntax-check survival and ME integration harnesses
-        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py tools/test_recipe_awards.py
+        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py tools/test_recipe_awards.py tools/test_ae2_processing_return.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py
       - name: Build unified native package
@@ -66,6 +66,8 @@ jobs:
           cargo horizon-mod build
           test -f target/horizon-mod/ironfurnaces_foundry.hmod
           cargo horizon-mod check target/horizon-mod/ironfurnaces_foundry.hmod
+          # Check the exact deterministic archive used by the gameplay jobs as well.
+          cargo horizon-mod check "$GITHUB_WORKSPACE/dist/ironfurnaces_foundry-0.3.5-dev.1.hmod"
       - name: Check all native compatibility targets in the signed SDK index
         run: |
           pin=$(git -C .build/horizon rev-parse HEAD)
@@ -108,11 +110,27 @@ jobs:
           cp dist/ironfurnaces_foundry-0.3.5-dev.1.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
           cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.1.hmod.sha256
-      - name: Save the SDK-verified package for launcher testing
+      - name: Save SDK CLI output (check-only, not the gameplay archive)
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.1-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.1-sdk-cli-check-only
           path: release-candidate/
+          if-no-files-found: error
+      - name: Stage the exact deterministic gameplay archive
+        run: |
+          set -euo pipefail
+          package=ironfurnaces_foundry-0.3.5-dev.1.hmod
+          (cd dist && sha256sum -c "$package.sha256")
+          mkdir -p gameplay-package
+          cp "dist/$package" "gameplay-package/$package"
+          cp "dist/$package.sha256" gameplay-package/SHA256SUMS
+          (cd gameplay-package && sha256sum -c SHA256SUMS)
+          cmp "dist/$package" "gameplay-package/$package"
+      - name: Save deterministic gameplay-format package (requires separate runtime evidence)
+        uses: actions/upload-artifact@v4
+        with:
+          name: iron-furnaces-foundry-0.3.5-dev.1-gameplay-package
+          path: gameplay-package/
           if-no-files-found: error
       # Full game tests need the matching SDK and privately prepared Minecraft resources.
       # This workflow deliberately claims source/content checks only.
