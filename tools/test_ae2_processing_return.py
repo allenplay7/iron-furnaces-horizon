@@ -496,6 +496,119 @@ def run(args):
         mark("stock_exported_input_cooks_once_without_phantom_job_or_duplicate")
         result["stock_export_fixture"] = "ordinary stock export, command-configured filters, fuel inserted after input persistence check; actual transfer and cooking"
         s.command(f"forceload remove {ticket}")
+        # Two distinct CPU clusters, two providers and two real export
+        # requests on one powered ME network. Hold both machine output faces
+        # closed until both independently planned jobs are waiting.
+        concurrent_ticket = "4200 4200"
+        fa, pa, db, pb, fb = ("4200 200 4200", "4201 200 4200", "4202 200 4200",
+                               "4203 200 4200", "4204 200 4200")
+        ca, power, cb = "4201 200 4199", "4202 200 4199", "4203 200 4199"
+        ba, bb = "4201 200 4201", "4203 200 4201"
+        da, dest_b = "4201 200 4202", "4203 200 4202"
+        gold_key = "minecraft:gold_ingot|0|0|"
+        raw_gold_key = "minecraft:raw_gold|0|0|"
+
+        def await_concurrent_loaded():
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if s.probe_condition(f"if loaded {fa}")[0]:
+                    return
+                time.sleep(.20)
+            raise AssertionError("Concurrent AE2 fixture chunk did not load")
+
+        s.command(f"forceload add {concurrent_ticket}")
+        await_concurrent_loaded()
+        s.command("fill 4200 199 4199 4204 199 4202 minecraft:stone")
+        for pos, block in ((fa, "ironfurnaces:iron_furnace"), (fb, "ironfurnaces:iron_furnace"),
+                           (pa, "ae2:pattern_provider"), (pb, "ae2:pattern_provider"),
+                           (db, "ae2:drive"), (power, "ae2:creative_energy_cell"),
+                           (ca, "ae2:1k_crafting_storage"), (cb, "ae2:1k_crafting_storage"),
+                           (da, "minecraft:chest"), (dest_b, "minecraft:chest"),
+                           (ba, "ae2:export_bus[facing=south]"), (bb, "ae2:export_bus[facing=south]")):
+            s.command(f"setblock {pos} {block}")
+            s.condition(f"if block {pos} {block}")
+        s.sprint(20)
+        for furnace, face in ((fa, 5), (fb, 4)):
+            s.command(f"item replace block {furnace} container.1 with minecraft:coal 1")
+            sides = ",".join(f"Side{i}:{int(i == face)}" for i in range(6))
+            s.command(f"data merge block {furnace} {{{sides},AutoInput:0,AutoOutput:1}}")
+        gold_pattern = pattern.replace("minecraft:raw_iron", "minecraft:raw_gold").replace("minecraft:iron_ingot", "minecraft:gold_ingot")
+        s.command(f"item replace block {pa} container.0 with {pattern} 1")
+        s.command(f"item replace block {pb} container.0 with {gold_pattern} 1")
+        two_items = f'ae2:item_storage_cell_1k[minecraft:custom_data={{"ae2:cell":{{k:["{raw_gold_key}","{raw_key}"],a:[L;1L,1L]}}}}]'
+        s.command(f"item replace block {db} container.0 with {two_items} 1")
+        for bus, product in ((ba, "iron_ingot"), (bb, "gold_ingot")):
+            s.command(f'data merge block {bus} {{ae2_filter:{{id:"minecraft:{product}",count:1}},ae2_bus_settings:{{cards:["ae2:crafting_card"],craft_only:1b}}}}')
+        s.sprint(320)
+
+        # Assignment order is not part of the contract. Resolve by distinct
+        # pending output keys, and require two separate persisted job holders.
+        iron_cpu = next((cpu for cpu in (ca, cb)
+                         if s.probe_condition(f'if data block {cpu} ae2_crafting_job.pending[{{key:"{KEY}",count:1L}}]')[0]), None)
+        require(iron_cpu is not None, "No real iron processing job waiting")
+        gold_cpu = cb if iron_cpu == ca else ca
+
+        def concurrent_waiting(cpu, key, furnace, raw, product, destination):
+            s.condition(f'if data block {cpu} ae2_crafting_job.pending[{{key:"{key}",count:1L}}]')
+            s.condition(f"unless data block {cpu} ae2_crafting_job.tasks[0]")
+            s.slot(0, raw, 0, furnace)
+            s.slot(2, product, 1, furnace)
+            s.condition(f"unless data block {destination} Items[0]")
+
+        def concurrent_storage_empty():
+            s.condition(f'if data block {db} Items[{{Slot:0b,id:"ae2:item_storage_cell_1k",count:1}}]')
+            s.condition(f'unless data block {db} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+
+        def both_waiting():
+            concurrent_waiting(iron_cpu, KEY, fa, "raw_iron", "iron_ingot", da)
+            concurrent_waiting(gold_cpu, gold_key, fb, "raw_gold", "gold_ingot", dest_b)
+            concurrent_storage_empty()
+
+        both_waiting()
+        s.stop()
+        s.start()
+        await_concurrent_loaded()
+        s.sprint(80)
+        both_waiting()
+        mark("two_real_cpu_jobs_wait_for_distinct_products_across_restart")
+
+        def one_delivered(cpu, provider, furnace, raw, product, destination):
+            s.condition(f"unless data block {cpu} ae2_crafting_job")
+            s.condition(f'unless data block {provider} Items[{{id:"minecraft:{product}"}}]')
+            s.slot(0, raw, 0, furnace)
+            s.slot(2, product, 0, furnace)
+            s.condition(f'if data block {destination} Items[{{id:"minecraft:{product}",count:1}}]')
+            data = next(line for line in s.command(f"data get block {destination} Items")
+                        if "has the following block data:" in line)
+            require(data.count(f"minecraft:{product}") == 1 and data.count("Slot:") == 1, data)
+
+        s.command(f"data merge block {fa} {{Side5:2}}")
+        s.sprint(320)
+        one_delivered(iron_cpu, pa, fa, "raw_iron", "iron_ingot", da)
+        concurrent_waiting(gold_cpu, gold_key, fb, "raw_gold", "gold_ingot", dest_b)
+        concurrent_storage_empty()
+        mark("first_cpu_settles_without_consuming_second_cpu_pending_return")
+        s.command(f"data merge block {fb} {{Side4:2}}")
+        s.sprint(320)
+
+        def both_delivered():
+            one_delivered(iron_cpu, pa, fa, "raw_iron", "iron_ingot", da)
+            one_delivered(gold_cpu, pb, fb, "raw_gold", "gold_ingot", dest_b)
+            concurrent_storage_empty()
+
+        both_delivered()
+        s.stop()
+        s.start()
+        await_concurrent_loaded()
+        s.sprint(320)
+        both_delivered()
+        mark("two_concurrent_cpu_requests_deliver_one_each_without_cross_delivery_or_duplicate")
+        result["concurrent_cpu_fixture"] = {
+            "iron_cpu": iron_cpu, "gold_cpu": gold_cpu,
+            "separate_clusters": True, "duplicate_check_ticks": 320,
+            "configuration": "command-configured patterns and filters; actual concurrent requests, dispatch, return and settlement",
+        }
+        s.command(f"forceload remove {concurrent_ticket}")
         result["status"] = "passed"
     finally:
         try:
