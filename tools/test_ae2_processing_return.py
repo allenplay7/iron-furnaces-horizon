@@ -1,7 +1,7 @@
-"""Hosted-only real AE2 processing return regression with a seeded pending CPU job.
+"""Hosted-only real AE2 return and export-request processing regressions.
 
-No pattern request or input dispatch is claimed: setup injects the pending job
-and raw material, then the real furnace, provider and CPU must settle it.
+First scenario seeds a pending job; second configures a pattern, stock and
+crafting export bus, then requires actual planning and dispatch.
 AE2 preview.8 is used unchanged; no external code or assets are redistributed.
 """
 import argparse
@@ -111,6 +111,87 @@ def run(args):
         s.sprint(320)
         settled()
         mark("restart_and_320_ticks_no_duplicate")
+        # New request: only configure pattern, stock and export bus, not a CPU job.
+        export_bus, destination = "6 200 3", "6 200 4"
+        raw_key = "minecraft:raw_iron|0|0|"
+        result["dispatch_fixture"] = "command-configured pattern and storage, real export request and dispatch"
+        s.command(f"setblock {POS} minecraft:air")
+        s.command(f"setblock {POS} ironfurnaces:iron_furnace")
+        s.condition(f"if block {POS} ironfurnaces:iron_furnace")
+        s.command(f"item replace block {POS} container.1 with minecraft:coal 1")
+        s.command(f"data merge block {POS} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0,AutoInput:0,AutoOutput:1}}")
+        s.slot(0, "raw_iron", 0)
+        s.slot(2, "iron_ingot", 0)
+        s.condition(f"unless data block {CPU} ae2_crafting_job")
+        grid = ",".join(['{id:"minecraft:raw_iron",count:1}'] + ["{}"] * 8)
+        outputs = ",".join(['{id:"minecraft:iron_ingot",count:1}'] + ["{}"] * 2)
+        pattern = f"ae2:processing_pattern[minecraft:custom_data={{ae2_pattern:{{grid:[{grid}],outputs:[{outputs}]}}}}]"
+        s.command(f"item replace block {PROVIDER} container.0 with {pattern} 1")
+        s.condition(f'if data block {PROVIDER} Items[{{Slot:0b,id:"ae2:processing_pattern",count:1}}]')
+        cell = f'ae2:item_storage_cell_1k[minecraft:custom_data={{"ae2:cell":{{k:["{raw_key}"],a:[L;1L]}}}}]'
+        s.command(f"item replace block {DRIVE} container.0 with {cell} 1")
+        s.condition(f'if data block {DRIVE} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+        s.command(f"setblock {destination} minecraft:chest")
+        s.command(f"setblock {export_bus} ae2:export_bus[facing=south]")
+        s.condition(f"if block {export_bus} ae2:export_bus[facing=south]")
+        s.command(f'data merge block {export_bus} {{ae2_filter:{{id:"minecraft:iron_ingot",count:1}},ae2_bus_settings:{{cards:["ae2:crafting_card"],craft_only:1b}}}}')
+        for _ in range(40):
+            s.sprint(8)
+            if s.probe_condition(f"if data block {CPU} ae2_crafting_job")[0]:
+                break
+
+        def blocked_dispatch():
+            s.condition(f'if data block {CPU} ae2_crafting_job.inventory[{{key:"{raw_key}",count:1L}}]')
+            s.condition(f"if data block {CPU} ae2_crafting_job.tasks[0]")
+            s.condition(f"unless data block {CPU} ae2_crafting_job.pending")
+            storage(True)
+            s.slot(0, "raw_iron", 0)
+            s.slot(2, "iron_ingot", 0)
+            s.condition(f'unless data block {destination} Items[{{id:"minecraft:iron_ingot"}}]')
+
+        blocked_dispatch()
+        s.sprint(80)
+        blocked_dispatch()
+        mark("real_export_request_reserves_one_input_but_disabled_side_rejects_dispatch")
+        s.stop()
+        s.start()
+        s.sprint(40)
+        blocked_dispatch()
+        mark("blocked_dispatch_survives_restart_without_consuming_reserved_input")
+        # Input-only east face permits dispatch but prevents product return.
+        s.command(f"data merge block {POS} {{Side5:1}}")
+        s.sprint(320)
+        s.slot(0, "raw_iron", 0)
+        s.slot(2, "iron_ingot", 1)
+        waiting()
+        s.condition(f'unless data block {CPU} ae2_crafting_job.inventory[{{key:"{raw_key}"}}]')
+        s.condition(f"unless data block {CPU} ae2_crafting_job.tasks[0]")
+        storage(True)
+        mark("real_pattern_dispatch_cooks_one_item_and_waits_for_return")
+        s.command(f"data merge block {POS} {{Side5:2}}")
+        for _ in range(40):
+            s.sprint(8)
+            if s.probe_condition(f"unless data block {CPU} ae2_crafting_job")[0]:
+                break
+
+        def delivered():
+            s.condition(f"unless data block {CPU} ae2_crafting_job")
+            s.condition(f'unless data block {PROVIDER} Items[{{id:"minecraft:iron_ingot"}}]')
+            s.slot(0, "raw_iron", 0)
+            s.slot(2, "iron_ingot", 0)
+            storage(True)
+            data = next(line for line in s.command(f"data get block {destination} Items")
+                        if "has the following block data:" in line)
+            require(data.count("minecraft:iron_ingot") == 1 and "count: 1" in data
+                    and data.count("Slot:") == 1, data)
+
+        delivered()
+        mark("real_provider_return_delivers_to_requesting_export_bus")
+        s.stop()
+        s.start()
+        s.sprint(320)
+        delivered()
+        mark("real_requested_processing_has_no_duplicate_after_restart")
         result["status"] = "passed"
     finally:
         try:
