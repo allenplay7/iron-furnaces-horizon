@@ -412,6 +412,81 @@ def run(args):
         imported_once()
         mark("real_filtered_import_bus_pulls_one_product_and_persists_without_duplication")
         result["import_bus_fixture"] = "actual sided pull with AutoOutput off; command-configured filters; 320-tick restart duplicate check"
+        # Ordinary stock export (no crafting card), independent of the earlier
+        # pattern-provider scenario. Reset the disposable cell only after
+        # verifying the preceding import result; preserve the destination chest.
+        s.command(f"setblock {remote_provider} minecraft:air")
+        s.command(f"setblock {remote_provider} ae2:export_bus[facing=west]")
+        s.condition(f"if block {remote_provider} ae2:export_bus[facing=west]")
+        s.command(f"item replace block {remote_drive} container.0 with {cell} 1")
+        s.command(f"data merge block {remote_furnace} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0,AutoInput:0,AutoOutput:0}}")
+        s.command(f'data merge block {remote_provider} {{ae2_filter:{{id:"minecraft:raw_iron",count:1}}}}')
+        s.slot(1, "coal", 0, remote_furnace)
+
+        def stock_export_blocked():
+            s.slot(0, "raw_iron", 0, remote_furnace)
+            s.slot(1, "coal", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 0, remote_furnace)
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job")
+            s.condition(f'if data block {remote_drive} Items[{{Slot:0b,id:"ae2:item_storage_cell_1k",count:1}}]')
+            data = next(line for line in s.command(f"data get block {remote_drive} Items")
+                        if "has the following block data:" in line)
+            require('a: [L; 1L]' in data and f'k: ["{raw_key}"]' in data, data)
+
+        s.sprint(80)
+        stock_export_blocked()
+        s.command(f"data merge block {remote_furnace} {{Side5:2}}")
+        s.sprint(80)
+        stock_export_blocked()
+        s.stop()
+        s.start()
+        await_remote_loaded(True)
+        s.sprint(80)
+        stock_export_blocked()
+        mark("real_stock_export_rejects_disabled_and_output_only_faces_across_restart")
+        # An input face is now available, but the filter does not match stock.
+        s.command(f'data merge block {remote_provider} {{ae2_filter:{{id:"minecraft:raw_gold",count:1}}}}')
+        s.command(f"data merge block {remote_furnace} {{Side5:1}}")
+        s.sprint(80)
+        stock_export_blocked()
+        mark("real_stock_export_respects_nonmatching_filter_on_input_face")
+        s.command(f'data merge block {remote_provider} {{ae2_filter:{{id:"minecraft:raw_iron",count:1}}}}')
+        s.sprint(80)
+
+        def stock_exported_once():
+            s.slot(0, "raw_iron", 1, remote_furnace)
+            s.slot(1, "coal", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 0, remote_furnace)
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job")
+            s.condition(f'if data block {remote_drive} Items[{{Slot:0b,id:"ae2:item_storage_cell_1k",count:1}}]')
+            s.condition(f'unless data block {remote_drive} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+
+        stock_exported_once()
+        s.stop()
+        s.start()
+        await_remote_loaded(True)
+        s.sprint(80)
+        stock_exported_once()
+        mark("real_stock_export_inserts_one_input_and_debits_storage_once_across_restart")
+        s.command(f"item replace block {remote_furnace} container.1 with minecraft:coal 1")
+        s.sprint(320)
+
+        def stock_cooked_once():
+            s.slot(0, "raw_iron", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 1, remote_furnace)
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job")
+            s.condition(f'unless data block {remote_drive} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+            s.condition(f'if data block {remote_chest} Items[{{id:"minecraft:iron_ingot",count:1}}]')
+            delivered(2)
+
+        stock_cooked_once()
+        s.stop()
+        s.start()
+        await_remote_loaded(True)
+        s.sprint(320)
+        stock_cooked_once()
+        mark("stock_exported_input_cooks_once_without_phantom_job_or_duplicate")
+        result["stock_export_fixture"] = "ordinary stock export, command-configured filters, fuel inserted after input persistence check; actual transfer and cooking"
         s.command(f"forceload remove {ticket}")
         result["status"] = "passed"
     finally:
