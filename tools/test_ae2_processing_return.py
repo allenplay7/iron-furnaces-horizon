@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import shutil
 import tomllib
+import time
 import zipfile
 
 from smoke import require
@@ -267,6 +268,96 @@ def run(args):
         s.sprint(320)
         delivered(2)
         mark("two_sequential_requests_deliver_exactly_two_products_after_restart")
+        # A separate, distant network: neither the origin fixture nor spawn
+        # tickets should keep its chunk loaded. Keep all six blocks in one chunk.
+        remote_furnace, remote_provider, remote_drive = "4100 200 4100", "4101 200 4100", "4102 200 4100"
+        remote_cpu, remote_power = "4103 200 4100", "4102 200 4099"
+        remote_bus, remote_chest = "4102 200 4101", "4102 200 4102"
+        ticket = "4100 4100"
+        def await_remote_loaded(expected):
+            expression = ("if" if expected else "unless") + " loaded " + remote_furnace
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                observed, response = s.probe_condition(expression)
+                if observed:
+                    return
+                time.sleep(.20)
+            raise AssertionError(("Remote AE2 chunk loaded state", expected, response))
+
+        s.command(f"forceload add {ticket}")
+        await_remote_loaded(True)
+        s.command("fill 4099 199 4099 4104 199 4103 minecraft:stone")
+        for pos, block in ((remote_furnace, "ironfurnaces:iron_furnace"),
+                           (remote_provider, "ae2:pattern_provider"),
+                           (remote_drive, "ae2:drive"),
+                           (remote_cpu, "ae2:1k_crafting_storage"),
+                           (remote_power, "ae2:creative_energy_cell"),
+                           (remote_chest, "minecraft:chest"),
+                           (remote_bus, "ae2:export_bus[facing=south]")):
+            s.command(f"setblock {pos} {block}")
+            s.condition(f"if block {pos} {block}")
+        s.sprint(20)
+        s.command(f"item replace block {remote_furnace} container.1 with minecraft:coal 1")
+        s.command(f"data merge block {remote_furnace} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:1,AutoInput:0,AutoOutput:1}}")
+        s.command(f"item replace block {remote_provider} container.0 with {pattern} 1")
+        s.command(f"item replace block {remote_drive} container.0 with {cell} 1")
+        s.command(f'data merge block {remote_bus} {{ae2_filter:{{id:"minecraft:iron_ingot",count:1}},ae2_bus_settings:{{cards:["ae2:crafting_card"],craft_only:1b}}}}')
+        s.sprint(320)
+
+        def remote_pending():
+            s.condition(f'if data block {remote_cpu} ae2_crafting_job.pending[{{key:"{KEY}",count:1L}}]')
+            s.condition(f'unless data block {remote_cpu} ae2_crafting_job.inventory[{{key:"{raw_key}"}}]')
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job.tasks[0]")
+            s.slot(0, "raw_iron", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 1, remote_furnace)
+            s.condition(f'if data block {remote_drive} Items[{{Slot:0b,id:"ae2:item_storage_cell_1k",count:1}}]')
+            s.condition(f'unless data block {remote_drive} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+            s.condition(f"unless data block {remote_chest} Items[0]")
+
+        remote_pending()
+        before = s.game_time()
+        s.command(f"forceload remove {ticket}")
+        await_remote_loaded(False)
+        require(s.game_time() == before, "Clock advanced during remote AE2 ticket removal")
+        s.sprint(320)
+        s.condition(f"unless loaded {remote_furnace}")
+        before = s.game_time()
+        s.command(f"forceload add {ticket}")
+        await_remote_loaded(True)
+        require(s.game_time() == before, "Clock advanced during remote AE2 ticket reacquisition")
+        remote_pending()
+        mark("actual_remote_chunk_eviction_preserves_pending_job_and_cooked_output")
+        s.command(f"data merge block {remote_furnace} {{Side5:2}}")
+        for _ in range(40):
+            s.sprint(8)
+            if s.probe_condition(f"unless data block {remote_cpu} ae2_crafting_job")[0]:
+                break
+
+        def remote_delivered():
+            s.condition(f"unless data block {remote_cpu} ae2_crafting_job")
+            s.condition(f'unless data block {remote_provider} Items[{{id:"minecraft:iron_ingot"}}]')
+            s.slot(0, "raw_iron", 0, remote_furnace)
+            s.slot(2, "iron_ingot", 0, remote_furnace)
+            s.condition(f'unless data block {remote_drive} Items[{{Slot:0b}}].components."minecraft:custom_data"."ae2:cell"')
+            s.condition(f'if data block {remote_chest} Items[{{id:"minecraft:iron_ingot",count:1}}]')
+            data = next(line for line in s.command(f"data get block {remote_chest} Items")
+                        if "has the following block data:" in line)
+            require(data.count("minecraft:iron_ingot") == 1 and data.count("Slot:") == 1, data)
+            delivered(2)
+
+        remote_delivered()
+        s.stop()
+        s.start()
+        await_remote_loaded(True)
+        s.sprint(320)
+        remote_delivered()
+        mark("remote_job_completes_once_after_chunk_reload_and_server_restart")
+        result["remote_chunk_fixture"] = {
+            "position": remote_furnace, "unloaded_ticks": 320,
+            "duplicate_check_ticks": 320,
+            "unload_evidence": "execute unless loaded before and after sprint; not heap instrumentation",
+        }
+        s.command(f"forceload remove {ticket}")
         result["status"] = "passed"
     finally:
         try:
