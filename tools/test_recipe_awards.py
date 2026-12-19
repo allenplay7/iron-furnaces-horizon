@@ -68,10 +68,68 @@ def award(s):
     s.call("wait", 4)
     require(s.call("state")["player"]["xp"]["total"] == gold_after, "Repeated gold XP payout")
     require(s.command("recipe take @s " + gold_recipe)["chat"] == absent, "Repeated gold recipe award")
+    mixed_bank = stale_bank_awards(s)
     return dict(recipe=recipe, xp_before=before, xp_after=after,
                 iron_xp=after - before, gold_recipe=gold_recipe,
                 gold_xp=gold_after - gold_before, duplicate_xp=0,
-                subsequent_ticks=320)
+                subsequent_ticks=320, mixed_bank=mixed_bank)
+
+
+def stale_bank_awards(s):
+    """Integrated-client counterpart to the dedicated mixed-bank fixture."""
+    pos = (4, 200, 2)
+    gold = "minecraft:gold_ingot_from_smelting_raw_gold"
+    crafting = "minecraft:crafting_table"
+    missing = "foundry_qa:missing_recipe"
+    learned = ["Took 1 recipe(s) from FurnaceTest"]
+    absent = ["No recipes could be forgotten"]
+    s.seed(pos, "iron", 1)
+    s.command("item replace block 4 200 2 container.0 with minecraft:raw_gold 1")
+    s.sprint(160)
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
+    require(s.integer(pos, 'RecipesUsed."' + gold + '"') == 1,
+            "Real gold output must have a banked recipe before injection")
+    # Simulate IDs left over after a datapack changes. Keep the actual cooked
+    # result and its legitimate recipe; inject only the two stale entries.
+    s.command('data merge block 4 200 2 {RecipesUsed:{"minecraft:crafting_table":1,'
+              '"foundry_qa:missing_recipe":1}}')
+    for key in (gold, crafting, missing):
+        require(s.integer(pos, 'RecipesUsed."' + key + '"') == 1,
+                ("Mixed bank was not established", key))
+    s.command("gamemode survival")
+    for key in (gold, crafting):
+        s.command("recipe give @s " + key)
+        require(s.command("recipe take @s " + key)["chat"] == learned,
+                ("Recipe positive control failed", key))
+        require(s.command("recipe take @s " + key)["chat"] == absent,
+                ("Recipe already known", key))
+    s.interact(pos, close=False)
+    before = s.call("state")["player"]["xp"]["total"]
+    s.call("click-slot", 302, "shift")
+    s.call("wait", 4)
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    require(s.call("inventory")["counts"].get("minecraft:gold_ingot") == 1,
+            "Mixed-bank output did not transfer exactly once")
+    s.call("close")
+    s.sprint(200)
+    s.call("wait", 4)
+    after = s.call("state")["player"]["xp"]["total"]
+    require(after - before == 1, ("Mixed bank changed gold XP", before, after))
+    require(s.command("recipe take @s " + gold)["chat"] == learned,
+            "Mixed bank suppressed the legitimate recipe")
+    require(s.command("recipe take @s " + crafting)["chat"] == absent,
+            "Stale crafting recipe was incorrectly awarded")
+    s.sprint(320)
+    s.call("wait", 4)
+    require(s.call("state")["player"]["xp"]["total"] == after,
+            "Mixed bank repaid XP")
+    for key in (gold, crafting):
+        require(s.command("recipe take @s " + key)["chat"] == absent,
+                ("Mixed bank repeated a recipe award", key))
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    return dict(real_recipe=gold, stale_crafting=crafting, missing_id=missing,
+                output=1, collected_xp=after - before, duplicate_xp=0,
+                stale_crafting_awarded=False, subsequent_ticks=320)
 
 
 def factory_menu_snapshot(s):

@@ -232,7 +232,7 @@ fn confirmed_recipe_take(
         Tag::Int(before));
     e.nbt.insert("FoundryRecipePlayer".into(),
         Tag::String(player_id.as_str().into()));
-    let recipes: Vec<String> = match e.nbt.get(&"RecipesUsed".into()) {
+    let mut recipes: Vec<String> = match e.nbt.get(&"RecipesUsed".into()) {
         Some(Tag::Compound(used)) => used.iter()
             .filter_map(|(id, n)| match n {
                 Tag::Int(n) if *n > 0 => Some(id.to_string_lossy()),
@@ -242,6 +242,14 @@ fn confirmed_recipe_take(
         _ => Vec::new(),
     };
     game.world.modified.insert((x >> 4, z >> 4));
+    // A saved recipe ID may now refer to another recipe type after a
+    // datapack reload. Match the same live cooking types as award_experience.
+    // Keep the bank untouched for its exactly-once XP settlement on tick.
+    recipes.retain(|id| {
+        ["minecraft:smelting", "minecraft:blasting", "minecraft:smoking"]
+            .into_iter()
+            .any(|kind| game.recipes_of_type(kind).iter().any(|recipe| recipe.id.as_str() == id.as_str()))
+    });
     let Some(recipient) = game.player(player) else { return; };
     let ids: Vec<_> = recipes.iter().map(String::as_str).collect();
     if !ids.is_empty() && recipient.award_recipes(game, &ids).is_none() {
