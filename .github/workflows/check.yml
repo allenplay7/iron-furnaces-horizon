@@ -57,6 +57,15 @@ jobs:
           PY
       - name: Use Horizon's pinned Rust
         run: rustup default 1.99.1
+      - name: Check explicit gameplay SDK selection (offline)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools env -u HORIZON_PIN python3 -c 'from test_dedicated import PIN; assert PIN == "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"'
+          PYTHONPATH=tools HORIZON_PIN=c666da0ce8ba97d5542e9d321d40f9df10455e29 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "c666da0ce8ba97d5542e9d321d40f9df10455e29"'
+          if PYTHONPATH=tools HORIZON_PIN=invalid python3 -c 'import test_dedicated'; then
+            echo 'Unexpected acceptance of unsupported SDK pin' >&2
+            exit 1
+          fi
       - name: Syntax-check disposable game test harnesses
         run: python3 -m py_compile tools/smoke.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
       - name: Test isolated Mojang input staging (offline unit tests)
