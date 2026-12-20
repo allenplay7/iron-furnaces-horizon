@@ -6,6 +6,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import tempfile
 from urllib.parse import urlparse
 
 HOSTS = {"piston-meta.mojang.com", "piston-data.mojang.com",
@@ -20,14 +21,22 @@ def fetch(url, sha1, path):
     if not re.fullmatch(r"[0-9a-f]{40}", sha1):
         raise ValueError("Invalid input digest")
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".partial")
-    subprocess.run(["curl", "-fsS", "--retry", "3", "--connect-timeout", "15",
-                    "--max-time", "300", "--proto", "=https", url, "-o", str(temp)],
-                   check=True)
-    with temp.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha1").hexdigest() != sha1:
+    # Each worker owns a fresh staging directory on the destination volume.
+    # Pass a short relative output name to curl instead of a shared absolute
+    # .partial path. Never publish a file until its pinned digest is verified.
+    with tempfile.TemporaryDirectory(prefix=".fetch-", dir=path.parent) as stage:
+        temp = Path(stage) / "payload"
+        subprocess.run(["curl", "-fsS", "--retry", "3", "--connect-timeout", "15",
+                        "--max-time", "300", "--proto", "=https", url, "-o", temp.name],
+                       cwd=stage, check=True)
+        try:
+            with temp.open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha1").hexdigest()
+        except FileNotFoundError as exc:
+            raise RuntimeError(f"curl returned success but staged input is missing: {path.name}") from exc
+        if actual != sha1:
             raise ValueError(f"SHA-1 mismatch for {path.name}")
-    temp.replace(path)
+        temp.replace(path)
 
 
 def main():

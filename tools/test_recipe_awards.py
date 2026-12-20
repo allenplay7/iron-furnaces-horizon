@@ -1,5 +1,6 @@
 """Verify that a result-slot extraction teaches the actual recipe to the player."""
 import json
+import re
 
 from smoke import CASES, main, require
 
@@ -68,10 +69,200 @@ def award(s):
     s.call("wait", 4)
     require(s.call("state")["player"]["xp"]["total"] == gold_after, "Repeated gold XP payout")
     require(s.command("recipe take @s " + gold_recipe)["chat"] == absent, "Repeated gold recipe award")
+    mixed_bank = stale_bank_awards(s)
     return dict(recipe=recipe, xp_before=before, xp_after=after,
                 iron_xp=after - before, gold_recipe=gold_recipe,
                 gold_xp=gold_after - gold_before, duplicate_xp=0,
-                subsequent_ticks=320)
+                subsequent_ticks=320, mixed_bank=mixed_bank)
+
+
+def mixed_bank_observation(s, pos, inventory):
+    """Read-only, fixture-only diagnostics; never emit raw player or menu data."""
+    def count_condition(command):
+        try:
+            chat = s.command(command).get("chat", [])
+        except RuntimeError:
+            return None
+        for line in reversed(chat):
+            match = re.fullmatch(r"Test passed, count: ([0-9]+)", line)
+            if match:
+                return int(match.group(1))
+            if line == "Test failed":
+                return 0
+        return None
+
+    def gold_count(slot):
+        return slot["count"] if slot and slot["item"] == "minecraft:gold_ingot" else 0
+
+    # Compare the control inventory with the host command's item count.
+    # The entity predicate also detects nearby dropped gold from earlier steps.
+    # The pinned control endpoint counts the cursor (carried) together with
+    # actual inventory slots. Keep that distinction and the exact location
+    # of each reported gold stack without logging other items or components.
+    locations = []
+    for section in ("hotbar", "main", "armor"):
+        for slot in inventory[section]:
+            if gold_count(slot):
+                locations.append(dict(section=section, slot=slot["slot"],
+                                      count=gold_count(slot)))
+    for section in ("offhand", "carried"):
+        stack = inventory[section]
+        if gold_count(stack):
+            locations.append(dict(section=section, count=gold_count(stack)))
+    result = dict(
+        client_gold=inventory["counts"].get("minecraft:gold_ingot", 0),
+        client_gold_locations=locations,
+        command_gold=count_condition(
+            "execute if items entity @s container.* minecraft:gold_ingot"),
+        nearby_gold_entities=count_condition(
+            'execute if entity @e[type=minecraft:item,distance=..8,'
+            'nbt={Item:{id:"minecraft:gold_ingot"}}]'),
+        furnace_gold=gold_count(s.slot(pos, 2)),
+    )
+    try:
+        ui = s.call("ui")
+        result["screen"] = ui.get("screen")
+        result["output_widget_visible"] = any(
+            widget.get("id") == "slot-302" for widget in ui.get("widgets", []))
+    except RuntimeError:
+        result["screen"] = "unavailable"
+    return result
+
+
+def mixed_bank_persistence(s, pos):
+    """Failure-only checks: distinguish a menu ghost from saved duplicate gold."""
+    observations = {}
+    def capture(label):
+        inventory = s.call("inventory")
+        snapshot = mixed_bank_observation(s, pos, inventory)
+        # Java's /clear maxCount=0 queries a count without removing items.
+        # Only run this after closing the menu and after the original failure.
+        snapshot["clear_query_gold"] = None
+        try:
+            chat = s.command("clear @s minecraft:gold_ingot 0").get("chat", [])
+            for line in reversed(chat):
+                match = re.fullmatch(r"Found ([0-9]+) matching item(?:s|\(s\))? on player FurnaceTest\.?", line)
+                if match:
+                    snapshot["clear_query_gold"] = int(match.group(1))
+                    break
+        except RuntimeError:
+            pass
+        observations[label] = snapshot
+
+    # Do not click or clear inventory again. Close the menu, advance the
+    # frozen world, and reload the very same disposable save.
+    try:
+        s.call("close")
+        s.call("wait", 4)
+        capture("closed")
+        s.sprint(40)
+        s.call("wait", 4)
+        capture("settled_40_ticks")
+        s.call("save")
+        s.stop()
+        s.start()
+        for _ in range(20):
+            s.call("wait", 10)
+            s.sprint(1)
+            block = s.call("block", *pos)
+            if block.get("loaded") and block.get("block") == "ironfurnaces:iron_furnace":
+                break
+        else:
+            raise AssertionError("Diagnostic reload chunk not ready")
+        s.command("gamemode survival")
+        s.call("wait", 4)
+        capture("reloaded")
+    except (RuntimeError, AssertionError, TimeoutError, OSError, KeyError, ValueError) as error:
+        # Keep the original failing assertion and never print raw control
+        # replies, local paths, session data or player NBT from this probe.
+        observations["probe_error"] = type(error).__name__
+    return observations
+
+
+def stale_bank_awards(s):
+    """Integrated-client counterpart to the dedicated mixed-bank fixture."""
+    pos = (4, 200, 2)
+    gold = "minecraft:gold_ingot_from_smelting_raw_gold"
+    crafting = "minecraft:crafting_table"
+    missing = "foundry_qa:missing_recipe"
+    learned = ["Took 1 recipe(s) from FurnaceTest"]
+    absent = ["No recipes could be forgotten"]
+    s.seed(pos, "iron", 1)
+    s.command("item replace block 4 200 2 container.0 with minecraft:raw_gold 1")
+    s.sprint(160)
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
+    require(s.integer(pos, 'RecipesUsed."' + gold + '"') == 1,
+            "Real gold output must have a banked recipe before injection")
+    # Simulate IDs left over after a datapack changes. Keep the actual cooked
+    # result and its legitimate recipe; inject only the two stale entries.
+    s.command('data merge block 4 200 2 {RecipesUsed:{"minecraft:crafting_table":1,'
+              '"foundry_qa:missing_recipe":1}}')
+    for key in (gold, crafting, missing):
+        require(s.integer(pos, 'RecipesUsed."' + key + '"') == 1,
+                ("Mixed bank was not established", key))
+    s.command("gamemode survival")
+    for key in (gold, crafting):
+        s.command("recipe give @s " + key)
+        require(s.command("recipe take @s " + key)["chat"] == learned,
+                ("Recipe positive control failed", key))
+        require(s.command("recipe take @s " + key)["chat"] == absent,
+                ("Recipe already known", key))
+    s.interact(pos, close=False)
+    # interact() clears the preceding batch from the player inventory.
+    # Establish an observed empty baseline before the single extraction;
+    # rendered integrated clients may apply inventory updates asynchronously.
+    for _ in range(10):
+        inventory_before = s.call("inventory")
+        gold_before = inventory_before["counts"].get("minecraft:gold_ingot", 0)
+        if gold_before == 0:
+            break
+        s.call("wait", 4)
+    require(gold_before == 0, ("Mixed-bank inventory not empty before click", gold_before))
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
+    before = s.call("state")["player"]["xp"]["total"]
+    before_click = mixed_bank_observation(s, pos, inventory_before)
+    s.call("click-slot", 302, "shift")
+    # Wait for both client inventory and furnace state; never repeat the click.
+    for _ in range(10):
+        s.call("wait", 4)
+        inventory_after = s.call("inventory")
+        gold_after_click = inventory_after["counts"].get("minecraft:gold_ingot", 0)
+        if gold_after_click > 1:
+            after_click = mixed_bank_observation(s, pos, inventory_after)
+            print("Mixed-bank duplicate diagnostic:", json.dumps(dict(
+                before=before_click, after=after_click)), flush=True)
+            persistence = mixed_bank_persistence(s, pos)
+            print("Mixed-bank persistence diagnostic:",
+                  json.dumps(persistence), flush=True)
+        require(gold_after_click <= 1, ("Mixed-bank duplicate output", gold_after_click))
+        if gold_after_click == 1 and s.slot(pos, 2) is None:
+            break
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    require(gold_after_click == 1,
+            ("Mixed-bank output did not transfer exactly once", gold_before, gold_after_click))
+    s.call("close")
+    s.sprint(200)
+    s.call("wait", 4)
+    after = s.call("state")["player"]["xp"]["total"]
+    require(after - before == 1, ("Mixed bank changed gold XP", before, after))
+    require(s.command("recipe take @s " + gold)["chat"] == learned,
+            "Mixed bank suppressed the legitimate recipe")
+    require(s.command("recipe take @s " + crafting)["chat"] == absent,
+            "Stale crafting recipe was incorrectly awarded")
+    s.sprint(320)
+    s.call("wait", 4)
+    require(s.call("state")["player"]["xp"]["total"] == after,
+            "Mixed bank repaid XP")
+    for key in (gold, crafting):
+        require(s.command("recipe take @s " + key)["chat"] == absent,
+                ("Mixed bank repeated a recipe award", key))
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    final_gold = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+    require(final_gold == 1, ("Mixed-bank final gold count", final_gold))
+    return dict(real_recipe=gold, stale_crafting=crafting, missing_id=missing,
+                output=1, inventory_before=gold_before, inventory_after=gold_after_click,
+                inventory_final=final_gold, collected_xp=after - before, duplicate_xp=0,
+                stale_crafting_awarded=False, subsequent_ticks=320)
 
 
 def factory_menu_snapshot(s):

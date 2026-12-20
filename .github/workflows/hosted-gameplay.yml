@@ -1,14 +1,15 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick]
+    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  FOUNDRY_PACKAGE: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') && 'ironfurnaces_foundry-0.3.5-dev.1.hmod' || 'ironfurnaces_foundry-0.3.4.hmod' }}
+  FOUNDRY_PACKAGE: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') && 'ironfurnaces_foundry-0.3.5-dev.1.hmod' || 'ironfurnaces_foundry-0.3.4.hmod' }}
   RECIPE_AWARDS_SHA256: 4f806ba647ce03d19451d5642fb0a6ab4f87b2dc9d85a7bdeabd6a6c4a677b89
   POSTCLICK_SHA256: 4773aeb44981dfb6e6c5290c2d657edcda3ac474f3ba0bf7a4e541ce47d6713a
+  COOKING_FILTER_SHA256: b2eb0c757e44956dcc9c19c86f072226756c7895e0fb5cdd9e5f0673d2d5481d
 concurrency:
   group: hosted-horizon-gameplay-${{ github.ref }}
   cancel-in-progress: true
@@ -18,9 +19,9 @@ jobs:
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
       (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
        ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-        (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))))
+        (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))))
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') && 120 || 75 }}
+    timeout-minutes: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') && 120 || 75 }}
     env:
       HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
     steps:
@@ -191,6 +192,8 @@ jobs:
             printf '%s  %s\n' "$RECIPE_AWARDS_SHA256" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
           elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-recipe-awards-postclick ]]; then
             printf '%s  %s\n' "$POSTCLICK_SHA256" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
+          elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-cooking-award-filter ]]; then
+            printf '%s  %s\n' "$COOKING_FILTER_SHA256" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
           fi
           python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
@@ -237,7 +240,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/rendered-menu-scenario"
       - name: Verify recipe awards and contested output after restart with two offline clients
-        if: (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick')
+        if: (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter')
         run: |
           set -euo pipefail
           mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
@@ -252,7 +255,7 @@ jobs:
       - name: Upload exact gameplay-tested deterministic candidate
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' && 'foundry-0.3.5-dev.1-postclick-linux-gameplay-tested-package' || github.ref == 'refs/heads/fix/foundry-recipe-awards' && 'foundry-0.3.5-dev.1-linux-gameplay-tested-package' || 'foundry-0.3.4-linux-gameplay-tested-package' }}
+          name: ${{ github.ref == 'refs/heads/fix/foundry-cooking-award-filter' && 'foundry-0.3.5-dev.1-cooking-filter-linux-gameplay-tested-package' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' && 'foundry-0.3.5-dev.1-postclick-linux-gameplay-tested-package' || github.ref == 'refs/heads/fix/foundry-recipe-awards' && 'foundry-0.3.5-dev.1-linux-gameplay-tested-package' || 'foundry-0.3.4-linux-gameplay-tested-package' }}
           path: |
             dist/${{ env.FOUNDRY_PACKAGE }}
             dist/${{ env.FOUNDRY_PACKAGE }}.sha256
@@ -293,14 +296,14 @@ jobs:
       # Hosted-only JEI regression for the GUI and recipe-award drafts on the signed launcher.
       # Never execute this locally retargeted third-party source on Flowberry.
       - uses: actions/checkout@v4
-        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         with:
           repository: HippedPainter68/hippeds-jei
           ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
           path: .build/jei-pinned
           persist-credentials: false
       - name: Compile paired JEI and exact Foundry on the signed SDK (not gameplay)
-        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         run: |
           set -euo pipefail
           test "$(git -C .build/jei-pinned rev-parse HEAD)" = 4b0f4bb48744a7b2d01286e5781efd938858490d
@@ -378,7 +381,7 @@ jobs:
           cp "${paired[0]}" "$TEST_ROOT/jei-evidence/client-native-mods.json"
           printf 'PAIRED_CLIENT=%s\n' "$(dirname "${paired[0]}")/horizon-client" >> "$GITHUB_ENV"
       - name: Verify ordinary furnace gameplay with both native mods loaded (not JEI lookup or transfer)
-        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -387,7 +390,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/paired-menu-scenario"
       - name: Verify actual JEI machine lookup and ingredient transfer
-        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -396,7 +399,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-transfer-scenario"
       - name: Verify actual JEI blasting lookup, rejection and transfer
-        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -405,7 +408,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-blasting-scenario"
       - name: Verify actual JEI smoking lookup, rejection and transfer
-        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         run: |
           set -euo pipefail
           test -n "$PAIRED_CLIENT"
@@ -415,7 +418,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-smoking-scenario"
       - name: Save separate JEI compatibility evidence
-        if: always() && (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick'))
+        if: always() && (github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter'))
         uses: actions/upload-artifact@v4
         with:
           name: foundry-jei-compatibility-evidence
@@ -437,7 +440,8 @@ jobs:
       (github.ref == 'refs/heads/release/foundry-0.3.4-nightly-7ec3f5b' ||
        github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' ||
        github.ref == 'refs/heads/fix/foundry-recipe-awards' ||
-       github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') &&
+       github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' ||
+       github.ref == 'refs/heads/fix/foundry-cooking-award-filter') &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
@@ -624,6 +628,8 @@ jobs:
           Write-Host "Verified portable Temurin 25 archive SHA-256: $actual"
       - name: Prepare pinned Minecraft inputs without account access
         run: |
+          python tools/test_fetch_ci_minecraft.py
+          if ($LASTEXITCODE -ne 0) { throw 'Offline input staging regressions failed' }
           python tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$env:TEST_ROOT/minecraft"
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Minecraft input preparation failed' }
           & "$env:HORIZON_BASE/horizon-prepare.exe" --root "$env:HORIZON_BASE" --prepare --minecraft-dir "$env:TEST_ROOT/minecraft" --server-jar "$env:TEST_ROOT/minecraft/server.jar" --java-home "$env:JAVA_HOME"
@@ -647,6 +653,7 @@ jobs:
           if ($actual -ne $expected) { throw 'Package checksum mismatch' }
           if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-recipe-awards' -and $actual -ne $env:RECIPE_AWARDS_SHA256) { throw 'Development package differs from the previously verified source CI digest' }
           if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-recipe-awards-postclick' -and $actual -ne $env:POSTCLICK_SHA256) { throw 'Postclick package differs from the hosted gameplay-verified digest' }
+          if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-cooking-award-filter' -and $actual -ne $env:COOKING_FILTER_SHA256) { throw 'Cooking-filter package differs from the hosted gameplay-verified digest' }
           $bundle = Join-Path $env:TEST_ROOT 'exact-package'
           python -m zipfile -e $package $bundle
           if ($LASTEXITCODE -ne 0) { throw 'Package extraction failed' }
@@ -708,8 +715,38 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # Explicit inherited pipes also preserve CLI diagnostics in the service runner.
           # The launcher uses an isolated account-free home; exclude sensitive diagnostic lines.
-          python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
-          $buildExit = $LASTEXITCODE
+          if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-cooking-award-filter') {
+            # Exercise the real installed-archive staging path, not only an unpacked source build.
+            # The exact SDK's instances::list uses HORIZON_HOME for the default Horizon instance.
+            $root = [IO.Path]::GetFullPath($env:TEST_ROOT)
+            $gameHome = [IO.Path]::GetFullPath($env:HORIZON_HOME)
+            $expectedOwner = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"
+            $marker = Join-Path $root '.ironfurnaces-ci-owner'
+            if ($gameHome -ne (Join-Path $root 'home') -or (Get-Content -LiteralPath $marker -Raw) -ne $expectedOwner) { throw 'Refusing to stage a package outside the job-owned game home' }
+            if (Test-Path -LiteralPath $gameHome) {
+              if ((Get-Item -LiteralPath $gameHome).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point in game home' }
+            }
+            $mods = Join-Path $gameHome 'horizon-native-mods'
+            $enabled = Join-Path $gameHome 'horizon-mods.txt'
+            if ((Test-Path -LiteralPath $mods) -or (Test-Path -LiteralPath $enabled)) { throw 'Expected a fresh native mod installation' }
+            $source = (Resolve-Path "dist/$env:FOUNDRY_PACKAGE").Path
+            if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Archive digest mismatch before installation' }
+            New-Item -ItemType Directory -Path $mods | Out-Null
+            $installed = Join-Path $mods 'ironfurnaces_foundry.hmod'
+            Copy-Item -LiteralPath $source -Destination $installed
+            [IO.File]::WriteAllText($enabled, "mod.ironfurnaces_foundry:true" + [Environment]::NewLine)
+            if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Installed archive digest mismatch' }
+            # No folder argument: the launcher reads and validates the enabled .hmod itself.
+            python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build --instance Horizon --version $env:HORIZON_TAG --trust-native-code
+            $buildExit = $LASTEXITCODE
+            if ($buildExit -eq 0) {
+              if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Installed archive changed during build' }
+              Write-Host "Installed archive native build passed: $env:COOKING_FILTER_SHA256"
+            }
+          } else {
+            python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
+            $buildExit = $LASTEXITCODE
+          }
           if ($buildExit -ne 0) {
             # Inspect only the managed scratch toolchain, never the user's toolchain or credentials.
             $rust = Join-Path $env:HORIZON_LAUNCHER_HOME 'rust'
@@ -783,7 +820,7 @@ jobs:
           python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/rendered-integrated" --windowed --offscreen --only menu
           exit $LASTEXITCODE
       - name: Verify rendered Windows recipe-bank automation in three fresh worlds
-        if: ${{ !cancelled() && steps.win_client.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') }}
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') }}
         timeout-minutes: 15
         run: |
           $failed = $false
@@ -794,7 +831,7 @@ jobs:
           if ($failed) { exit 1 }
           exit 0
       - name: Record known Windows dedicated SDK limit for the recipe draft
-        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick') }}
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') }}
         run: |
           $sdk = Get-Content -LiteralPath "$env:TEST_ROOT/nightly-download/sdk.json" -Raw | ConvertFrom-Json
           foreach ($kind in @('api','engine','runtime')) {
@@ -804,7 +841,7 @@ jobs:
           }
       - name: Build exact native Windows dedicated server
         id: win_server
-        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && github.ref != 'refs/heads/fix/foundry-recipe-awards' && github.ref != 'refs/heads/fix/foundry-recipe-awards-postclick' }}
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && github.ref != 'refs/heads/fix/foundry-recipe-awards' && github.ref != 'refs/heads/fix/foundry-recipe-awards-postclick' && github.ref != 'refs/heads/fix/foundry-cooking-award-filter' }}
         run: |
           $ErrorActionPreference = 'Stop'
           python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
@@ -859,7 +896,7 @@ jobs:
             }
           }
       - name: Report recipe-award case statuses without uploading raw logs
-        if: always() && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick')
+        if: always() && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter')
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
           foreach ($case in @('recipe_award','factory_awards','automation_awards')) {
