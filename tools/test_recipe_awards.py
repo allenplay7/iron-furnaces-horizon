@@ -115,6 +115,56 @@ def mixed_bank_observation(s, pos, client_gold):
     return result
 
 
+def mixed_bank_persistence(s, pos):
+    """Failure-only checks: distinguish a menu ghost from saved duplicate gold."""
+    observations = {}
+    def capture(label):
+        count = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+        snapshot = mixed_bank_observation(s, pos, count)
+        # Java's /clear maxCount=0 queries a count without removing items.
+        # Only run this after closing the menu and after the original failure.
+        snapshot["clear_query_gold"] = None
+        try:
+            chat = s.command("clear @s minecraft:gold_ingot 0").get("chat", [])
+            for line in reversed(chat):
+                match = re.fullmatch(r"Found ([0-9]+) matching item(?:s|\(s\))? on player FurnaceTest\.?", line)
+                if match:
+                    snapshot["clear_query_gold"] = int(match.group(1))
+                    break
+        except RuntimeError:
+            pass
+        observations[label] = snapshot
+
+    # Do not click or clear inventory again. Close the menu, advance the
+    # frozen world, and reload the very same disposable save.
+    try:
+        s.call("close")
+        s.call("wait", 4)
+        capture("closed")
+        s.sprint(40)
+        s.call("wait", 4)
+        capture("settled_40_ticks")
+        s.call("save")
+        s.stop()
+        s.start()
+        for _ in range(20):
+            s.call("wait", 10)
+            s.sprint(1)
+            block = s.call("block", *pos)
+            if block.get("loaded") and block.get("block") == "ironfurnaces:iron_furnace":
+                break
+        else:
+            raise AssertionError("Diagnostic reload chunk not ready")
+        s.command("gamemode survival")
+        s.call("wait", 4)
+        capture("reloaded")
+    except (RuntimeError, AssertionError, TimeoutError, OSError, KeyError, ValueError) as error:
+        # Keep the original failing assertion and never print raw control
+        # replies, local paths, session data or player NBT from this probe.
+        observations["probe_error"] = type(error).__name__
+    return observations
+
+
 def stale_bank_awards(s):
     """Integrated-client counterpart to the dedicated mixed-bank fixture."""
     pos = (4, 200, 2)
@@ -165,6 +215,9 @@ def stale_bank_awards(s):
             after_click = mixed_bank_observation(s, pos, gold_after_click)
             print("Mixed-bank duplicate diagnostic:", json.dumps(dict(
                 before=before_click, after=after_click)), flush=True)
+            persistence = mixed_bank_persistence(s, pos)
+            print("Mixed-bank persistence diagnostic:",
+                  json.dumps(persistence), flush=True)
         require(gold_after_click <= 1, ("Mixed-bank duplicate output", gold_after_click))
         if gold_after_click == 1 and s.slot(pos, 2) is None:
             break
