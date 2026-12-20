@@ -1,5 +1,6 @@
 """Verify that a result-slot extraction teaches the actual recipe to the player."""
 import json
+import re
 
 from smoke import CASES, main, require
 
@@ -75,6 +76,45 @@ def award(s):
                 subsequent_ticks=320, mixed_bank=mixed_bank)
 
 
+def mixed_bank_observation(s, pos, client_gold):
+    """Read-only, fixture-only diagnostics; never emit raw player or menu data."""
+    def count_condition(command):
+        try:
+            chat = s.command(command).get("chat", [])
+        except RuntimeError:
+            return None
+        for line in reversed(chat):
+            match = re.fullmatch(r"Test passed, count: ([0-9]+)", line)
+            if match:
+                return int(match.group(1))
+            if line == "Test failed":
+                return 0
+        return None
+
+    def gold_count(slot):
+        return slot["count"] if slot and slot["item"] == "minecraft:gold_ingot" else 0
+
+    # Compare the control inventory with the host command's item count.
+    # The entity predicate also detects nearby dropped gold from earlier steps.
+    result = dict(
+        client_gold=client_gold,
+        command_gold=count_condition(
+            "execute if items entity @s container.* minecraft:gold_ingot"),
+        nearby_gold_entities=count_condition(
+            'execute if entity @e[type=minecraft:item,distance=..8,'
+            'nbt={Item:{id:"minecraft:gold_ingot"}}]'),
+        furnace_gold=gold_count(s.slot(pos, 2)),
+    )
+    try:
+        ui = s.call("ui")
+        result["screen"] = ui.get("screen")
+        result["output_widget_visible"] = any(
+            widget.get("id") == "slot-302" for widget in ui.get("widgets", []))
+    except RuntimeError:
+        result["screen"] = "unavailable"
+    return result
+
+
 def stale_bank_awards(s):
     """Integrated-client counterpart to the dedicated mixed-bank fixture."""
     pos = (4, 200, 2)
@@ -115,11 +155,16 @@ def stale_bank_awards(s):
     require(gold_before == 0, ("Mixed-bank inventory not empty before click", gold_before))
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
     before = s.call("state")["player"]["xp"]["total"]
+    before_click = mixed_bank_observation(s, pos, gold_before)
     s.call("click-slot", 302, "shift")
     # Wait for both client inventory and furnace state; never repeat the click.
     for _ in range(10):
         s.call("wait", 4)
         gold_after_click = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+        if gold_after_click > 1:
+            after_click = mixed_bank_observation(s, pos, gold_after_click)
+            print("Mixed-bank duplicate diagnostic:", json.dumps(dict(
+                before=before_click, after=after_click)), flush=True)
         require(gold_after_click <= 1, ("Mixed-bank duplicate output", gold_after_click))
         if gold_after_click == 1 and s.slot(pos, 2) is None:
             break
