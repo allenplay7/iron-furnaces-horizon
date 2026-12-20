@@ -57,6 +57,8 @@ impl Hooks for IronFurnaces {
                 &block,
                 ModContainer {
                     slots,
+                    // Side settings are world-relative; the custom handlers enforce them.
+                    facing: None,
                     faces: std::array::from_fn(|_| (0..slots).collect()),
                     inputs: if heater {
                         vec![0]
@@ -79,11 +81,11 @@ impl Hooks for IronFurnaces {
                 },
             );
             let tier = rules::Tier::from_block(id);
-            r.block_entity_capability_before_game(&ENERGY, &kind, move |_, at| {
-                Some(Box::new(power::MachineEnergy(at, tier)))
+            r.block_entity_capability_before_game(&ENERGY, &kind, move |_, _, _, offer| {
+                offer.offer(move |_, at| Box::new(power::MachineEnergy(at, tier)));
             });
-            r.block_entity_capability_before_game(&ITEMS, &kind, |_, at| {
-                Some(Box::new(inventory::MachineItems(at)))
+            r.block_entity_capability_before_game(&ITEMS, &kind, |_, _, _, offer| {
+                offer.offer(|_, at| Box::new(inventory::MachineItems(at)));
             });
         }
         for id in OWN_ITEMS {

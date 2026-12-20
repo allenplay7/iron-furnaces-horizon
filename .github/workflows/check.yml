@@ -13,15 +13,59 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: horizon-rust/horizon
-          ref: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
+          ref: c666da0ce8ba97d5542e9d321d40f9df10455e29
           path: .build/horizon
       - uses: actions/checkout@v4
         with:
           repository: astryxion/Iron-Furnaces
           ref: e1fabfe21abf5b11de1efb2b2f773d5561539d4c
           path: .upstream/iron-furnaces
+      - name: Verify the exact official SDK index before compilation
+        run: |
+          set -euo pipefail
+          sdk_tag=sdk-c666da0ce8ba97d5542e9d321d40f9df10455e29
+          mkdir -p "$RUNNER_TEMP/foundry-sdk-index"
+          cd "$RUNNER_TEMP/foundry-sdk-index"
+          for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
+            curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+          done
+          { printf 'horizon release %s\n' "$sdk_tag"; cat SHA256SUMS; } > signed-message
+          {
+            printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+            printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+          } > release-key.der
+          verified=false
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            printf '%s' "$line" | openssl base64 -d -A > signature
+            if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+              verified=true
+              break
+            fi
+          done < SHA256SUMS.sig
+          test "$verified" = true
+          expected=$(awk '$2 == "sdk.json" {print $1}' SHA256SUMS)
+          test "$expected" = a7c01405a4f46e878138704581dd6229235df8c4041050bf255c302415566d3a
+          printf '%s  %s\n' "$expected" sdk.json | sha256sum -c -
+          python3 - <<'PY'
+          import json, pathlib, os, tomllib
+          sdk = json.loads(pathlib.Path("sdk.json").read_text())
+          native = tomllib.loads((pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "native-v3/horizon-mod.toml").read_text())["native"]
+          assert sdk["build"]["commit"] == native["horizon"]
+          assert sdk["build"]["game"] == native["game"]
+          assert sdk["mixins"]["rev"] == native["mixins"]
+          print("Verified SDK:", sdk["build"], "mixins:", sdk["mixins"])
+          PY
       - name: Use Horizon's pinned Rust
         run: rustup default 1.99.1
+      - name: Check explicit gameplay SDK selection (offline)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools env -u HORIZON_PIN python3 -c 'from test_dedicated import PIN; assert PIN == "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"'
+          PYTHONPATH=tools HORIZON_PIN=c666da0ce8ba97d5542e9d321d40f9df10455e29 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "c666da0ce8ba97d5542e9d321d40f9df10455e29"'
+          if PYTHONPATH=tools HORIZON_PIN=invalid python3 -c 'import test_dedicated'; then
+            echo 'Unexpected acceptance of unsupported SDK pin' >&2
+            exit 1
+          fi
       - name: Syntax-check disposable game test harnesses
         run: python3 -m py_compile tools/smoke.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
       - name: Test isolated Mojang input staging (offline unit tests)
@@ -55,17 +99,37 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.1.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.2.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
-        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev 7ec3f5b46c2cd06bff377e8080bffef3e7edff19 cargo-horizon-mod
-      - name: Build official native SDK package and check it for registry submission
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev c666da0ce8ba97d5542e9d321d40f9df10455e29 cargo-horizon-mod
+      - name: Assemble official source package and record direct native build result
+        id: direct_native
         working-directory: .build/migration-v3/mod
         run: |
-          cargo horizon-mod build
+          set -euo pipefail
+          test ! -e target/horizon-mod/ironfurnaces_foundry.hmod
+          status=0
+          cargo horizon-mod build > "$RUNNER_TEMP/foundry-direct-build.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/foundry-direct-build.log"
+          if [[ "$status" -eq 0 ]]; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+          elif [[ "$status" -eq 1 ]] &&
+            grep -Fxq 'error: ironfurnaces_foundry: uses game-modifying native features ([[native.mixin]]) which are not yet supported by direct `cargo horizon-mod build`' "$RUNNER_TEMP/foundry-direct-build.log" &&
+            [[ "$(grep -c '^error:' "$RUNNER_TEMP/foundry-direct-build.log")" -eq 1 ]]; then
+            # The pinned CLI writes a source archive before its direct-link refusal.
+            # Keep that refusal as a failed gate below; allow independent checks
+            # to produce diagnostic evidence first. Never remove the mixins.
+            echo "result=unsupported" >> "$GITHUB_OUTPUT"
+            echo "::warning::Direct native linking unsupported; launcher compilation and gameplay are not verified."
+          else
+            exit "$status"
+          fi
           test -f target/horizon-mod/ironfurnaces_foundry.hmod
-          cargo horizon-mod check target/horizon-mod/ironfurnaces_foundry.hmod
+      - name: Check official source package for registry submission
+        working-directory: .build/migration-v3/mod
+        run: cargo horizon-mod check target/horizon-mod/ironfurnaces_foundry.hmod
       - name: Check all native compatibility targets in the signed SDK index
         run: |
           pin=$(git -C .build/horizon rev-parse HEAD)
@@ -80,7 +144,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.5-dev.1.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.2.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -96,23 +160,44 @@ jobs:
           cargo test
       # upload-artifact v4 excludes hidden directories by default. Copy the
       # exact official SDK output out of .build/ before regenerating the staging tree.
-      - name: Stage the SDK-verified package and checksum
+      - name: Stage the SDK-checked source package and checksum
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.1.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.1.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.2.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.2.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.5-dev.1.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.2.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.1.hmod.sha256
-      - name: Save the SDK-verified package for launcher testing
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.2.hmod.sha256
+      - name: Record direct native linking status
+        env:
+          DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
+        run: |
+          printf 'Direct native build: %s\nActual launcher compile and gameplay: not verified by this workflow\n' "$DIRECT_NATIVE_RESULT" > release-candidate/VALIDATION.txt
+      - name: Save the SDK-checked source package for launcher testing
+        if: steps.direct_native.outputs.result == 'passed'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.1-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.2-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
+      - name: Save diagnostic source archive (not release-ready)
+        if: steps.direct_native.outputs.result == 'unsupported'
+        uses: actions/upload-artifact@v4
+        with:
+          name: iron-furnaces-foundry-0.3.5-dev.2-diagnostic-source-only
+          path: release-candidate/
+          if-no-files-found: error
+      - name: Enforce direct native build gate
+        env:
+          DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
+        run: |
+          if [[ "$DIRECT_NATIVE_RESULT" != passed ]]; then
+            echo "::error::Direct native build unsupported; exact launcher compilation and gameplay evidence required before release."
+            exit 1
+          fi
       # Full game tests need the matching SDK and privately prepared Minecraft resources.
       # This workflow deliberately claims source/content checks only.

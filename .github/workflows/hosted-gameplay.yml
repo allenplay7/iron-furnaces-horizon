@@ -1,12 +1,12 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
+    branches: [release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  FOUNDRY_PACKAGE: ${{ (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') && 'ironfurnaces_foundry-0.3.5-dev.1.hmod' || 'ironfurnaces_foundry-0.3.4.hmod' }}
+  FOUNDRY_PACKAGE: ${{ github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.2.hmod' || (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') && 'ironfurnaces_foundry-0.3.5-dev.1.hmod' || 'ironfurnaces_foundry-0.3.4.hmod' }}
   RECIPE_AWARDS_SHA256: 4f806ba647ce03d19451d5642fb0a6ab4f87b2dc9d85a7bdeabd6a6c4a677b89
   POSTCLICK_SHA256: 4773aeb44981dfb6e6c5290c2d657edcda3ac474f3ba0bf7a4e541ce47d6713a
   COOKING_FILTER_SHA256: b2eb0c757e44956dcc9c19c86f072226756c7895e0fb5cdd9e5f0673d2d5481d
@@ -441,14 +441,16 @@ jobs:
        github.ref == 'refs/heads/fix/foundry-gui-atlas-7ec3f5b' ||
        github.ref == 'refs/heads/fix/foundry-recipe-awards' ||
        github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' ||
-       github.ref == 'refs/heads/fix/foundry-cooking-award-filter') &&
+       github.ref == 'refs/heads/fix/foundry-cooking-award-filter' ||
+       github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0') &&
       github.actor == 'allenplay7' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, windows, flowberry-windows]
     timeout-minutes: 60
     env:
-      HORIZON_PIN: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
-      HORIZON_TAG: nightly-2026-12-13-7ec3f5b
+      HORIZON_PIN: ${{ github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' && 'c666da0ce8ba97d5542e9d321d40f9df10455e29' || '7ec3f5b46c2cd06bff377e8080bffef3e7edff19' }}
+      HORIZON_TAG: ${{ github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' && 'nightly-2026-12-20-c666da0' || 'nightly-2026-12-13-7ec3f5b' }}
+      FOUNDRY_C666DA0_SHA256: 5bd0f204c6de7e4616cff3145ce0b7906cdd2cd8f014e6a5cdc96e8fb4f2c386
       HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
       HORIZON_NO_AUDIO: '1'
       HORIZON_NO_DISCORD: '1'
@@ -515,7 +517,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: horizon-rust/horizon
-          ref: 7ec3f5b46c2cd06bff377e8080bffef3e7edff19
+          ref: ${{ env.HORIZON_PIN }}
           path: .build/horizon
           persist-credentials: false
       - name: Verify signed portable launcher and exact Windows Nightly
@@ -654,6 +656,7 @@ jobs:
           if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-recipe-awards' -and $actual -ne $env:RECIPE_AWARDS_SHA256) { throw 'Development package differs from the previously verified source CI digest' }
           if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-recipe-awards-postclick' -and $actual -ne $env:POSTCLICK_SHA256) { throw 'Postclick package differs from the hosted gameplay-verified digest' }
           if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-cooking-award-filter' -and $actual -ne $env:COOKING_FILTER_SHA256) { throw 'Cooking-filter package differs from the hosted gameplay-verified digest' }
+          if ($env:GITHUB_REF -eq 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' -and $actual -ne $env:FOUNDRY_C666DA0_SHA256) { throw 'Latest candidate differs from the hosted gameplay-verified digest' }
           $bundle = Join-Path $env:TEST_ROOT 'exact-package'
           python -m zipfile -e $package $bundle
           if ($LASTEXITCODE -ne 0) { throw 'Package extraction failed' }
@@ -715,7 +718,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # Explicit inherited pipes also preserve CLI diagnostics in the service runner.
           # The launcher uses an isolated account-free home; exclude sensitive diagnostic lines.
-          if ($env:GITHUB_REF -eq 'refs/heads/fix/foundry-cooking-award-filter') {
+          if ($env:GITHUB_REF -in @('refs/heads/fix/foundry-cooking-award-filter', 'refs/heads/release/foundry-0.3.5-dev.2-c666da0')) {
+            $expectedInstalledDigest = if ($env:GITHUB_REF -eq 'refs/heads/release/foundry-0.3.5-dev.2-c666da0') { $env:FOUNDRY_C666DA0_SHA256 } else { $env:COOKING_FILTER_SHA256 }
             # Exercise the real installed-archive staging path, not only an unpacked source build.
             # The exact SDK's instances::list uses HORIZON_HOME for the default Horizon instance.
             $root = [IO.Path]::GetFullPath($env:TEST_ROOT)
@@ -730,18 +734,18 @@ jobs:
             $enabled = Join-Path $gameHome 'horizon-mods.txt'
             if ((Test-Path -LiteralPath $mods) -or (Test-Path -LiteralPath $enabled)) { throw 'Expected a fresh native mod installation' }
             $source = (Resolve-Path "dist/$env:FOUNDRY_PACKAGE").Path
-            if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Archive digest mismatch before installation' }
+            if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedInstalledDigest) { throw 'Archive digest mismatch before installation' }
             New-Item -ItemType Directory -Path $mods | Out-Null
             $installed = Join-Path $mods 'ironfurnaces_foundry.hmod'
             Copy-Item -LiteralPath $source -Destination $installed
             [IO.File]::WriteAllText($enabled, "mod.ironfurnaces_foundry:true" + [Environment]::NewLine)
-            if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Installed archive digest mismatch' }
+            if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedInstalledDigest) { throw 'Installed archive digest mismatch' }
             # No folder argument: the launcher reads and validates the enabled .hmod itself.
             python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build --instance Horizon --version $env:HORIZON_TAG --trust-native-code
             $buildExit = $LASTEXITCODE
             if ($buildExit -eq 0) {
-              if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:COOKING_FILTER_SHA256) { throw 'Installed archive changed during build' }
-              Write-Host "Installed archive native build passed: $env:COOKING_FILTER_SHA256"
+              if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedInstalledDigest) { throw 'Installed archive changed during build' }
+              Write-Host "Installed archive native build passed: $expectedInstalledDigest"
             }
           } else {
             python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --version $env:HORIZON_TAG --trust-native-code
@@ -820,7 +824,7 @@ jobs:
           python -u tools/smoke.py --game "$env:CLIENT_EXE" --ctl "$env:HORIZON_BASE/horizon-ctl.exe" --resources "$env:RESOURCES" --content "$env:EXACT_BUNDLE" --run-dir "$env:TEST_ROOT/rendered-integrated" --windowed --offscreen --only menu
           exit $LASTEXITCODE
       - name: Verify rendered Windows recipe-bank automation in three fresh worlds
-        if: ${{ !cancelled() && steps.win_client.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') }}
+        if: ${{ !cancelled() && steps.win_client.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter' || github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0') }}
         timeout-minutes: 15
         run: |
           $failed = $false
@@ -831,7 +835,7 @@ jobs:
           if ($failed) { exit 1 }
           exit 0
       - name: Record known Windows dedicated SDK limit for the recipe draft
-        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter') }}
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter' || github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0') }}
         run: |
           $sdk = Get-Content -LiteralPath "$env:TEST_ROOT/nightly-download/sdk.json" -Raw | ConvertFrom-Json
           foreach ($kind in @('api','engine','runtime')) {
@@ -841,7 +845,7 @@ jobs:
           }
       - name: Build exact native Windows dedicated server
         id: win_server
-        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && github.ref != 'refs/heads/fix/foundry-recipe-awards' && github.ref != 'refs/heads/fix/foundry-recipe-awards-postclick' && github.ref != 'refs/heads/fix/foundry-cooking-award-filter' }}
+        if: ${{ !cancelled() && env.EXACT_BUNDLE != '' && github.ref != 'refs/heads/fix/foundry-recipe-awards' && github.ref != 'refs/heads/fix/foundry-recipe-awards-postclick' && github.ref != 'refs/heads/fix/foundry-cooking-award-filter' && github.ref != 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' }}
         run: |
           $ErrorActionPreference = 'Stop'
           python "$env:TEST_ROOT/launcher-diagnostics.py" $env:LAUNCHER_EXE native-build $env:EXACT_BUNDLE --server-output "$env:TEST_ROOT/export" --version $env:HORIZON_TAG --trust-native-code
@@ -896,7 +900,7 @@ jobs:
             }
           }
       - name: Report recipe-award case statuses without uploading raw logs
-        if: always() && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter')
+        if: always() && (github.ref == 'refs/heads/fix/foundry-recipe-awards' || github.ref == 'refs/heads/fix/foundry-recipe-awards-postclick' || github.ref == 'refs/heads/fix/foundry-cooking-award-filter' || github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0')
         run: |
           if (!$env:TEST_ROOT) { exit 0 }
           foreach ($case in @('recipe_award','factory_awards','automation_awards')) {
@@ -931,3 +935,281 @@ jobs:
           '@
           $cleanup | python -
           exit $LASTEXITCODE
+
+  dedicated-c666da0:
+    # Hosted first: never execute the new retarget on Flowberry until reviewed.
+    if: >-
+      github.repository == 'allenplay7/iron-furnaces-horizon' &&
+      github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      FOUNDRY_PACKAGE: ironfurnaces_foundry-0.3.5-dev.2.hmod
+      HORIZON_PIN: c666da0ce8ba97d5542e9d321d40f9df10455e29
+    steps:
+      - name: Isolate launcher and test directories
+        run: |
+          {
+            echo "HORIZON_LAUNCHER_HOME=$RUNNER_TEMP/ironfurnaces-launcher"
+            echo "HORIZON_HOME=$RUNNER_TEMP/ironfurnaces-horizon"
+            echo "TEST_ROOT=$RUNNER_TEMP/ironfurnaces-ci"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: c666da0ce8ba97d5542e9d321d40f9df10455e29
+          path: .build/horizon
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install launcher runtime libraries on the headless runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
+      # Temporary signed-launcher fallback for horizon#25626: 0.2.110 uses the
+      # authenticated e59da90 mixins source with its bundled narrow-reference patch.
+      # Keep the game/SDK at c666da0 and do not change the package's mixins pin.
+      - name: Install signed launcher 0.2.110 and verify the exact Nightly revision
+        run: |
+          set -euo pipefail
+          mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
+          launcher_release="$TEST_ROOT/launcher-download"
+          mkdir -p "$launcher_release"
+          (
+            cd "$launcher_release"
+            for file in horizon-launcher-linux-x86_64.tar.gz SHA256SUMS SHA256SUMS.sig; do
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.110/$file" -o "$file"
+            done
+            { printf 'horizon release launcher@0.2.110\n'; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            expected=$(awk '$2 == "horizon-launcher-linux-x86_64.tar.gz" {print $1}' SHA256SUMS)
+            test "$expected" = 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
+            printf '%s  %s\n' "$expected" horizon-launcher-linux-x86_64.tar.gz | sha256sum -c -
+          )
+          mv "$launcher_release/horizon-launcher-linux-x86_64.tar.gz" "$TEST_ROOT/launcher.tar.gz"
+          tar -xzf "$TEST_ROOT/launcher.tar.gz" -C "$TEST_ROOT/launcher"
+          test -x "$TEST_ROOT/launcher/horizon-launcher"
+          ldd "$TEST_ROOT/launcher/horizon-launcher" | tee "$TEST_ROOT/launcher-ldd.txt"
+          if grep -q 'not found' "$TEST_ROOT/launcher-ldd.txt"; then exit 1; fi
+          test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
+          # The launcher's moving "nightly" channel may install a different build.
+          # Install this official archive only after checking the version-bound signature.
+          tag=nightly-2026-12-20-c666da0
+          archive=horizon-linux-x86_64.tar.gz
+          nightly="$TEST_ROOT/nightly"
+          mkdir -p "$nightly"
+          for file in "$archive" sdk.json SHA256SUMS SHA256SUMS.v2.sig; do
+            echo "Fetching official Nightly asset: $file"
+            curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/nightly/$file" -o "$nightly/$file"
+          done
+          (
+            cd "$nightly"
+            { printf 'horizon release %s\n' "$tag"; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.v2.sig
+            test "$verified" = true
+            for file in "$archive" sdk.json; do
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+            test "$(jq -r .build.commit sdk.json)" = "$HORIZON_PIN"
+          )
+          # Stage the exact SDK release as a job-only folder mirror. The launcher
+          # supports this layout and still authenticates the index and every slice.
+          sdk_tag="sdk-$HORIZON_PIN"
+          sdk="$TEST_ROOT/sdk-mirror/$sdk_tag"
+          mkdir -p "$sdk"
+          (
+            cd "$sdk"
+            for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
+              echo "Fetching official SDK metadata: $file"
+              curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+            done
+            cmp sdk.json "$nightly/sdk.json"
+            { printf 'horizon release %s\n' "$sdk_tag"; cat SHA256SUMS; } > signed-message
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$nightly/release-key.der" -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            files=(sdk.json surface.json calls.json build-data.tar.xz api-source.tar.xz)
+            for kind in api engine runtime; do
+              files+=("$kind-x86_64-unknown-linux-gnu.tar.xz" "$kind-x86_64-unknown-linux-gnu-server.tar.xz")
+            done
+            for file in "${files[@]}"; do
+              if [[ "$file" != sdk.json ]]; then
+                echo "Fetching official SDK slice: $file"
+                curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+              fi
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+          )
+          # The launcher first resolves the game version via its own signed index,
+          # then resolves the SDK by full commit. Both release folders are required.
+          game_index="$TEST_ROOT/sdk-mirror/$tag"
+          mkdir -p "$game_index"
+          cp "$nightly/sdk.json" "$nightly/SHA256SUMS" "$nightly/SHA256SUMS.v2.sig" "$game_index/"
+          cmp "$game_index/sdk.json" "$sdk/sdk.json"
+          echo "Staged authenticated game index ($tag) and SDK ($sdk_tag)"
+          printf 'HORIZON_SDK_BASE=%s\n' "$TEST_ROOT/sdk-mirror" >> "$GITHUB_ENV"
+          base="$HORIZON_LAUNCHER_HOME/versions/$tag"
+          mkdir -p "$base"
+          tar -xzf "$nightly/$archive" --strip-components=1 -C "$base"
+          test -x "$base/horizon-prepare"
+          cmp .build/horizon/research-lock.json "$base/research-lock.json"
+          touch "$base/.installed"
+          printf 'HORIZON_BASE=%s\nHORIZON_TAG=%s\n' "$base" "$tag" >> "$GITHUB_ENV"
+      - name: Prepare verified Minecraft 26.3 inputs from Mojang
+        run: |
+          set -euo pipefail
+          python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$TEST_ROOT/minecraft"
+          "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --prepare \
+            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar" --java-home "$JAVA_HOME"
+          # A direct client can lease the installed build, but the launcher's
+          # cache does not own these job-generated resources. Give the test
+          # its own independent resource tree and leave launcher locks intact.
+          cp -R "$HORIZON_BASE/.local/horizon-client/26.3" "$TEST_ROOT/resources"
+          # --check also insists on UI extras (e.g. title panorama and sounds).
+          # The dedicated harness validates the required generated server inputs.
+          for file in horizon-resources.json facts.json block-tags.json registries.json commands.json; do
+            test -s "$TEST_ROOT/resources/$file"
+          done
+      - name: Build the native dedicated server export
+        run: |
+          set -euo pipefail
+          python3 tools/package_v3.py
+          (cd dist && sha256sum -c "$FOUNDRY_PACKAGE.sha256")
+          # Match the deterministic unified package from source CI, not the
+          # different diagnostic archive emitted by the direct SDK CLI.
+          printf '%s  %s\n' '5bd0f204c6de7e4616cff3145ce0b7906cdd2cd8f014e6a5cdc96e8fb4f2c386' "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
+          python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
+            --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
+      - name: Play disposable furnace tier, restart and hopper scenarios
+        # The repository owner accepted the EULA for this disposable run.
+        run: |
+          set -euo pipefail
+          python3 -u tools/test_dedicated.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" \
+            --resources "$TEST_ROOT/resources" \
+            --run-dir "$TEST_ROOT/scenario"
+      - name: Verify distant factory chunk eviction and reload
+        run: |
+          set -euo pipefail
+          python3 -u tools/test_chunk_eviction.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" \
+            --resources "$TEST_ROOT/resources" \
+            --run-dir "$TEST_ROOT/chunk-scenario"
+      - name: Build and connect a native Horizon client
+        run: |
+          set -euo pipefail
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
+            --version "$HORIZON_TAG" --trust-native-code
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          python3 -u tools/test_hosted_client.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+            --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+            --run-dir "$TEST_ROOT/client-scenario"
+      - name: Verify rendered Foundry menu and GUI atlas diagnostics with an offline peer
+        run: |
+          set -euo pipefail
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+              --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/rendered-menu-scenario"
+      - name: Verify recipe awards and contested output after restart with two offline clients
+        run: |
+          set -euo pipefail
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          test "${#records[@]}" -eq 1
+          record="${records[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --contested-restart --verify-recipe-awards \
+              --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/recipe-award-loopback"
+      - name: Upload exact gameplay-tested deterministic candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-0.3.5-dev.2-c666da0-linux-gameplay-tested-package
+          path: |
+            dist/${{ env.FOUNDRY_PACKAGE }}
+            dist/${{ env.FOUNDRY_PACKAGE }}.sha256
+          if-no-files-found: error
+      - name: Summarize gameplay evidence
+        if: always()
+        run: |
+          if test -f "$TEST_ROOT/scenario/results.json"; then
+            cp "$TEST_ROOT/scenario/results.json" "$TEST_ROOT/evidence/"
+            cat "$TEST_ROOT/evidence/results.json"
+          else
+            echo 'No gameplay result recorded. Inspect the first failed setup step.'
+          fi
+          if test -f "$TEST_ROOT/chunk-scenario/results.json"; then
+            cat "$TEST_ROOT/chunk-scenario/results.json"
+          fi
+          if test -f "$TEST_ROOT/client-scenario/results.json"; then
+            cat "$TEST_ROOT/client-scenario/results.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dedicated-c666da0-gameplay-evidence
+          path: |
+            ${{ env.TEST_ROOT }}/evidence/results.json
+            ${{ env.TEST_ROOT }}/scenario/server-*.log
+            ${{ env.TEST_ROOT }}/chunk-scenario/results.json
+            ${{ env.TEST_ROOT }}/chunk-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/client-scenario/results.json
+            ${{ env.TEST_ROOT }}/client-scenario/client.log
+            ${{ env.TEST_ROOT }}/client-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/results.json
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/client*.log
+            ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/recipe-award-loopback/results.json
+          if-no-files-found: warn

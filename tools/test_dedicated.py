@@ -20,7 +20,16 @@ import uuid
 
 from smoke import TIERS, require
 
-PIN = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+# The workflow selects an independently pinned SDK before loading any export.
+# Retain the historical default for local and older-branch fixtures; never infer
+# the expected revision from the artifact under test.
+SUPPORTED_PINS = (
+    "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+    "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+)
+PIN = os.environ.get("HORIZON_PIN", SUPPORTED_PINS[0])
+if PIN not in SUPPORTED_PINS:
+    raise ValueError(f"Unsupported explicit Horizon test pin: {PIN!r}")
 POS = "4 200 2"
 
 
