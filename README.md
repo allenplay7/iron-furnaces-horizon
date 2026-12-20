@@ -6,6 +6,10 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 See [the master completion checklist (#6)](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for feature parity, integration tests and upcoming releases. The current experimental [Foundry Edition 0.3.4 prerelease](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.4) is published separately from the original development candidate. [Parity PRs](https://github.com/allenplay7/iron-furnaces-horizon/pulls) remain drafts; their changes are not all released. Do not assume compatibility with a moving Nightly channel.
 
+## December 20 Nightly retarget (development only)
+
+This branch prepares Foundry 0.3.5-dev.2 for official Nightly `c666da0ce8ba97d5542e9d321d40f9df10455e29` (Minecraft 26.3, Mod API 0.2, mixins `4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.111). The previous development package does not target this Nightly. Source and signed SDK checks must pass before a gameplay package is accepted. The existing Windows allowlist is deliberately unchanged until the exact package is verified; no new gameplay or release is claimed. The existing 0.3.4 release instructions below remain historical exact-build instructions.
+
 ## Foundry 0.3.4 release status (17 December 2026)
 
 Foundry 0.3.4 is a **published experimental prerelease**, not a stable or full-parity release. It targets Minecraft 26.3, Mod API 0.2, official December 13 Nightly [SDK `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`](https://github.com/horizon-rust/horizon/releases/tag/sdk-7ec3f5b46c2cd06bff377e8080bffef3e7edff19), mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, and [launcher 0.2.110](https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.110). The [retarget draft #9](https://github.com/allenplay7/iron-furnaces-horizon/pull/9) and [follow-up draft #10](https://github.com/allenplay7/iron-furnaces-horizon/pull/10) remain unmerged. The earlier launcher 0.2.109 `calls` incompatibility is resolved.
