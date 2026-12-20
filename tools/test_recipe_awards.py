@@ -104,12 +104,28 @@ def stale_bank_awards(s):
         require(s.command("recipe take @s " + key)["chat"] == absent,
                 ("Recipe already known", key))
     s.interact(pos, close=False)
+    # interact() clears the preceding batch from the player inventory.
+    # Establish an observed empty baseline before the single extraction;
+    # rendered integrated clients may apply inventory updates asynchronously.
+    for _ in range(10):
+        gold_before = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+        if gold_before == 0:
+            break
+        s.call("wait", 4)
+    require(gold_before == 0, ("Mixed-bank inventory not empty before click", gold_before))
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
     before = s.call("state")["player"]["xp"]["total"]
     s.call("click-slot", 302, "shift")
-    s.call("wait", 4)
+    # Wait for both client inventory and furnace state; never repeat the click.
+    for _ in range(10):
+        s.call("wait", 4)
+        gold_after_click = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+        require(gold_after_click <= 1, ("Mixed-bank duplicate output", gold_after_click))
+        if gold_after_click == 1 and s.slot(pos, 2) is None:
+            break
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
-    require(s.call("inventory")["counts"].get("minecraft:gold_ingot") == 1,
-            "Mixed-bank output did not transfer exactly once")
+    require(gold_after_click == 1,
+            ("Mixed-bank output did not transfer exactly once", gold_before, gold_after_click))
     s.call("close")
     s.sprint(200)
     s.call("wait", 4)
@@ -127,8 +143,11 @@ def stale_bank_awards(s):
         require(s.command("recipe take @s " + key)["chat"] == absent,
                 ("Mixed bank repeated a recipe award", key))
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    final_gold = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+    require(final_gold == 1, ("Mixed-bank final gold count", final_gold))
     return dict(real_recipe=gold, stale_crafting=crafting, missing_id=missing,
-                output=1, collected_xp=after - before, duplicate_xp=0,
+                output=1, inventory_before=gold_before, inventory_after=gold_after_click,
+                inventory_final=final_gold, collected_xp=after - before, duplicate_xp=0,
                 stale_crafting_awarded=False, subsequent_ticks=320)
 
 
