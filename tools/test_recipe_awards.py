@@ -76,7 +76,7 @@ def award(s):
                 subsequent_ticks=320, mixed_bank=mixed_bank)
 
 
-def mixed_bank_observation(s, pos, client_gold):
+def mixed_bank_observation(s, pos, inventory):
     """Read-only, fixture-only diagnostics; never emit raw player or menu data."""
     def count_condition(command):
         try:
@@ -96,8 +96,22 @@ def mixed_bank_observation(s, pos, client_gold):
 
     # Compare the control inventory with the host command's item count.
     # The entity predicate also detects nearby dropped gold from earlier steps.
+    # The pinned control endpoint counts the cursor (carried) together with
+    # actual inventory slots. Keep that distinction and the exact location
+    # of each reported gold stack without logging other items or components.
+    locations = []
+    for section in ("hotbar", "main", "armor"):
+        for slot in inventory[section]:
+            if gold_count(slot):
+                locations.append(dict(section=section, slot=slot["slot"],
+                                      count=gold_count(slot)))
+    for section in ("offhand", "carried"):
+        stack = inventory[section]
+        if gold_count(stack):
+            locations.append(dict(section=section, count=gold_count(stack)))
     result = dict(
-        client_gold=client_gold,
+        client_gold=inventory["counts"].get("minecraft:gold_ingot", 0),
+        client_gold_locations=locations,
         command_gold=count_condition(
             "execute if items entity @s container.* minecraft:gold_ingot"),
         nearby_gold_entities=count_condition(
@@ -119,8 +133,8 @@ def mixed_bank_persistence(s, pos):
     """Failure-only checks: distinguish a menu ghost from saved duplicate gold."""
     observations = {}
     def capture(label):
-        count = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
-        snapshot = mixed_bank_observation(s, pos, count)
+        inventory = s.call("inventory")
+        snapshot = mixed_bank_observation(s, pos, inventory)
         # Java's /clear maxCount=0 queries a count without removing items.
         # Only run this after closing the menu and after the original failure.
         snapshot["clear_query_gold"] = None
@@ -198,21 +212,23 @@ def stale_bank_awards(s):
     # Establish an observed empty baseline before the single extraction;
     # rendered integrated clients may apply inventory updates asynchronously.
     for _ in range(10):
-        gold_before = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+        inventory_before = s.call("inventory")
+        gold_before = inventory_before["counts"].get("minecraft:gold_ingot", 0)
         if gold_before == 0:
             break
         s.call("wait", 4)
     require(gold_before == 0, ("Mixed-bank inventory not empty before click", gold_before))
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
     before = s.call("state")["player"]["xp"]["total"]
-    before_click = mixed_bank_observation(s, pos, gold_before)
+    before_click = mixed_bank_observation(s, pos, inventory_before)
     s.call("click-slot", 302, "shift")
     # Wait for both client inventory and furnace state; never repeat the click.
     for _ in range(10):
         s.call("wait", 4)
-        gold_after_click = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
+        inventory_after = s.call("inventory")
+        gold_after_click = inventory_after["counts"].get("minecraft:gold_ingot", 0)
         if gold_after_click > 1:
-            after_click = mixed_bank_observation(s, pos, gold_after_click)
+            after_click = mixed_bank_observation(s, pos, inventory_after)
             print("Mixed-bank duplicate diagnostic:", json.dumps(dict(
                 before=before_click, after=after_click)), flush=True)
             persistence = mixed_bank_persistence(s, pos)
