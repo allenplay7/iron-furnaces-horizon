@@ -968,7 +968,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
-      - name: Install pinned Horizon launcher and verify the Nightly revision
+      # Temporary signed-launcher fallback for horizon#25626: 0.2.110 uses the
+      # authenticated e59da90 mixins source with its bundled narrow-reference patch.
+      # Keep the game/SDK at c666da0 and do not change the package's mixins pin.
+      - name: Install signed launcher 0.2.110 and verify the exact Nightly revision
         run: |
           set -euo pipefail
           mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
@@ -977,9 +980,9 @@ jobs:
           (
             cd "$launcher_release"
             for file in horizon-launcher-linux-x86_64.tar.gz SHA256SUMS SHA256SUMS.sig; do
-              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.111/$file" -o "$file"
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.110/$file" -o "$file"
             done
-            { printf 'horizon release launcher@0.2.111\n'; cat SHA256SUMS; } > signed-message
+            { printf 'horizon release launcher@0.2.110\n'; cat SHA256SUMS; } > signed-message
             {
               printf '\060\052\060\005\006\003\053\145\160\003\041\000'
               printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
@@ -994,7 +997,7 @@ jobs:
             done < SHA256SUMS.sig
             test "$verified" = true
             expected=$(awk '$2 == "horizon-launcher-linux-x86_64.tar.gz" {print $1}' SHA256SUMS)
-            test "$expected" = 87d846b80a4817e68548234d7cc1944b88fbf1fa11c7243eb2fb5b998ed39b21
+            test "$expected" = 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
             printf '%s  %s\n' "$expected" horizon-launcher-linux-x86_64.tar.gz | sha256sum -c -
           )
           mv "$launcher_release/horizon-launcher-linux-x86_64.tar.gz" "$TEST_ROOT/launcher.tar.gz"
