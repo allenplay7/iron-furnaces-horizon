@@ -725,8 +725,9 @@ def run(args):
             fixture.slot(10, "raw_iron", 2)
             mark("auto_split_setting_and_uneven_distribution_persist_after_restart")
             fixture.command("tick unfreeze")
-            actor = LoopbackClient(args, fixture, ACTOR, "-split-return-a", rendered=True)
-            peer = LoopbackClient(args, fixture, PEER, "-split-return-b")
+            # Keep control socket paths below the Unix-domain socket limit.
+            actor = LoopbackClient(args, fixture, ACTOR, "-sra", rendered=True)
+            peer = LoopbackClient(args, fixture, PEER, "-srb")
             for client in (actor, peer):
                 client.start()
                 client.until(lambda state: bool(state.get("server") and state.get("player")))
