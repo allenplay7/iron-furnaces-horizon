@@ -1242,6 +1242,57 @@ class Dedicated:
             "factory_cost_fe": 4000, "generator_final_fe": 27975,
             "factory_final_fe": 80000, "outputs": 1, "restarts": 1}
 
+    def generator_downward_java_mode_contract(self):
+        """Compare plain vs factory receiver against the pinned Java energy mode contract.
+
+        Java Fabric 26.3, e1fabfe21abf5b11de1efb2b2f773d5561539d4c,
+        BlockIronFurnaceTileBase: factory receives FE; ordinary mode does not.
+        Competitor 0.2.26 reports accepting FE in ordinary mode; that is not
+        the Java expectation. Seed stored FE only; transfer uses the engine.
+        """
+        generator, receiver = "8 205 8", "8 204 8"
+        for pos in (generator, receiver):
+            self.command(f"setblock {pos} minecraft:air")
+            self.command(f"setblock {pos} ironfurnaces:iron_furnace")
+            self.condition(f"if block {pos} ironfurnaces:iron_furnace")
+        self.sprint(1)
+        self.command(f"item replace block {generator} container.5 with ironfurnaces:augment_generator 1")
+        self.condition(f'if data block {generator} Items[{{Slot:5b,id:"ironfurnaces:augment_generator",count:1}}]')
+        self.sprint(1)
+        for pos in (generator, receiver):
+            self.command(f"data merge block {pos} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0,AutoSplit:0,AutoInput:0,AutoOutput:0,RedstoneMode:0,energy:0}}")
+        self.command(f"data merge block {generator} {{energy:5000,GeneratorRemaining:0,Side0:2}}")
+        self.slot(6, "coal", 0, generator)
+        self.slot(5, "air", 0, receiver)
+        self.sprint(20)
+        self.condition(f"if data block {receiver} {{energy:0}}")
+        self.condition(f"if data block {generator} {{energy:5000,GeneratorRemaining:0}}")
+        # Pause the output while the receiver changes mode. Seed 50 FE of
+        # remaining capacity to test bounded transfer and full rejection.
+        self.command(f"data merge block {generator} {{Side0:0}}")
+        self.command(f"item replace block {receiver} container.5 with ironfurnaces:augment_factory 1")
+        self.condition(f'if data block {receiver} Items[{{Slot:5b,id:"ironfurnaces:augment_factory",count:1}}]')
+        self.sprint(1)
+        self.command(f"data merge block {receiver} {{energy:79950}}")
+        self.command(f"data merge block {generator} {{Side0:2}}")
+        self.sprint(20)
+        self.condition(f"if data block {receiver} {{energy:80000}}")
+        self.condition(f"if data block {generator} {{energy:4950,GeneratorRemaining:0}}")
+        self.stop()
+        self.start()
+        self.sprint(20)
+        self.condition(f"if data block {receiver} {{energy:80000}}")
+        self.condition(f"if data block {generator} {{energy:4950,GeneratorRemaining:0,Side0:2}}")
+        self.results["generator_downward_java_mode_contract"] = {
+            "plain_receiver_fe": 0, "generator_after_plain_fe": 5000,
+            "factory_initial_fe": 79950, "transferred_fe": 50,
+            "factory_final_fe": 80000, "generator_final_fe": 4950,
+            "full_receiver_rejected_after_restart": True,
+            "transport": "native ENERGY capability, dedicated server",
+        }
+        for pos in (generator, receiver):
+            self.command(f"setblock {pos} minecraft:air")
+
     def hoppers(self):
         """Use real vanilla hoppers, not direct insertion into the furnace."""
         furnace = "12 202 10"
@@ -1899,6 +1950,7 @@ class Dedicated:
         self.factory_changed_ingredient_reservation()
         self.legacy_recipe_id_migration()
         self.generator_to_factory_restart()
+        self.generator_downward_java_mode_contract()
         self.generator_recipe_fuel_hopper_restart()
         self.wireless_bound_receiver_restart()
         self.ordinary_remote_chunk_reload()

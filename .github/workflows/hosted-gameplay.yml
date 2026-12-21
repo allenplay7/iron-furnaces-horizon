@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
+    branches: [test/foundry-java-energy-direction-c666da0, release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
   workflow_dispatch:
 permissions:
   contents: read
@@ -940,7 +940,8 @@ jobs:
     # Hosted first: never execute the new retarget on Flowberry until reviewed.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' &&
+      (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' ||
+       github.ref == 'refs/heads/test/foundry-java-energy-direction-c666da0') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
