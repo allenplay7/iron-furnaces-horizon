@@ -756,6 +756,35 @@ def run(args):
                 "after_restart": [3, 2], "disabled_after_320_ticks": [1, 6],
                 "energy": 0, "outputs": 0,
             }
+
+            # Java split(false, ...) returns when all active lanes are occupied.
+            # No FE and no output isolate ordinary tick scheduling from the
+            # separate full split on recipe completion. Re-enable via the UI.
+            origin = open_factory()
+            enable_again_click = click_split(origin, (16, 63))
+            eventually(f"if data block {POS} {{AutoSplit:1}}")
+            actor.ctl("close")
+            fixture.command("tick freeze")
+            for slot, count in ((9, 1), (10, 6)):
+                fixture.command(f"item replace block {POS} container.{slot} with minecraft:raw_iron {count}")
+                fixture.slot(slot, "raw_iron", count)
+            fixture.condition(f"if data block {POS} {{AutoSplit:1,energy:0}}")
+            fixture.sprint(20)
+            # Capture actual server data before the strict assertions so the
+            # failure artifact distinguishes a scheduling mismatch from setup.
+            result["factory_auto_split"]["occupied_lanes_idle"] = {
+                "enable_again_click": enable_again_click,
+                "initial": [1, 6], "java_expected": [1, 6],
+                "ticks": 20, "energy": 0,
+                "server_items": fixture.command(f"data get block {POS} Items"),
+            }
+            fixture.condition(f"if data block {POS} {{AutoSplit:1,energy:0}}")
+            fixture.slot(15, "iron_ingot", 0)
+            fixture.slot(16, "iron_ingot", 0)
+            fixture.slot(9, "raw_iron", 1)
+            fixture.slot(10, "raw_iron", 6)
+            mark("enabled_auto_split_preserves_occupied_lanes_without_completion")
+            fixture.command("tick unfreeze")
         if args.contested_restart:
             fixture.command("tick freeze")
             for client in (actor, peer):
