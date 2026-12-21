@@ -2,7 +2,8 @@
 
 First scenario seeds a pending job; second configures a pattern, stock and
 crafting export bus, then requires actual planning and dispatch.
-AE2 preview.8 is used unchanged; no external code or assets are redistributed.
+AE2 preview.8 can be tested unchanged or rebuilt from its pinned source;
+no external code or assets are redistributed.
 """
 import argparse
 import hashlib
@@ -26,14 +27,25 @@ KEY = "minecraft:iron_ingot|0|0|"
 
 def run(args):
     require(PIN == "c666da0ce8ba97d5542e9d321d40f9df10455e29", "Unexpected target SDK")
-    require(sha256(args.ae2) == AE2_SHA, "Unexpected AE2 package digest")
+    ae2_sha = args.ae2_rebuilt_sha256 or AE2_SHA
+    require(len(ae2_sha) == 64 and all(c in "0123456789abcdef" for c in ae2_sha),
+            "Invalid expected AE2 digest")
+    require(sha256(args.ae2) == ae2_sha, "Unexpected AE2 package digest")
+    if args.ae2_rebuilt_sha256:
+        require(ae2_sha != AE2_SHA, "Rebuilt mode cannot use the old package")
     with zipfile.ZipFile(args.ae2) as archive:
         manifest = tomllib.loads(archive.read("horizon-mod.toml").decode())
         require(manifest["id"] == "ae2_horizon" and manifest["version"] == "0.8.6-preview.8"
                 and manifest["api"] == "0.2", "Unexpected AE2 manifest")
-        require(manifest["wasm"]["sha512"] == MODULE_SHA
-                and hashlib.sha512(archive.read("mod.wasm")).hexdigest() == MODULE_SHA,
+        module_sha = manifest["wasm"]["sha512"]
+        require(hashlib.sha512(archive.read("mod.wasm")).hexdigest() == module_sha,
                 "Unexpected AE2 WASM digest")
+        if args.ae2_rebuilt_sha256:
+            cargo = tomllib.loads(archive.read("Cargo.toml").decode())
+            require(cargo["package"]["metadata"]["horizon"]["sdk"] == PIN,
+                    "Rebuilt AE2 package targets the wrong SDK")
+        else:
+            require(module_sha == MODULE_SHA, "Unexpected published AE2 WASM digest")
     require(sha256(args.foundry) == FOUNDRY_SHA, "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
     mods = json.loads(args.engine.with_name("native-mods.json").read_text())["mods"]
@@ -45,7 +57,9 @@ def run(args):
     shutil.copyfile(args.ae2, folder / "ae2_horizon.hmod")
     (s.world / "horizon-mods.txt").write_text("mod.ae2_horizon:true\n")
     result = dict(status="incomplete", sdk=PIN, foundry_sha256=FOUNDRY_SHA,
-                  ae2_sha256=AE2_SHA, server_sha256=sha256(args.engine),
+                  ae2_sha256=ae2_sha, ae2_module_sha512=module_sha,
+                  ae2_mode="source-rebuild" if args.ae2_rebuilt_sha256 else "published",
+                  server_sha256=sha256(args.engine),
                   native_mods=mods,
                   fixture="command-seeded pending CPU job and raw input; actual machine/provider/CPU ticks",
                   checks=[])
@@ -622,5 +636,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "resources", "run-dir", "ae2", "foundry"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    ap.add_argument("--ae2-rebuilt-sha256", help="Expected digest from the pinned CI source rebuild")
     ap.add_argument("--accept-eula", action="store_true", required=True)
     run(ap.parse_args())

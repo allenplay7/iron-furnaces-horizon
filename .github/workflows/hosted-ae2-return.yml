@@ -188,18 +188,48 @@ jobs:
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
-      # The old published WASM may or may not fit this SDK; keep it unchanged.
+      # Retain the old published package's independent checksum check.
       - name: Verify unchanged AE2 preview package
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 --retry-max-time 120 https://github.com/gtlux34/ae2-horizon/releases/download/v0.8.6-preview.8/ae2_horizon-0.8.6-preview.8.hmod -o "$TEST_ROOT/ae2.hmod"
           printf '%s  %s\n' "$AE2_SHA256" "$TEST_ROOT/ae2.hmod" | sha256sum -c -
+      - uses: actions/checkout@v4
+        with:
+          repository: gtlux34/ae2-horizon
+          ref: 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          path: .build/ae2-rebuild
+          persist-credentials: false
+      - name: Rebuild AE2 WASM with exact signed SDK (compile only)
+        run: |
+          set -euo pipefail
+          test "$(git -C .build/ae2-rebuild rev-parse HEAD)" = 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
+          rustup toolchain install 1.99.1 --profile minimal --component rust-src
+          CARGO_TARGET_DIR="$TEST_ROOT/sdk-tool-target" cargo +1.99.1 build --locked --manifest-path .build/horizon/Cargo.toml -p cargo-horizon-mod
+          (
+            cd .build/ae2-rebuild
+            for notice in NOTICE LICENSE COPYING.GPL-3.0 COPYING.CC-BY-NC-SA-3.0; do test -s "$notice"; done
+            # BUILD.md specifies adding this metadata for a clean checkout.
+            if grep -Fq '[package.metadata.horizon]' Cargo.toml; then exit 1; fi
+            printf '\n[package.metadata.horizon]\nsdk = "%s"\n' "$HORIZON_PIN" >> Cargo.toml
+            "$TEST_ROOT/sdk-tool-target/debug/cargo-horizon-mod" horizon-mod build --wasm
+            git diff --exit-code -- src assets data NOTICE LICENSE COPYING.GPL-3.0 COPYING.CC-BY-NC-SA-3.0
+            test -s target/horizon-mod/ae2_horizon.hmod
+            cp target/horizon-mod/ae2_horizon.hmod "$TEST_ROOT/ae2-rebuilt.hmod"
+          )
+          digest=$(sha256sum "$TEST_ROOT/ae2-rebuilt.hmod" | cut -d ' ' -f1)
+          test "$digest" != "$AE2_SHA256"
+          printf 'AE2_REBUILT_SHA256=%s\n' "$digest" >> "$GITHUB_ENV"
+          printf 'source=94a3b27debcfff2460dd68ed9f307c0c34e22d79\nsdk=%s\nsha256=%s\n' "$HORIZON_PIN" "$digest" > "$TEST_ROOT/evidence/ae2-rebuild.txt"
+          cat "$TEST_ROOT/evidence/ae2-rebuild.txt"
       - name: Actual dedicated furnace to pattern provider and CPU return
         run: |
           set -euo pipefail
           python3 -u tools/test_ae2_processing_return.py --accept-eula \
             --engine "$TEST_ROOT/export/horizon-engine" --resources "$TEST_ROOT/resources" \
-            --foundry "dist/$FOUNDRY_PACKAGE" --ae2 "$TEST_ROOT/ae2.hmod" \
+            --foundry "dist/$FOUNDRY_PACKAGE" --ae2 "$TEST_ROOT/ae2-rebuilt.hmod" \
+            --ae2-rebuilt-sha256 "$AE2_REBUILT_SHA256" \
             --run-dir "$TEST_ROOT/ae2-return"
       - name: Save scoped evidence only
         if: always()
@@ -211,3 +241,4 @@ jobs:
             ${{ env.TEST_ROOT }}/ae2-return/results.json
             ${{ env.TEST_ROOT }}/ae2-return/server-*.log
             ${{ env.TEST_ROOT }}/export/native-mods.json
+            ${{ env.TEST_ROOT }}/evidence/ae2-rebuild.txt
