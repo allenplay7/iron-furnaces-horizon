@@ -8,7 +8,19 @@ See [the master completion checklist (#6)](https://github.com/allenplay7/iron-fu
 
 ## December 20 Nightly retarget (development only)
 
-This branch prepares Foundry 0.3.5-dev.2 for official Nightly `c666da0ce8ba97d5542e9d321d40f9df10455e29` (Minecraft 26.3, Mod API 0.2, mixins `4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.111). The previous development package does not target this Nightly. Source and signed SDK checks must pass before a gameplay package is accepted. The existing Windows allowlist is deliberately unchanged until the exact package is verified; no new gameplay or release is claimed. The existing 0.3.4 release instructions below remain historical exact-build instructions.
+Foundry 0.3.5-dev.2 is an **unpublished development candidate**, not an install recommendation. Its exact game target is the [official December 20 SDK `c666da0ce8ba97d5542e9d321d40f9df10455e29`](https://github.com/horizon-rust/horizon/releases/tag/sdk-c666da0ce8ba97d5542e9d321d40f9df10455e29) (Minecraft 26.3, Mod API 0.2, mixins `4b21053b491513f3991272cca1898e39889de06c`). The verified launcher for the Linux gameplay fixtures was [0.2.110](https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.110), not 0.2.111. The latter has an outstanding [signed distribution record issue](https://github.com/horizon-rust/horizon/issues/25626); do not disable signature or checksum verification.
+
+The tested candidate package is `ironfurnaces_foundry-0.3.5-dev.2.hmod`, SHA-256 `5bd0f204c6de7e4616cff3145ce0b7906cdd2cd8f014e6a5cdc96e8fb4f2c386`. This is a CI package digest, not a published release asset.
+
+| Verification | Status as of 21 December 2026 |
+| --- | --- |
+| [Source and content CI](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50672471056/job/156359441712) at `9298fdc31a0626fe7ecdfd5d7e8b8bbc12adffda` | Overall failed: direct `cargo horizon-mod build` does not support `[[native.mixin]]`. SDK/package and unit test successes are not a release-gate pass. |
+| [Hosted Linux dedicated gameplay](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50666328116/job/156340206290) at the same commit | Passed using the exact package digest and isolated launcher 0.2.110. |
+| [Rendered JEI integration](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50724291391/job/156523432534) at `66eb9c9918e6301281bfc30a3dc54e35a16a0a08` | Passed three cooking modes and tier catalyst/transfer regressions with the exact Foundry digest. Partner source `4b0f4bb48744a7b2d01286e5781efd938858490d` was retargeted and instrumented in the isolated fixture; this does not verify the published JEI archive. |
+| [Flowberry Windows client/gameplay](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50666328116/job/156340206652) | Queued at the audit date; no result for this candidate. |
+| [AE2 integration](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/50763875779/job/156649682608) | Blocked at compilation: AE2 source `94a3b27debcfff2460dd68ed9f307c0c34e22d79` requires SDK migration. No processing or exactly-once gameplay pass on this target. |
+
+The release candidate remains subject to its outstanding gates and review in [draft #19](https://github.com/allenplay7/iron-furnaces-horizon/pull/19) and [master checklist #6](https://github.com/allenplay7/iron-furnaces-horizon/issues/6). The 0.3.4 instructions below remain historical exact-build instructions.
 
 ## Foundry 0.3.4 release status (17 December 2026)
 
