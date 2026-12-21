@@ -627,6 +627,36 @@ class Dedicated:
         self.slot(15, "iron_ingot", 1)
         self.slot(16, "iron_ingot", 0)
 
+        # Java fillEmptySlots only borrows from stacks with count > 1.
+        # A singleton in the later lane must not move into the earlier
+        # empty lane, even with Auto Split enabled at recipe completion.
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:4000,AutoSplit:1}}")
+        self.replace_factory_input(10, "raw_iron")
+        self.slot(9, "raw_iron", 0)
+        self.sprint(159)
+        self.results["factory_auto_split_empty_lane_before_completion_nbt"] = self.command(f"data get block {POS} Items")
+        self.slot(9, "raw_iron", 0)
+        self.slot(10, "raw_iron", 1)
+        self.slot(15, "iron_ingot", 0)
+        self.slot(16, "iron_ingot", 0)
+        self.condition(f"if data block {POS} {{energy:25,LaneProgress2:0,LaneReserved2:0,LaneProgress3:159,LaneReserved3:25}}")
+        self.sprint(1)
+        self.results["factory_auto_split_empty_lane_completion_nbt"] = self.command(f"data get block {POS} Items")
+        for slot in (9, 10):
+            self.slot(slot, "raw_iron", 0)
+        self.slot(15, "iron_ingot", 0)
+        self.slot(16, "iron_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:0,LaneProgress2:0,LaneReserved2:0,LaneProgress3:0,LaneReserved3:0}}")
+        self.sprint(20)
+        self.slot(15, "iron_ingot", 0)
+        self.slot(16, "iron_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:0,LaneReserved2:0,LaneReserved3:0}}")
+        self.results["factory_auto_split_empty_lane_completion"] = {
+            "initial_inputs": [0, 1], "outputs": [0, 1],
+            "energy_debit": 4000, "idle_duplicate_check_ticks": 20,
+        }
+
         self.factory_fixture()
         self.command(f"data merge block {POS} {{energy:0,AutoSplit:1}}")
         for slot, count, marker in ((9, 5, 1), (10, 3, 2)):
