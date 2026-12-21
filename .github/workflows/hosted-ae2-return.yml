@@ -213,7 +213,10 @@ jobs:
             # BUILD.md specifies adding this metadata for a clean checkout.
             if grep -Fq '[package.metadata.horizon]' Cargo.toml; then exit 1; fi
             printf '\n[package.metadata.horizon]\nsdk = "%s"\n' "$HORIZON_PIN" >> Cargo.toml
-            "$TEST_ROOT/sdk-tool-target/debug/cargo-horizon-mod" horizon-mod build --wasm
+            # A folder mirror cannot refresh cargo-horizon-mod's signed distribution records.
+            # Use the official distribution route for this pinned WASM build; fail closed
+            # if the current signed list or SDK cannot be verified.
+            env -u HORIZON_SDK_BASE "$TEST_ROOT/sdk-tool-target/debug/cargo-horizon-mod" horizon-mod build --wasm
             git diff --exit-code -- src assets data NOTICE LICENSE COPYING.GPL-3.0 COPYING.CC-BY-NC-SA-3.0
             test -s target/horizon-mod/ae2_horizon.hmod
             cp target/horizon-mod/ae2_horizon.hmod "$TEST_ROOT/ae2-rebuilt.hmod"
