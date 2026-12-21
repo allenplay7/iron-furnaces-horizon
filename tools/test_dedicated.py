@@ -588,10 +588,44 @@ class Dedicated:
         for slot in (9, 10):
             self.slot(slot, "raw_iron", 32)
         self.sprint(159)
-        for slot in (9, 10):
-            self.slot(slot, "raw_iron", 31)
+        # Java performs a full split before EACH completing lane, in lane order.
+        # 32/32 -> 31/32 -> 32/31 (split) -> 32/30 (second completion).
+        # Capture the authoritative state even if the exact expectation fails.
+        self.results["factory_auto_split_completion_nbt"] = self.command(f"data get block {POS} Items")
+        for slot, count in ((9, 32), (10, 30)):
+            self.slot(slot, "raw_iron", count)
             self.slot(slot + 6, "iron_ingot", 1)
         self.condition(f"if data block {POS} {{energy:0,LaneReserved2:0,LaneReserved3:0}}")
+        self.sprint(20)
+        for slot, count in ((9, 32), (10, 30)):
+            self.slot(slot, "raw_iron", count)
+            self.slot(slot + 6, "iron_ingot", 1)
+        self.condition(f"if data block {POS} {{energy:0,LaneReserved2:0,LaneReserved3:0}}")
+
+        # With only enough FE for one lane, an occupied uneven pair must wait
+        # until that lane actually completes, then balance before consumption.
+        self.factory_fixture()
+        self.command(f"data merge block {POS} {{energy:4000,AutoSplit:1}}")
+        for slot, count in ((9, 1), (10, 6)):
+            self.command(f"item replace block {POS} container.{slot} with minecraft:raw_iron {count}")
+            self.slot(slot, "raw_iron", count)
+        self.sprint(159)
+        self.slot(9, "raw_iron", 1)
+        self.slot(10, "raw_iron", 6)
+        self.slot(15, "iron_ingot", 0)
+        self.slot(16, "iron_ingot", 0)
+        self.sprint(1)
+        self.results["factory_auto_split_single_completion_nbt"] = self.command(f"data get block {POS} Items")
+        self.slot(9, "raw_iron", 3)
+        self.slot(10, "raw_iron", 3)
+        self.slot(15, "iron_ingot", 1)
+        self.slot(16, "iron_ingot", 0)
+        self.condition(f"if data block {POS} {{energy:0,LaneReserved2:0,LaneReserved3:0}}")
+        self.sprint(20)
+        self.slot(9, "raw_iron", 3)
+        self.slot(10, "raw_iron", 3)
+        self.slot(15, "iron_ingot", 1)
+        self.slot(16, "iron_ingot", 0)
 
         self.factory_fixture()
         self.command(f"data merge block {POS} {{energy:0,AutoSplit:1}}")
@@ -613,7 +647,10 @@ class Dedicated:
         self.slot(15, "iron_ingot", 64)
         self.condition(f"if data block {POS} {{energy:4000,LaneProgress2:0,LaneReserved2:0}}")
         self.results["factory_auto_split_safety"] = {
-            "input_distribution": [32, 32], "outputs": 2, "energy_debit": 8000,
+            "input_distribution": [32, 32], "after_two_completions": [32, 30],
+            "outputs": 2, "energy_debit": 8000,
+            "single_completion": {"before": [1, 6], "after": [3, 3], "outputs": 1, "energy_debit": 4000},
+            "idle_duplicate_check_ticks": 20,
             "distinct_components": "retained", "blocked_output_energy": 4000}
 
     def factory_storage_retry_restart(self):
