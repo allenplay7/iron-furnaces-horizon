@@ -1219,7 +1219,6 @@ jobs:
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/client*.log
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
             ${{ env.TEST_ROOT }}/recipe-award-loopback/results.json
-            # Only synthetic offline fixture process logs; no world or account files.
             ${{ env.TEST_ROOT }}/recipe-award-loopback/client-actor.log
             ${{ env.TEST_ROOT }}/recipe-award-loopback/client-peer.log
             ${{ env.TEST_ROOT }}/recipe-award-loopback/client-award-rejoin.log
