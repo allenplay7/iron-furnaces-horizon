@@ -1365,3 +1365,44 @@ jobs:
             ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
             ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
           if-no-files-found: warn
+
+      # Hosted-only differential reproduction for Flowberry's mixed-bank
+      # inventory ghost. Preserve every original dedicated/JEI gate.
+      - name: Compare integrated inventory synchronization with vanilla control
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/test_inventory_sync.py
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          # A paired JEI client now also exists. Select the original Foundry
+          # build by excluding the already recorded paired client path.
+          original=()
+          for record in "${records[@]}"; do
+            if [[ "$(dirname "$record")/horizon-client" != "$PAIRED_CLIENT" ]]; then
+              original+=("$record")
+            fi
+          done
+          test "${#original[@]}" -eq 1
+          record="${original[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          client="$(dirname "$record")/horizon-client"
+          failed=0
+          for case in stock foundry recipe_award; do
+            script=tools/test_inventory_sync.py
+            if [[ "$case" == recipe_award ]]; then script=tools/test_recipe_awards.py; fi
+            if ! LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+              python3 -u "$script" --game "$client" --ctl "$HORIZON_BASE/horizon-ctl" \
+              --resources "$TEST_ROOT/resources" --content "$TEST_ROOT/exact-package" \
+              --run-dir "$TEST_ROOT/inventory-sync-$case" --windowed --offscreen --only "$case"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Save integrated inventory synchronization evidence
+        if: always() && github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: integrated-inventory-sync-c666da0
+          path: |
+            ${{ env.TEST_ROOT }}/inventory-sync-*/results.json
+          if-no-files-found: warn
