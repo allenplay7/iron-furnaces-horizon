@@ -2,7 +2,8 @@
 
 First scenario seeds a pending job; second configures a pattern, stock and
 crafting export bus, then requires actual planning and dispatch.
-AE2 preview.8 is used unchanged; no external code or assets are redistributed.
+Published AE2 preview.8 is verified by default. A separately labelled hosted
+rebuild may supply an exact SDK/source receipt; no external code or assets are redistributed.
 """
 import argparse
 import hashlib
@@ -25,13 +26,21 @@ KEY = "minecraft:iron_ingot|0|0|"
 
 
 def run(args):
-    require(sha256(args.ae2) == AE2_SHA, "Unexpected AE2 package digest")
+    expected_ae2, expected_module = AE2_SHA, MODULE_SHA
+    ae2_classification = "unchanged published AE2 preview.8"
+    if args.ae2_rebuild_receipt:
+        receipt = json.loads(args.ae2_rebuild_receipt.read_text())
+        require(receipt["source"] == "94a3b27debcfff2460dd68ed9f307c0c34e22d79"
+                and receipt["sdk"] == PIN, "Unexpected AE2 rebuild provenance")
+        expected_ae2, expected_module = receipt["sha256"], receipt["module_sha512"]
+        ae2_classification = "local exact-SDK rebuild of AE2 preview.8"
+    require(sha256(args.ae2) == expected_ae2, "Unexpected AE2 package digest")
     with zipfile.ZipFile(args.ae2) as archive:
         manifest = tomllib.loads(archive.read("horizon-mod.toml").decode())
         require(manifest["id"] == "ae2_horizon" and manifest["version"] == "0.8.6-preview.8"
                 and manifest["api"] == "0.2", "Unexpected AE2 manifest")
-        require(manifest["wasm"]["sha512"] == MODULE_SHA
-                and hashlib.sha512(archive.read("mod.wasm")).hexdigest() == MODULE_SHA,
+        require(manifest["wasm"]["sha512"] == expected_module
+                and hashlib.sha512(archive.read("mod.wasm")).hexdigest() == expected_module,
                 "Unexpected AE2 WASM digest")
     require(sha256(args.foundry) == FOUNDRY_SHA, "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
@@ -44,7 +53,8 @@ def run(args):
     shutil.copyfile(args.ae2, folder / "ae2_horizon.hmod")
     (s.world / "horizon-mods.txt").write_text("mod.ae2_horizon:true\n")
     result = dict(status="incomplete", sdk=PIN, foundry_sha256=FOUNDRY_SHA,
-                  ae2_sha256=AE2_SHA, server_sha256=sha256(args.engine),
+                  ae2_sha256=expected_ae2, ae2_module_sha512=expected_module,
+                  ae2_classification=ae2_classification, server_sha256=sha256(args.engine),
                   native_mods=mods,
                   fixture="command-seeded pending CPU job and raw input; actual machine/provider/CPU ticks",
                   checks=[])
@@ -72,6 +82,11 @@ def run(args):
 
     try:
         s.start()
+        refusals = [line for line in s.lines if "wasm mod ae2_horizon refused:" in line]
+        if refusals:
+            result["status"] = "blocked"
+            result["load_refusal"] = refusals[0]
+            raise AssertionError(("AE2 refused before gameplay", refusals[0]))
         s.seed("iron", 1)
         s.command("fill 3 199 0 8 199 3 minecraft:stone")
         for pos, block in ((PROVIDER, "pattern_provider"), (DRIVE, "drive"),
@@ -621,5 +636,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for key in ("engine", "resources", "run-dir", "ae2", "foundry"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    ap.add_argument("--ae2-rebuild-receipt", type=lambda p: Path(p).resolve())
     ap.add_argument("--accept-eula", action="store_true", required=True)
     run(ap.parse_args())
