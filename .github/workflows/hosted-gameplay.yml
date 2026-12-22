@@ -1151,6 +1151,7 @@ jobs:
             --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/chunk-scenario"
       - name: Build and connect a native Horizon client
+        id: foundry_client_c666da0
         run: |
           set -euo pipefail
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
@@ -1160,10 +1161,13 @@ jobs:
           record="${records[0]}"
           python3 tools/check_native_build.py client "$(dirname "$record")" "dist/$FOUNDRY_PACKAGE" \
             "$HORIZON_PIN" "${{ steps.candidate_export.outputs.version }}"
+          client="$(dirname "$record")/horizon-client"
+          sha256sum "$client" "dist/$FOUNDRY_PACKAGE" > "$TEST_ROOT/foundry-only.sha256"
           python3 -u tools/test_hosted_client.py --accept-eula \
-            --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
+            --engine "$TEST_ROOT/export/horizon-engine" --client "$client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/client-scenario"
+          printf 'FOUNDRY_ONLY_CLIENT=%s\n' "$client" >> "$GITHUB_ENV"
       - name: Verify rendered Foundry menu and GUI atlas diagnostics with an offline peer
         run: |
           set -euo pipefail
@@ -1430,23 +1434,17 @@ jobs:
       # Hosted-only differential reproduction for Flowberry's mixed-bank
       # inventory ghost. Preserve every original dedicated/JEI gate.
       - name: Compare integrated inventory synchronization with vanilla control
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
+        # Keep this independent diagnostic running after a later reconnect
+        # or paired-build failure. The earlier failure still fails the job.
+        if: ${{ !cancelled() && steps.foundry_client_c666da0.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0') }}
         run: |
           set -euo pipefail
-          python3 -m py_compile tools/test_inventory_sync.py
-          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
-          # A paired JEI client now also exists. Select the original Foundry
-          # build by excluding the already recorded paired client path.
-          original=()
-          for record in "${records[@]}"; do
-            if [[ "$(dirname "$record")/horizon-client" != "$PAIRED_CLIENT" ]]; then
-              original+=("$record")
-            fi
-          done
-          test "${#original[@]}" -eq 1
-          record="${original[0]}"
-          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
-          client="$(dirname "$record")/horizon-client"
+          python3 -m py_compile tools/test_inventory_sync.py tools/test_recipe_awards.py
+          client="$FOUNDRY_ONLY_CLIENT"
+          test -x "$client"
+          sha256sum -c "$TEST_ROOT/foundry-only.sha256"
+          python3 tools/check_native_build.py client "$(dirname "$client")" "dist/$FOUNDRY_PACKAGE" \
+            "$HORIZON_PIN" "${{ steps.candidate_export.outputs.version }}"
           failed=0
           for case in stock foundry recipe_award; do
             script=tools/test_inventory_sync.py

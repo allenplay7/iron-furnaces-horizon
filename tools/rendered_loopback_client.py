@@ -1,6 +1,9 @@
 """Isolated real loopback clients for the rendered menu fixture (from draft #8)."""
 import json
+import os
+from pathlib import Path
 import subprocess
+import tempfile
 import time
 
 from smoke import require
@@ -17,10 +20,17 @@ class LoopbackClient:
         self.directory = args.run_dir / ("client" + suffix)
         self.directory.mkdir()
         self.sock = self.directory / "ctl.sock"
+        self._socket_dir = None
         self.log = args.run_dir / ("client" + suffix + ".log")
         self.process = None
 
     def start(self):
+        if os.name == "posix":
+            # Horizon binds inside .horizon-control-<pid>-<counter>/s
+            # beside the endpoint first. Even when ctl.sock fits, the
+            # staged name can exceed sockaddr_un on an Actions runner.
+            self._socket_dir = tempfile.TemporaryDirectory(prefix="if-ctl-", dir="/tmp")
+            self.sock = Path(self._socket_dir.name) / "ctl.sock"
         env = {k: v for k, v in self.fixture.env.items()
                if not k.startswith("HORIZON_SESSION")}
         for key in ("HORIZON_HOME", "HORIZON_LAUNCHER_HOME", "XDG_DATA_HOME",
@@ -85,4 +95,7 @@ class LoopbackClient:
             except Exception:
                 self.process.kill()
                 self.process.wait(timeout=10)
+        if self._socket_dir is not None:
+            self._socket_dir.cleanup()
+            self._socket_dir = None
 

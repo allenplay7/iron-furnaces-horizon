@@ -39,9 +39,35 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Windows launcher server | All 15 offline checks passed with two simultaneous clients on one computer. The player who took the output received one ingot. The peer received none. The server retained Auto Split and a 3+2 input distribution through restart and reconnect. With splitting disabled the two lanes stayed at 1+6 for 320 ticks. With splitting enabled, two occupied lanes also stayed at 1+6 for 20 idle ticks without power. |
 | Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, seven partner-loading checks, three guide checks and 11 hook targets passed. The suites overlap. |
 
-The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. These are local Windows results. The remote jobs and older packages have their own status.
+The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. Windows and Linux passed these controls locally. The remote jobs and older packages have their own status.
+
+### Offline Linux reconnects
+
+The [earlier hosted job](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/51088806196/job/157753058977) failed when the player returned after collecting gold. The client log in [its saved evidence](https://github.com/allenplay7/iron-furnaces-horizon/actions/runs/51088806196/artifacts/17560861806) reported a Unix socket length error. The final path was 90 bytes, but Horizon first binds in a private subdirectory. With a five-digit process ID, the temporary path reached 108 bytes.
+
+The test driver now creates one short, private directory per Unix client. Its automated test exercises the old 108-byte failure, checks access permissions and verifies that stopping one client leaves the other socket available. A separate run reproduced the error in the actual Linux client, adding one byte to compensate for a four-digit local process ID.
+
+The launcher built dev.6 for Linux client and server. On Ubuntu 22.04 under WSL, the client used X11 and software Vulkan rendering offscreen. The reconnect test used the hosted job's original directory length. All 22 player and recipe checks passed. Two players competed for one output after restart. A full inventory preserved the item. A player who collected gold and disconnected before the next tick retained the ingot and the recipe on return. A partial shift-click took one of two ingots and left the second for the other player. A further 320 ticks produced no duplicate award. The separate 15-check Auto Split test also passed on Linux.
+
+To repeat the reconnect on Linux, set `HORIZON_PIN` to the full commit in the identity table and use `python3 tools/test_hosted_player_menu.py --client CLIENT --engine SERVER --ctl CONTROL --resources RESOURCES --run-dir NEW_DIRECTORY --accept-eula --offscreen --require-gui-atlas --contested-restart --verify-recipe-awards` after accepting the EULA. For the factory test, replace the last two switches with `--factory-auto-split`. Each run needs its own directory and a working display server.
+
+### Permissions, ownership and fuel timing
+
+In a seven-check spectator test, the player switched from survival to spectator while the furnace menu remained open. Shift-clicking left the gold ingot and recipe credit in the machine. The survival player collected the only ingot and learned the recipe. Neither player received another after 320 ticks. To reproduce it, use `--spectator-menu` in place of the two recipe switches.
+
+Two independent nine-check Rainbow runs used real offline player identities and assigned the owner fields by command. A generator belonging to the peer could not complete the owner's nine tiers. A second Rainbow generator suppressed the bonus only when both belonged to the same owner. With one eligible Rainbow, the receiver gained 150,000 FE over three ticks before logout, zero over eight ticks offline and 150,000 FE over three ticks after reconnect.
+
+The first test left eight generators consuming fuel during login. The check coincided with the emerald generator exhausting a piece of coal. The [Fabric reference](https://github.com/astryxion/Iron-Furnaces/blob/e1fabfe21abf5b11de1efb2b2f773d5561539d4c/Fabric%2026.3/src/main/java/ironfurnaces/tileentity/furnaces/BlockIronFurnaceTileBase.java) requires positive burn remaining for every tier. The revised test pauses all nine generators during login and checks their exact remaining fuel. It then tests the boundary separately. At 320 FE per tick the emerald generator spends 32,000 FE in 100 ticks. Both runs measured 50,000, 0, 50,000 and 50,000 FE across the transition to the next coal. The bonus resumed without intervention. The machine code is unchanged. To repeat this test, replace `--require-gui-atlas --contested-restart --verify-recipe-awards` with `--rainbow-owners`.
+
+### Independent inventory checks
+
+The Linux workflow records the original client only after a successful connection. It verifies the executable and package checksums, source identity and native libraries again before the stock, Foundry and mixed-recipe checks. These checks can run after a later failure without clearing that failure. The local replay passed all three without a JEI client path and rejected a deliberately mismatched checksum. It used the available X11 display in place of the hosted Xvfb wrapper. Remote CI remains unverified.
+
+Separate Linux worlds also passed factory, hopper and automation award checks. The two factory lanes cost 8,000 FE in total and paid out two XP once. In the hopper tests a full inventory and a partially filled inventory each left one item for the player and one for the hopper. The player received the recipe and two XP. Run `tools/test_recipe_awards.py` separately with `--only factory_awards` and `--only automation_awards` using the integrated arguments below.
 
 ### Checking the wall screenshots
+
+The `linux` folder in the screen archive contains a second set of 39 menu captures, a settings record and two wall images. Its labels and hints passed the same checks as the Windows set. All 31 settings clicks matched. All 78 furnace fronts matched, with minimum similarity 0.986848 on Linux. The 39 furnaces still held exactly one iron ingot each at tick 500.
 
 With PowerShell 7 on Windows, run `./tools/check_wall_textures.ps1 -Run WALL_DIRECTORY -Archive FOUNDRY_ARCHIVE` on the original 1280 × 720 captures from `tools/test_furnace_wall.py`. The script projects the centre of each texel using the fixture camera. It compares RGB values with the 30 packaged front textures, including all animation frames of the rainbow tier. Transparent texels reveal the background and are excluded from the corresponding comparison. The expected texture must score at least 0.98 on cosine similarity and outrank every other texture. The lowest observed score was 0.986839.
 
@@ -98,6 +124,12 @@ From the source checkout in PowerShell 7, set `$screens` to the extracted screen
 ./tools/check_guide_frames.ps1 -Run "$screens/jei-display/guide" -Baseline "$screens/jei/handbook"
 ./tools/check_jei_display.ps1 -Run "$screens/jei-display/combined" -Fuels "$screens/jei-display/guide" -Resources $resources
 ```
+
+### Two-player recipe reload
+
+The Windows launcher started an offline server with Foundry dev.6 and JEI .6. Only the server received the custom fuel pack. Both players remained connected when the server reloaded it. All 16 checks passed, including twelve generator measurements and the inventory checks after reload. The four rendered views showed the original echo shard values, the iron override, the absence of a generator tab for quartz and the updated echo shard values. Each generator retained its previous charge when the new recipe ran.
+
+For a fresh run, set `HORIZON_PIN` to the full commit and use the paired client with `python tools/test_hosted_player_menu.py --launcher LAUNCHER --client CLIENT --ctl CONTROL --resources RESOURCES --run-dir NEW_DIRECTORY --offscreen --accept-eula --require-gui-atlas --jei --jei-world-fuels` after accepting the EULA. Run `./tools/check_world_fuel_frames.ps1 -Hosted -Run NEW_DIRECTORY` on the result or the extracted `jei-display/hosted` directory.
 
 ## Optional Jade progress display
 

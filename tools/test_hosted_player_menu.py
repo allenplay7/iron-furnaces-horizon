@@ -46,6 +46,20 @@ def run(args):
                 and re.fullmatch(r"native-[0-9a-f]+-[0-9a-f]+", args.client.parent.name),
                 "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
+    if args.jei_world_fuels:
+        from test_jei_handbook import paired_sources
+        from test_jei_custom_fuels import hosted, write_pack
+        record = json.loads(args.client.with_name("native-mods.json").read_bytes())
+        pair = paired_sources(record)
+        require({lib["mod"] for lib in record["libraries"] if lib["kind"] == "mod"} == set(pair),
+                "Expected both native mods")
+        for lib in record["libraries"]:
+            require(sha256(args.client.parent / lib["file"]) == lib["sha256"], "Native library mismatch")
+        if args.engine:
+            server = json.loads(args.engine.with_name("native-mods.json").read_bytes())
+            require(not server["left_out"] and len(server["mods"]) == len(pair)
+                    and {m["id"]: (m["version"], m["sha256"]) for m in server["mods"]} == pair,
+                    "Client/server source mismatch")
     require(not args.run_dir.exists(), "Expected a fresh run directory")
     require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
     fixture_type = LauncherFixture if args.launcher else Dedicated
@@ -624,7 +638,7 @@ def run(args):
 
     try:
         if args.jei_world_fuels:
-            from test_jei_custom_fuels import write_pack
+            result.update(native_sources=pair, jei_observer=False)
             write_pack(fixture.world / "world")
         fixture.start()
         fixture.seed("iron", count=1)
@@ -681,10 +695,13 @@ def run(args):
         result["opened_menu"] = actor.ctl("menu")
         mark("player_opened_menu")
         if args.jei_world_fuels:
-            from test_jei_custom_fuels import hosted, EXPECTED
-            require({k: tuple(v) for k, v in result["native_sources"].items()} == EXPECTED,
-                    "Use the paired .5.2 item guide build")
             result["world_fuels"] = hosted(fixture, actor, mark)
+            for client in (actor, peer):
+                require(client.process.poll() is None, "Client exited during reload")
+                fixture.condition(f"if entity @a[name={client.name}]")
+                inventory_count(client, ingredient, int(client is actor))
+                inventory_count(client, "coal", int(client is actor))
+            mark("both_clients_online_after_reload_and_inventories_intact")
             check_gui_atlas()
             result.update(status="passed", simultaneous_clients=2)
             return

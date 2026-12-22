@@ -103,8 +103,14 @@ def exercise(s, actor, peer, mark):
     bonus(False)
     require(charge() == baseline, "Offline owner received bonus with peer present")
     mark("offline_owner_no_energy_while_peer_remains")
-    # Keep the source idle while login runs at normal speed.
-    s.command(f"data merge block {positions[0]} {{RedstoneMode:1}}")
+    # Login duration depends on client startup. Pause every fuel clock so
+    # the three-tick ownership check cannot straddle a coal boundary.
+    def remaining(p):
+        return s.number(f"data get block {p} GeneratorRemaining", r"has the following block data:\s*(\d+)")
+
+    paused = [remaining(p) for p in positions]
+    for p in positions:
+        s.command(f"data merge block {p} {{RedstoneMode:1}}")
     s.command("tick unfreeze")
     returning = LoopbackClient(s.args, s, actor.name, "-owner-back")
     try:
@@ -113,15 +119,41 @@ def exercise(s, actor, peer, mark):
         s.command("tick freeze")
         require(identity(s, actor.name) == owner, "Owner changed on reconnect")
         s.condition(f"if entity @a[name={peer.name}]")
-        require(charge() == baseline, "Energy changed while copper was gated")
+        require(charge() == baseline, "Energy changed while generators were gated")
+        require([remaining(p) for p in positions] == paused, "Fuel consumed while gated")
+        mark("all_nine_fuel_budgets_preserved_during_login")
         for p in positions:
-            s.command(f"data merge block {p} {{energy:0,RedstoneMode:0}}")
+            s.command(f"data merge block {p} {{RedstoneMode:0}}")
         s.sprint(4)
         bonus(True)
         resumed = measure()
         mark("same_owner_rejoins_and_recovers_exactly_one_bonus")
+
+        # Exercise the boundary separately. Emerald spends its 32,000 FE
+        # coal budget in 100 ticks. A queued coal must restore eligibility
+        # after the tick with zero remaining burn. Empty the test receiver
+        # before measuring to keep its capacity out of the result.
+        emerald = positions[tiers.index("emerald")]
+        budget = remaining(emerald)
+        require(budget > 640 and budget % 320 == 0, budget)
+        s.sprint(budget // 320 - 2)
+        s.command(f"data merge block {heater} {{energy:0}}")
+        require(charge() == 0, "Receiver reset failed")
+        samples = []
+        for expected in (320, 0, 31680, 31360):
+            before = charge()
+            s.sprint(1)
+            require(remaining(emerald) == expected, ("Emerald fuel", expected))
+            delta = charge() - before
+            require(delta in (0, 50000), ("Unexpected Rainbow rate", delta))
+            bonus(delta > 0)
+            samples.append(delta)
+        # Block tick order can expose the boundary on this tick or the next.
+        require(samples in ([50000, 0, 50000, 50000], [50000, 50000, 0, 50000]), samples)
+        mark("one_idle_bonus_tick_at_emerald_fuel_boundary_then_automatic_resume")
         return dict(required_tiers=list(tiers), before_logout_fe_per_three_ticks=first,
                     during_logout_fe_per_eight_ticks=0, after_rejoin_fe_per_three_ticks=resumed,
+                    paused_budgets=paused, emerald_boundary_fe=samples,
                     setup="Command-assigned owner fields using two live players' server identities")
     finally:
         returning.stop()

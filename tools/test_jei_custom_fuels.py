@@ -55,28 +55,58 @@ def lookups(call, folder):
             for key, tab in (("echo_shard", 150), ("iron_ingot", 198), ("quartz", 126))}
 
 
+def change_echo_recipe(world):
+    file = world / "datapacks/qa_fuels/data/qa/recipe/generator_blasting/echo_shard.json"
+    updated = json.loads(file.read_text(encoding="ascii"))
+    require(updated["energy"] == 12359, "Unexpected initial echo shard value")
+    updated["energy"] = 4739
+    file.write_text(json.dumps(updated), encoding="ascii")
+
+
 def hosted(s, actor, mark):
     packs = s.command("datapack list enabled")
     require(any("file/qa_fuels" in line for line in packs), packs)
-    frames = lookups(lambda *words: actor.ctl(*map(str, words)), s.root)
+    def call(*words):
+        return actor.ctl(*map(str, words))
+    frames = lookups(call, s.root)
     actor.ctl("close")
     s.command("tick freeze")
-    budgets = {"echo_shard": 12340, "iron_ingot": 9980, "quartz": 0}
-    for i, (key, total) in enumerate(budgets.items()):
-        pos = f"{8 + i * 2} 200 2"
-        s.command(f"setblock {pos} ironfurnaces:netherite_furnace")
-        s.sprint(1)
-        for slot, aug in ((5, "generator"), (3, "blasting")):
-            s.command(f"item replace block {pos} container.{slot} with ironfurnaces:augment_{aug}")
-        s.sprint(1)
+    budgets = {"echo_shard": [12340, 6160, 24680], "iron_ingot": [9980, 4980, 19960], "quartz": [0, 0, 0]}
+
+    def consume(pos, key, total, stored=0):
         s.command(f"item replace block {pos} container.6 with minecraft:{key}")
         s.sprint(1)
         s.condition(f"if data block {pos} {{GeneratorTotal:{total}}}")
         s.sprint(200)
-        s.condition(f"if data block {pos} {{energy:{total},GeneratorRemaining:0}}")
+        s.condition(f"if data block {pos} {{energy:{stored + total},GeneratorRemaining:0}}")
         s.slot(6, key, 0 if total else 1, pos)
-        mark("server_world_fuel_" + key)
-    return dict(visual_review_required=True, frames=frames, base_fe=budgets)
+
+    for row, (key, totals) in enumerate(budgets.items()):
+        for i, efficiency in enumerate((None, "speed", "fuel")):
+            pos = f"{8 + i * 2} 200 {2 + 2 * row}"
+            s.command(f"setblock {pos} ironfurnaces:netherite_furnace")
+            s.sprint(1)
+            for slot, aug in ((5, "generator"), (4, efficiency), (3, "blasting")):
+                if aug:
+                    s.command(f"item replace block {pos} container.{slot} with ironfurnaces:augment_{aug}")
+            s.sprint(1)
+            consume(pos, key, totals[i])
+            mark(f"server_world_fuel_{key}_{efficiency or 'base'}")
+
+    # Only the server has the data pack. Both clients stay connected.
+    change_echo_recipe(s.world / "world")
+    s.command("reload")
+    call("wait", 30)
+    call("interact", 4, 200, 2, "north")
+    call("wait", 18)
+    frames["echo_shard-reloaded"] = inspect(call, s.root, "echo_shard", 150, "-reloaded")
+    call("close")
+    budgets["echo_shard_reloaded"] = [4720, 2360, 9440]
+    for i, total in enumerate(budgets["echo_shard_reloaded"]):
+        consume(f"{8 + i * 2} 200 2", "echo_shard", total, budgets["echo_shard"][i])
+        mark(f"server_world_fuel_reloaded_{('base', 'speed', 'fuel')[i]}")
+    return dict(visual_review_required=True, frames=frames, budgets=budgets,
+                base_fe={k: budgets[k][0] for k in ("echo_shard", "iron_ingot", "quartz")})
 
 
 def run(s):
@@ -117,11 +147,7 @@ def run(s):
 
     # Change the new recipe in the open world. A cached client catalog would
     # still display the original amounts after this reload.
-    file = (s.game_dir / "saves" / WORLD / "datapacks" / "qa_fuels" / "data" / "qa" /
-            "recipe" / "generator_blasting" / "echo_shard.json")
-    updated = json.loads(file.read_text(encoding="ascii"))
-    updated["energy"] = 4739
-    file.write_text(json.dumps(updated), encoding="ascii")
+    change_echo_recipe(s.game_dir / "saves" / WORLD)
     s.command("reload")
     s.call("wait", 30)
     s.command("gamemode survival")

@@ -16,7 +16,7 @@ $expected = @{
     'iron_ingot' = 'PWb3ZkIJhnqAfRbJHWq3Qv6acjxNK8ltuoK8EavXM7w='  # 9980, 4980, 19960
     'quartz' = 'disabled'
 }
-if (!$Hosted) {
+if (!$Hosted -or $receipt.world_fuels.budgets.echo_shard_reloaded) {
     $expected['echo_shard-reloaded'] = 'P5vxBHkHhJe+WorQNaFz5yH5BmoFV6ZLkjJE6FnpUo0=' # 4720, 2360, 9440
 }
 if (!$frames -or @(Compare-Object @($expected.Keys) @($frames.PSObject.Properties.Name)).Count) {
