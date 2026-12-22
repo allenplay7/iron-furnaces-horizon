@@ -31,11 +31,16 @@ try {
         try {
             if ($frame.Width -ne 1280 -or $frame.Height -ne 720) { throw 'Unexpected window size' }
             if ($name -eq 'quartz') {
-                # Only the crafting and smithing tabs should be present. The
-                # sky behind the empty third tab differs between sessions.
+                # The five-mod pack adds an anvil tab between crafting and smithing.
+                # Check its icon too and reject an extra generator tab in either layout.
+                $packed = $Hosted -and $receipt.partners.Count -eq 2 -and
+                    $receipt.native_sources.ae2_horizon[0] -in @(
+                        '0.8.6-preview.8+foundry.10.1', '0.8.6-preview.8+foundry.11')
+                $smithingX = if ($packed) { 513 } else { 441 }
                 if ($frame.GetPixel(369, 30).Name -ne 'ffae693c' -or
-                    $frame.GetPixel(441, 30).Name -ne 'ff2f3037' -or
-                    $frame.GetPixel(513, 24).Name -eq 'ffffffff') {
+                    ($packed -and $frame.GetPixel(441, 30).Name -ne 'ff525252') -or
+                    $frame.GetPixel($smithingX, 30).Name -ne 'ff2f3037' -or
+                    $frame.GetPixel(($smithingX + 72), 24).Name -eq 'ffffffff') {
                     throw 'Unexpected tabs for disabled quartz'
                 }
                 continue

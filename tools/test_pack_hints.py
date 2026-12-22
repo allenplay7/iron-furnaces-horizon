@@ -4,6 +4,7 @@ from smoke import CASES, main, require
 from test_ae2_processing_return import check_wasm_log
 from test_combined_partners import HINTS, prepare, validate
 from test_item_hints import hints, dynamic
+from test_jei_handbook import guide
 
 
 def checked(s, case):
@@ -21,6 +22,7 @@ if __name__ == "__main__":
     CASES["hints"] = lambda s: checked(s, hints)
     CASES["dynamic"] = lambda s: checked(s, dynamic)
     CASES["sample"] = lambda s: checked(s, lambda session: hints(session, False))
+    CASES["guide"] = lambda s: checked(s, lambda session: guide(session, allow_timing=True))
     if "--only" not in sys.argv:
         sys.argv.extend(["--only", "hints,dynamic"])
     main(prepare, partner=True)

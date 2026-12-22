@@ -28,6 +28,8 @@ Use PowerShell 7 on Windows to compare the rendered English text with the prepar
 ./tools/check_item_hints.ps1 -Run VIEWS -Resources RESOURCES -Case dynamic
 ```
 
+To check the item guide, repeat the test_pack_hints.py command with a new run directory and `--only guide`. Run `./tools/check_guide_frames.ps1 -Run GUIDE_RUN` on those captures. This checks the 43 pages, navigation, closed views and scale changes.
+
 The two-player check starts a private offline loopback server and two rendered clients. Run only if you have accepted the Minecraft EULA. On Windows use `--launcher LAUNCHER` in place of `--engine SERVER` with an installed native client in an isolated launcher home.
 
 ```text

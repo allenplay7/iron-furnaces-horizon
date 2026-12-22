@@ -45,9 +45,9 @@ def prepare(s):
     (s.game_dir / "options.txt").write_text("tutorialStep:none\nchatVisibility:2\n", encoding="ascii")
 
 
-def guide(s):
+def guide(s, *, allow_timing=False):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
-    sources = paired_sources(manifest)
+    sources = paired_sources(manifest, allow_timing=allow_timing)
     require(s.args.windowed, "Use --windowed")
     p = (4, 200, 2)
     s.call("options-set", "chatVisibility", 2)
