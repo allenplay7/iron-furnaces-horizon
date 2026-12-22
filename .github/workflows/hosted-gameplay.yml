@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
+    branches: [fix/foundry-auto-split-scheduling-c666da0, test/foundry-rendered-auto-split-c666da0, test/foundry-java-energy-direction-c666da0, release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
   workflow_dispatch:
 permissions:
   contents: read
@@ -450,7 +450,7 @@ jobs:
     env:
       HORIZON_PIN: ${{ github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' && 'c666da0ce8ba97d5542e9d321d40f9df10455e29' || '7ec3f5b46c2cd06bff377e8080bffef3e7edff19' }}
       HORIZON_TAG: ${{ github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' && 'nightly-2026-12-20-c666da0' || 'nightly-2026-12-13-7ec3f5b' }}
-      FOUNDRY_C666DA0_SHA256: 5bd0f204c6de7e4616cff3145ce0b7906cdd2cd8f014e6a5cdc96e8fb4f2c386
+      FOUNDRY_C666DA0_SHA256: e3417f1d9eb1570b53e22ee170b2466a74bee36a132cc5154754accd2a508a04
       HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
       HORIZON_NO_AUDIO: '1'
       HORIZON_NO_DISCORD: '1'
@@ -940,7 +940,10 @@ jobs:
     # Hosted first: never execute the new retarget on Flowberry until reviewed.
     if: >-
       github.repository == 'allenplay7/iron-furnaces-horizon' &&
-      github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' &&
+      (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' ||
+       github.ref == 'refs/heads/test/foundry-java-energy-direction-c666da0' ||
+       github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' ||
+       github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -972,10 +975,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
-      # Temporary signed-launcher fallback for horizon#25626: 0.2.110 uses the
-      # authenticated e59da90 mixins source with its bundled narrow-reference patch.
+      # horizon#25626 is closed: validate the republished mixins object using the
+      # official 0.2.111 launcher and its previously verified release digest.
       # Keep the game/SDK at c666da0 and do not change the package's mixins pin.
-      - name: Install signed launcher 0.2.110 and verify the exact Nightly revision
+      - name: Install signed launcher 0.2.111 and verify the exact Nightly revision
         run: |
           set -euo pipefail
           mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
@@ -984,9 +987,9 @@ jobs:
           (
             cd "$launcher_release"
             for file in horizon-launcher-linux-x86_64.tar.gz SHA256SUMS SHA256SUMS.sig; do
-              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.110/$file" -o "$file"
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.111/$file" -o "$file"
             done
-            { printf 'horizon release launcher@0.2.110\n'; cat SHA256SUMS; } > signed-message
+            { printf 'horizon release launcher@0.2.111\n'; cat SHA256SUMS; } > signed-message
             {
               printf '\060\052\060\005\006\003\053\145\160\003\041\000'
               printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
@@ -1001,7 +1004,7 @@ jobs:
             done < SHA256SUMS.sig
             test "$verified" = true
             expected=$(awk '$2 == "horizon-launcher-linux-x86_64.tar.gz" {print $1}' SHA256SUMS)
-            test "$expected" = 1d5b42bde5f8bf3618e179ef718f50a1eeea61144519d13cf8ce0e063750d0ab
+            test "$expected" = 87d846b80a4817e68548234d7cc1944b88fbf1fa11c7243eb2fb5b998ed39b21
             printf '%s  %s\n' "$expected" horizon-launcher-linux-x86_64.tar.gz | sha256sum -c -
           )
           mv "$launcher_release/horizon-launcher-linux-x86_64.tar.gz" "$TEST_ROOT/launcher.tar.gz"
@@ -1116,7 +1119,8 @@ jobs:
           (cd dist && sha256sum -c "$FOUNDRY_PACKAGE.sha256")
           # Match the deterministic unified package from source CI, not the
           # different diagnostic archive emitted by the direct SDK CLI.
-          printf '%s  %s\n' '5bd0f204c6de7e4616cff3145ce0b7906cdd2cd8f014e6a5cdc96e8fb4f2c386' "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
+          expected=e3417f1d9eb1570b53e22ee170b2466a74bee36a132cc5154754accd2a508a04
+          printf '%s  %s\n' "$expected" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
           python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
@@ -1137,6 +1141,7 @@ jobs:
             --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/chunk-scenario"
       - name: Build and connect a native Horizon client
+        id: foundry_client_c666da0
         run: |
           set -euo pipefail
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
@@ -1149,6 +1154,8 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/client-scenario"
+          # Keep the exact original client path independent of any later paired JEI build.
+          printf 'FOUNDRY_ONLY_CLIENT=%s\n' "$(dirname "$record")/horizon-client" >> "$GITHUB_ENV"
       - name: Verify rendered Foundry menu and GUI atlas diagnostics with an offline peer
         run: |
           set -euo pipefail
@@ -1157,7 +1164,7 @@ jobs:
           record="${records[0]}"
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
-            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' || github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0') && '--factory-auto-split' || '' }} \
               --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/rendered-menu-scenario"
@@ -1212,4 +1219,186 @@ jobs:
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/client*.log
             ${{ env.TEST_ROOT }}/rendered-menu-scenario/server-*.log
             ${{ env.TEST_ROOT }}/recipe-award-loopback/results.json
+            ${{ env.TEST_ROOT }}/recipe-award-loopback/client-actor.log
+            ${{ env.TEST_ROOT }}/recipe-award-loopback/client-peer.log
+            ${{ env.TEST_ROOT }}/recipe-award-loopback/client-award-rejoin.log
+            ${{ env.TEST_ROOT }}/recipe-award-loopback/server-*.log
+          if-no-files-found: warn
+      # Experimental exact-Nightly JEI retarget, hosted correction branch only.
+      # Core Foundry package and evidence are uploaded before these optional integration checks.
+      # Never execute this locally retargeted third-party source on Flowberry.
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        with:
+          repository: HippedPainter68/hippeds-jei
+          ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
+          path: .build/jei-pinned
+          persist-credentials: false
+      - name: Compile paired JEI and exact Foundry on the signed SDK (not gameplay)
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          test "$(git -C .build/jei-pinned rev-parse HEAD)" = 4b0f4bb48744a7b2d01286e5781efd938858490d
+          mkdir -p "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
+          git -C .build/jei-pinned archive HEAD | tar -x -C "$TEST_ROOT/paired-mods/jei"
+          cp -a "$TEST_ROOT/exact-package" "$TEST_ROOT/paired-mods/foundry"
+          # Only the disposable source checkout is retargeted. Keep the original
+          # license and assert the old manifest pin, version, game and mixins.
+          python3 - "$TEST_ROOT/paired-mods/jei" "$HORIZON_PIN" <<'PY'
+          import pathlib, sys, tomllib
+          root = pathlib.Path(sys.argv[1])
+          manifest = root / "horizon-mod.toml"
+          raw = manifest.read_text()
+          before = tomllib.loads(raw)
+          old = "2b77287de099c9316278ba7ac4d83590fdb7ef30"
+          assert before["id"] == "jei_hzn" and before["version"] == "0.10.12"
+          assert before["api"] == "0.2" and before["native"]["game"] == "26.3"
+          assert before["native"]["mixins"] == "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+          assert before["native"]["horizon"] == old and raw.count(old) == 1
+          assert "MIT License" in (root / "LICENSE").read_text()
+          old_mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+          target_mixins = "4b21053b491513f3991272cca1898e39889de06c"
+          assert raw.count(old_mixins) == 1
+          updated = raw.replace(old, sys.argv[2]).replace(old_mixins, target_mixins)
+          before["native"]["horizon"] = sys.argv[2]
+          before["native"]["mixins"] = target_mixins
+          assert tomllib.loads(updated) == before
+          manifest.write_text(updated)
+          # The pinned JEI source tracks a second, invalid assets/assets tree.
+          # Validate every duplicate byte-for-byte before removing only that
+          # redundant subtree from the disposable checkout. Never relax the
+          # launcher's namespace validation or alter the published artifacts.
+          import hashlib, json, shutil
+          nested = root / "assets" / "assets"
+          canonical = root / "assets"
+          assert nested.is_dir() and not nested.is_symlink()
+          receipts = {}
+          for duplicate in sorted(nested.rglob("*")):
+              assert not duplicate.is_symlink(), duplicate
+              if duplicate.is_dir():
+                  continue
+              assert duplicate.is_file(), duplicate
+              relative = duplicate.relative_to(nested)
+              assert relative.parts[0] == "jei_hzn", relative
+              original = canonical / relative
+              assert original.is_file() and not original.is_symlink(), original
+              data = duplicate.read_bytes()
+              assert data == original.read_bytes(), relative
+              receipts[relative.as_posix()] = hashlib.sha256(data).hexdigest()
+          assert receipts, "expected duplicate assets in pinned JEI source"
+          receipt = root.parent.parent / "jei-evidence" / "duplicate-assets.json"
+          receipt.write_text(json.dumps(receipts, indent=2, sort_keys=True) + "\n")
+          print(f"Verified {len(receipts)} byte-identical redundant JEI assets")
+          shutil.rmtree(nested)
+          assert not nested.exists()
+          PY
+          (
+            cd "$TEST_ROOT/paired-mods/jei"
+            sha256sum LICENSE horizon-mod.toml Cargo.toml
+          ) > "$TEST_ROOT/jei-evidence/retargeted-inputs.sha256"
+          python3 tools/instrument_jei_hitboxes.py "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
+          printf '%s\n' '4b0f4bb48744a7b2d01286e5781efd938858490d' > "$TEST_ROOT/jei-evidence/jei-source.txt"
+          cp "$TEST_ROOT/paired-mods/jei/horizon-mod.toml" "$TEST_ROOT/jei-evidence/jei-retargeted.toml"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
+            --server-output "$TEST_ROOT/paired-export" --version "$HORIZON_TAG" --trust-native-code \
+            2>&1 | tee "$TEST_ROOT/jei-evidence/server-build.log"
+          grep -F 'Checking 2 mods' "$TEST_ROOT/jei-evidence/server-build.log"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/paired-export/native-mods.json"
+          cp "$TEST_ROOT/paired-export/native-mods.json" "$TEST_ROOT/jei-evidence/server-native-mods.json"
+          find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json | sort > "$TEST_ROOT/before-paired-client.txt"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
+            --version "$HORIZON_TAG" --trust-native-code \
+            2>&1 | tee "$TEST_ROOT/jei-evidence/client-build.log"
+          grep -F 'Checking 2 mods' "$TEST_ROOT/jei-evidence/client-build.log"
+          find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json | sort > "$TEST_ROOT/after-paired-client.txt"
+          mapfile -t paired < <(comm -13 "$TEST_ROOT/before-paired-client.txt" "$TEST_ROOT/after-paired-client.txt")
+          test "${#paired[@]}" -eq 1
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "${paired[0]}"
+          cp "${paired[0]}" "$TEST_ROOT/jei-evidence/client-native-mods.json"
+          printf 'PAIRED_CLIENT=%s\n' "$(dirname "${paired[0]}")/horizon-client" >> "$GITHUB_ENV"
+      - name: Verify ordinary furnace gameplay with both native mods loaded (not JEI lookup or transfer)
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/paired-menu-scenario"
+      - name: Verify actual JEI machine lookup and ingredient transfer
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-transfer-scenario"
+      - name: Verify actual JEI blasting lookup, rejection and transfer
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei --jei-mode blasting \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-blasting-scenario"
+      - name: Verify actual JEI smoking lookup, rejection and transfer
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          test -n "$PAIRED_CLIENT"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei --jei-mode smoking \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-smoking-scenario"
+      - name: Save separate JEI compatibility evidence
+        if: always() && github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-jei-c666da0-compatibility-evidence
+          path: |
+            ${{ env.TEST_ROOT }}/jei-evidence/
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/results.json
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/client*.log
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/results.json
+            ${{ env.TEST_ROOT }}/jei-*-scenario/jei-*.txt
+            ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
+          if-no-files-found: warn
+
+      # Hosted-only differential reproduction for Flowberry's mixed-bank
+      # inventory ghost. Preserve every original dedicated/JEI gate.
+      - name: Compare integrated inventory synchronization with vanilla control
+        # A failed reconnect or JEI assertion is still a failed job, but must
+        # not prevent the independent integrated-world diagnostic from running.
+        if: ${{ !cancelled() && steps.foundry_client_c666da0.outcome == 'success' && github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' }}
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/test_inventory_sync.py
+          client="$FOUNDRY_ONLY_CLIENT"
+          test -x "$client"
+          record="$(dirname "$client")/native-mods.json"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          failed=0
+          for case in stock foundry recipe_award; do
+            script=tools/test_inventory_sync.py
+            if [[ "$case" == recipe_award ]]; then script=tools/test_recipe_awards.py; fi
+            if ! LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+              python3 -u "$script" --game "$client" --ctl "$HORIZON_BASE/horizon-ctl" \
+              --resources "$TEST_ROOT/resources" --content "$TEST_ROOT/exact-package" \
+              --run-dir "$TEST_ROOT/inventory-sync-$case" --windowed --offscreen --only "$case"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Save integrated inventory synchronization evidence
+        if: always() && github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: integrated-inventory-sync-c666da0
+          path: |
+            ${{ env.TEST_ROOT }}/inventory-sync-*/results.json
           if-no-files-found: warn

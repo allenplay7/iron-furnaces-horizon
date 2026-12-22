@@ -672,6 +672,119 @@ def run(args):
             result["gui_atlas_diagnostics"] = warnings
             require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
             mark("no_gui_atlas_rejection_diagnostics")
+        if args.factory_auto_split:
+            # Command setup only; both setting changes below are real rendered
+            # mouse clicks and the dedicated server is the authoritative oracle.
+            fixture.command("tick freeze")
+            fixture.factory_fixture()
+            fixture.condition(f"if data block {POS} {{AutoSplit:0,energy:0}}")
+            fixture.command(f"item replace block {POS} container.9 with minecraft:raw_iron 5")
+            fixture.sprint(20)
+            fixture.slot(9, "raw_iron", 5)
+            fixture.slot(10, "raw_iron", 0)
+            fixture.command("tick unfreeze")
+
+            def open_factory():
+                actor.ctl("interact", "4", "200", "2", "north")
+                actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    ui = actor.ctl("ui")
+                    nodes = {n["id"]: n for n in ui["widgets"]}
+                    if all(f"slot-{i}" in nodes for i in (309, 310)):
+                        a, b = (nodes[f"slot-{i}"]["bounds"] for i in (309, 310))
+                        # Active iron lanes 2/3 have layout positions (70,6)
+                        # and (91,6). Resolve the rendered GUI origin rather
+                        # than assuming a window size or GUI scale.
+                        require(abs(b[0] - a[0] - 21) < 0.5 and abs(b[1] - a[1]) < 0.5,
+                                ("Unexpected factory slot layout", a, b))
+                        return a[0] - 70, a[1] - 6
+                    time.sleep(0.2)
+                raise AssertionError("Rendered factory lanes did not appear")
+
+            def click_split(origin, relative):
+                x, y = (int(round(o + d)) for o, d in zip(origin, relative))
+                actor.ctl("click-at", str(x), str(y))
+                return [x, y]
+
+            origin = open_factory()
+            main_click = click_split(origin, (16, 63))
+            eventually(f"if data block {POS} {{AutoSplit:1}}")
+            eventually(f'if data block {POS} Items[{{Slot:9b,id:"minecraft:raw_iron",count:3}}]')
+            fixture.slot(10, "raw_iron", 2)
+            mark("rendered_main_auto_split_enables_uneven_distribution")
+            actor.ctl("close")
+            fixture.command("tick freeze")
+            for client in (actor, peer):
+                client.stop()
+                fixture.condition(f"unless entity @a[name={client.name}]")
+            fixture.stop()
+            fixture.start()
+            fixture.condition(f"if data block {POS} {{AutoSplit:1,energy:0}}")
+            fixture.slot(9, "raw_iron", 3)
+            fixture.slot(10, "raw_iron", 2)
+            mark("auto_split_setting_and_uneven_distribution_persist_after_restart")
+            fixture.command("tick unfreeze")
+            # Keep control socket paths below the Unix-domain socket limit.
+            actor = LoopbackClient(args, fixture, ACTOR, "-sra", rendered=True)
+            peer = LoopbackClient(args, fixture, PEER, "-srb")
+            for client in (actor, peer):
+                client.start()
+                client.until(lambda state: bool(state.get("server") and state.get("player")))
+                fixture.condition(f"if entity @a[name={client.name}]")
+            fixture.command(f"tp {ACTOR} 4.5 200 0.5")
+            origin = open_factory()
+            panel_click = click_split(origin, (228, 154))
+            eventually(f"if data block {POS} {{AutoSplit:0}}")
+            actor.ctl("close")
+            fixture.command("tick freeze")
+            for slot, count in ((9, 1), (10, 6)):
+                fixture.command(f"item replace block {POS} container.{slot} with minecraft:raw_iron {count}")
+            fixture.sprint(320)
+            fixture.slot(9, "raw_iron", 1)
+            fixture.slot(10, "raw_iron", 6)
+            fixture.slot(15, "iron_ingot", 0)
+            fixture.slot(16, "iron_ingot", 0)
+            fixture.condition(f"if data block {POS} {{AutoSplit:0,energy:0}}")
+            fixture.command("tick unfreeze")
+            inventory_count(actor, output, 1)
+            inventory_count(peer, output, 0)
+            mark("rendered_panel_auto_split_disables_redistribution_and_preserves_items")
+            result["factory_auto_split"] = {
+                "main_click": main_click, "panel_click": panel_click,
+                "disabled_initial": [5, 0], "enabled": [3, 2],
+                "after_restart": [3, 2], "disabled_after_320_ticks": [1, 6],
+                "energy": 0, "outputs": 0,
+            }
+
+            # Java split(false, ...) returns when all active lanes are occupied.
+            # No FE and no output isolate ordinary tick scheduling from the
+            # separate full split on recipe completion. Re-enable via the UI.
+            origin = open_factory()
+            enable_again_click = click_split(origin, (16, 63))
+            eventually(f"if data block {POS} {{AutoSplit:1}}")
+            actor.ctl("close")
+            fixture.command("tick freeze")
+            for slot, count in ((9, 1), (10, 6)):
+                fixture.command(f"item replace block {POS} container.{slot} with minecraft:raw_iron {count}")
+                fixture.slot(slot, "raw_iron", count)
+            fixture.condition(f"if data block {POS} {{AutoSplit:1,energy:0}}")
+            fixture.sprint(20)
+            # Capture actual server data before the strict assertions so the
+            # failure artifact distinguishes a scheduling mismatch from setup.
+            result["factory_auto_split"]["occupied_lanes_idle"] = {
+                "enable_again_click": enable_again_click,
+                "initial": [1, 6], "java_expected": [1, 6],
+                "ticks": 20, "energy": 0,
+                "server_items": fixture.command(f"data get block {POS} Items"),
+            }
+            fixture.condition(f"if data block {POS} {{AutoSplit:1,energy:0}}")
+            fixture.slot(15, "iron_ingot", 0)
+            fixture.slot(16, "iron_ingot", 0)
+            fixture.slot(9, "raw_iron", 1)
+            fixture.slot(10, "raw_iron", 6)
+            mark("enabled_auto_split_preserves_occupied_lanes_without_completion")
+            fixture.command("tick unfreeze")
         if args.contested_restart:
             fixture.command("tick freeze")
             for client in (actor, peer):
@@ -996,6 +1109,8 @@ if __name__ == "__main__":
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--verify-recipe-awards", action="store_true",
                     help="check recipe discovery for the winner and absence for the peer")
+    ap.add_argument("--factory-auto-split", action="store_true",
+                    help="test both rendered factory Auto Split buttons, distribution and restart")
     ap.add_argument("--contested-restart", action="store_true",
                     help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
@@ -1007,6 +1122,8 @@ if __name__ == "__main__":
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.factory_auto_split and (args.jei or args.contested_restart):
+        ap.error("--factory-auto-split requires the ordinary Foundry-only rendered fixture")
     if args.verify_recipe_awards and (args.jei or not args.contested_restart):
         ap.error("--verify-recipe-awards requires a Foundry-only --contested-restart fixture")
     if args.jei_mode != "smelting" and not args.jei:
