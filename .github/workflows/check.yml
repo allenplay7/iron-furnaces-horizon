@@ -79,6 +79,10 @@ jobs:
         run: python3 tools/test_loopback_socket.py
       - name: Check native package and library identity
         run: python3 tools/test_native_build.py
+      - name: Check exact and retargeted legacy fixture receipts
+        run: |
+          python3 -m py_compile tools/check_server_runtime.py
+          python3 tools/test_legacy_receipt.py
       - name: Check optional AE2 timing package and both native libraries
         run: python3 tools/test_ae2_pair_build.py
       - name: Verify the Foundry guide inventory and upgrade paths

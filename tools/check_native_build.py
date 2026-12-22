@@ -58,10 +58,15 @@ def check_source(record, package, pin, target, version, project):
     return source_digest
 
 
-def verify(root, package, pin, target, version):
+def verify(root, package, pin, target, version, *, project="ironfurnaces_foundry"):
     record = json.loads((root / "native-mods.json").read_text(encoding="utf-8"))
-    project = "ironfurnaces_foundry"
     source = check_source(record, package, pin, target, version, project)
+    files = verify_libraries(root, record, project)
+    return dict(version=version, target=target, sdk=pin, package_sha256=digest(package),
+                source_sha256=source, libraries=files)
+
+
+def verify_libraries(root, record, project):
     libraries = record["libraries"]
     mods = [lib["mod"] for lib in libraries if lib["kind"] == "mod"]
     require(mods == [project], "Missing or unexpected native mod library")
@@ -70,12 +75,11 @@ def verify(root, package, pin, target, version):
     for lib in libraries:
         name = lib["file"]
         path = root / name
-        require(path.resolve().parent == root.resolve() and path.name == name
+        require(not path.is_symlink() and path.resolve().parent == root.resolve() and path.name == name
                 and name not in files, "Invalid or duplicate native library path")
         files[name] = digest(path)
         require(files[name] == lib["sha256"], ("Native library mismatch", name))
-    return dict(version=version, target=target, sdk=pin, package_sha256=digest(package),
-                source_sha256=source, libraries=files)
+    return files
 
 
 if __name__ == "__main__":

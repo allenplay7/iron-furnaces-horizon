@@ -14,8 +14,11 @@ class NativeBuildTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.package = self.root / "sample.hmod"
+        self.write_fixture("ironfurnaces_foundry")
+
+    def write_fixture(self, project):
         with ZipFile(self.package, "w") as archive:
-            archive.writestr("horizon-mod.toml", 'id="ironfurnaces_foundry"\nversion="1.0.0"\n'
+            archive.writestr("horizon-mod.toml", f'id="{project}"\nversion="1.0.0"\n'
                              '[native]\nhorizon="testpin"\ngame="26.3"\n')
             archive.writestr("src/lib.rs", "// fixture")
         manifest, source = package_source_digest(self.package)
@@ -33,6 +36,18 @@ class NativeBuildTest(unittest.TestCase):
 
     def test_matching_build(self):
         self.assertEqual(self.check()["package_sha256"], digest(self.package))
+
+    def test_legacy_id_requires_explicit_selection(self):
+        self.write_fixture("ironfurnaces")
+        with self.assertRaisesRegex(AssertionError, "wrong package manifest"):
+            self.check()
+        result = verify(self.root, self.package, "testpin", "server", "1.0.0",
+                        project="ironfurnaces")
+        self.assertIn("ironfurnaces.so", result["libraries"])
+        (self.root / "horizon_patch.so").write_bytes(b"changed")
+        with self.assertRaisesRegex(AssertionError, "library mismatch"):
+            verify(self.root, self.package, "testpin", "server", "1.0.0",
+                   project="ironfurnaces")
 
     def test_changed_package_same_version(self):
         with ZipFile(self.package, "a") as archive:

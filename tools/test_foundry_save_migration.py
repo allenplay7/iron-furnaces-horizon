@@ -12,13 +12,14 @@ No client, JEI or AE2 is exercised. Do not upload worlds or native exports.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
 import time
 from types import SimpleNamespace
 
-from check_native_build import check_source, digest
+from check_native_build import digest, verify
 from smoke import TIERS, require
 from test_dedicated import Dedicated, POS
 
@@ -45,6 +46,8 @@ BASELINES = {
 }
 NEW_PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
 NEW_PACKAGE = "d016331583e21164d651d05cc8cc3c64d0ddb24187caee4061445bfe429b8fa3"
+REHEARSAL_PACKAGE = "f04f297d62a363c61c55404bd2b9ba62256b2cf10f41384006b31f8e6fc58d1b"
+BRIDGE_PACKAGE = "08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017"
 ORDINARY = "10 200 2"
 WET_SPONGE = "12 200 2"
 BLOCKED = "11 200 2"
@@ -59,14 +62,16 @@ RESOURCES = ("horizon-resources.json", "facts.json", "block-tags.json",
 def provenance(engine, resources, package, pin, expected, version, project="ironfurnaces_foundry"):
     manifest = engine.parent / "native-mods.json"
     record = json.loads(manifest.read_text(encoding="utf-8"))
-    require(digest(package) == expected, ("wrong package archive", package.name))
-    source_digest = check_source(record, package, pin, "server", version, project)
+    build = verify(engine.parent, package, pin, "server", version, project=project)
+    require(build["package_sha256"] == expected, ("wrong package archive", package.name))
     resource_digests = {}
     for name in RESOURCES:
         require((resources / name).is_file(), ("missing prepared input", name))
         resource_digests[name] = digest(resources / name)
     return {"project": project, "sdk": pin, "package_sha256": expected, "version": version,
-            "recorded_mod_source_sha256": source_digest,
+            "recorded_mod_source_sha256": build["source_sha256"],
+            "libraries": build["libraries"], "base": record["base"],
+            "mixins": record["horizon_mixins"], "route": record["route"],
             "engine_sha256": digest(engine),
             "native_export_manifest_sha256": digest(manifest),
             "prepared_resource_sha256": resource_digests}
@@ -83,6 +88,11 @@ def world_snapshot(world):
             require(path.is_dir(), ("unexpected non-regular world entry", path.name))
     require("level.dat" in result, "missing saved level.dat")
     return result
+
+
+def snapshot_digest(snapshot):
+    encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def check_pending(s, progress, energy, burn):
@@ -425,7 +435,7 @@ def main():
             parser.error("The legacy rehearsal applies only to the old ironfurnaces project")
         from stage_legacy_rehearsal import TEST
         old_pin = TEST
-        old_package = "f04f297d62a363c61c55404bd2b9ba62256b2cf10f41384006b31f8e6fc58d1b"
+        old_package = REHEARSAL_PACKAGE
     if not args.accept_eula:
         parser.error("Explicit --accept-eula required; see https://aka.ms/MinecraftEULA")
     for key in ("old_engine", "old_resources", "old_package",
@@ -440,11 +450,14 @@ def main():
         "classification": "dedicated gameplay, copied disposable old-release save, no clients",
         "old": provenance(args.old_engine, args.old_resources, args.old_package, old_pin, old_package, args.from_version, project),
         "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.11"),
-        "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
+        "export_package_binding": "archive, launcher source and native library digests checked",
+        "offline_loopback": True,
     }
+    if args.from_version == "0.3.2":
+        receipt["exact_old_release"] = not args.legacy_rehearsal
     if args.legacy_rehearsal:
         receipt.update(classification="project-ID rehearsal, 0.3.2 source on November 22 SDK, copied disposable save",
-                       exact_old_release=False, original_package_sha256=BASELINES["0.3.2"][2],
+                       original_package_sha256=BASELINES["0.3.2"][2],
                        original_sdk=BASELINES["0.3.2"][1])
     if args.bridge_engine:
         from stage_legacy_bridge import BRIDGE_VERSION
@@ -452,14 +465,13 @@ def main():
         require(not root.is_relative_to(args.bridge_engine.parent), "Keep the export separate")
         receipt["bridge"] = provenance(
             args.bridge_engine, args.new_resources, args.bridge_package, NEW_PIN,
-            "08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017",
-            BRIDGE_VERSION)
+            BRIDGE_PACKAGE, BRIDGE_VERSION)
     root.mkdir(parents=True, exist_ok=False)
     receipt["checkpoints"] = []
     phase = "old-release staging"
     try:
         old = Dedicated(SimpleNamespace(engine=args.old_engine, resources=args.old_resources,
-                                         run_dir=root / "old"))
+                                         run_dir=root / "old"), fixture_client=True)
         try:
             wet_burn = stage(old)
             receipt["wet_sponge_saved_burn_ticks"] = wet_burn
@@ -486,7 +498,7 @@ def main():
         original = old.world / "world"
         before = world_snapshot(original)
         new = Dedicated(SimpleNamespace(engine=args.new_engine, resources=args.new_resources,
-                                         run_dir=root / "new"))
+                                         run_dir=root / "new"), fixture_client=True)
         copied = new.world / "world"
         shutil.copytree(original, copied)
         require(world_snapshot(copied) == before, "copy differs from stopped original")
@@ -641,6 +653,7 @@ def main():
                        generator_stored_fe=80000, generator_remaining_fe=31975,
                        wireless_debit_fe=2000, wireless_outputs=1, redstone_coal_retained=1,
                        copied_files=len(before), old_save_unchanged=True,
+                       original_snapshot_sha256=snapshot_digest(before),
                        old_same_version_restarts=old.generation - 1,
                        candidate_restarts=new.generation - 1 - int(bool(args.bridge_engine)),
                        auto_input_outputs=1, auto_input_guard_ticks=320, full_sink_retry_ticks=320,
