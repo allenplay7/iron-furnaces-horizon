@@ -1369,3 +1369,44 @@ jobs:
             ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
             ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
           if-no-files-found: warn
+      # QA-only native adapters. Keep these on the existing hosted dev.5
+      # dispatch path, separate from both the distributable and personal runner.
+      - name: Check out AE2 preview.8 for the factory contention checks
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0'
+        uses: actions/checkout@v4
+        with:
+          repository: gtlux34/ae2-horizon
+          ref: 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          path: .build/ae2-pinned
+          persist-credentials: false
+      - name: Verify three competing requests with ordinary and timing-aware AE2
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0'
+        run: |
+          set -euo pipefail
+          test "$(git -C .build/ae2-pinned rev-parse HEAD)" = 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          for variant in ordinary timing; do
+            dest="$TEST_ROOT/ae2-$variant"
+            options=()
+            digest=440f85bc8781914595ba45b9d3b3e6f66a8ed3a57da48f00e9c73d8b62d66d19
+            if [[ "$variant" == timing ]]; then
+              options=(--foundry-timing)
+              digest=e69fe7fd9c2403860d522d7a96610c2683764f7845288f18cabf6f49acd9e58e
+            fi
+            python3 tools/stage_ae2_preview.py .build/ae2-pinned "$dest/mods/ae2" "${options[@]}"
+            cp -a "$TEST_ROOT/exact-package" "$dest/mods/foundry"
+            "$TEST_ROOT/launcher/horizon-launcher" native-build "$dest/mods" \
+              --server-output "$dest/export" --version "$HORIZON_TAG" --trust-native-code
+            python3 -u tools/test_ae2_processing_return.py --accept-eula --factory-contention \
+              --engine "$dest/export/horizon-engine" --resources "$TEST_ROOT/resources" \
+              --ae2-native-source-sha256 "$digest" --foundry "dist/$FOUNDRY_PACKAGE" \
+              --run-dir "$dest/contention"
+          done
+      - name: Save only the AE2 contention results
+        if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-dev5-ae2-native-contention
+          path: |
+            ${{ env.TEST_ROOT }}/ae2-ordinary/contention/results.json
+            ${{ env.TEST_ROOT }}/ae2-timing/contention/results.json
+          if-no-files-found: error

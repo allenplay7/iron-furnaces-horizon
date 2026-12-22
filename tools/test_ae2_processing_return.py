@@ -252,6 +252,12 @@ def run(args):
 
     try:
         s.start()
+        if args.factory_contention:
+            from test_ae2_contention import factory_contention
+            result["fixture"] = "three AE2 CPUs, two powered factory lanes and three blocked export destinations"
+            result["contention"] = factory_contention(s, mark)
+            result["status"] = "passed"
+            return
         if args.timing_only:
             from stage_ae2_preview import EXPECTED, TIMING
             from test_ae2_dispatch import compare_machines
@@ -833,6 +839,8 @@ if __name__ == "__main__":
     ap.add_argument("--ae2-rebuilt-sha256", help="Expected digest from the pinned CI source rebuild")
     ap.add_argument("--accept-eula", action="store_true", required=True)
     scenario = ap.add_mutually_exclusive_group()
+    scenario.add_argument("--factory-contention", action="store_true",
+                          help="test three identical requests through two lanes and full chests")
     scenario.add_argument("--same-product-only", action="store_true", help="two requests for the same product")
     scenario.add_argument("--timing-only", action="store_true", help="compare dispatch to two adjacent furnaces")
     scenario.add_argument("--factory-only", action="store_true", help="exercise electric factory bus transfers separately")
