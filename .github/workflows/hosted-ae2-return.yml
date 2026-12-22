@@ -1,0 +1,212 @@
+name: Hosted AE2 processing return (c666da0)
+on:
+  push:
+    branches: [test/foundry-ae2-return-c666da0]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: foundry-ae2-return-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  dedicated-ae2-return:
+    if: github.repository == 'allenplay7/iron-furnaces-horizon' && github.ref == 'refs/heads/test/foundry-ae2-return-c666da0' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      HORIZON_PIN: c666da0ce8ba97d5542e9d321d40f9df10455e29
+      FOUNDRY_PACKAGE: ironfurnaces_foundry-0.3.5-dev.2.hmod
+      FOUNDRY_SHA256: e3417f1d9eb1570b53e22ee170b2466a74bee36a132cc5154754accd2a508a04
+      AE2_SHA256: c15a49f69ae91dd1e8e3af8da003b840c185ece246612734aef58855a56ca037
+# Hosted only. Preparation is the same verified path as hosted-gameplay.yml.
+    steps:
+      - name: Isolate launcher and test directories
+        run: |
+          {
+            echo "HORIZON_LAUNCHER_HOME=$RUNNER_TEMP/ironfurnaces-launcher"
+            echo "HORIZON_HOME=$RUNNER_TEMP/ironfurnaces-horizon"
+            echo "TEST_ROOT=$RUNNER_TEMP/ironfurnaces-ci"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: c666da0ce8ba97d5542e9d321d40f9df10455e29
+          path: .build/horizon
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install launcher runtime libraries on the headless runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
+      - name: Install pinned Horizon launcher and verify the Nightly revision
+        run: |
+          set -euo pipefail
+          mkdir -p "$TEST_ROOT/launcher" "$TEST_ROOT/evidence"
+          launcher_release="$TEST_ROOT/launcher-download"
+          mkdir -p "$launcher_release"
+          (
+            cd "$launcher_release"
+            for file in horizon-launcher-linux-x86_64.tar.gz SHA256SUMS SHA256SUMS.sig; do
+              curl -fsSL --retry 3 "https://github.com/horizon-rust/horizon/releases/download/launcher%400.2.111/$file" -o "$file"
+            done
+            { printf 'horizon release launcher@0.2.111\n'; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            expected=$(awk '$2 == "horizon-launcher-linux-x86_64.tar.gz" {print $1}' SHA256SUMS)
+            test "$expected" = 87d846b80a4817e68548234d7cc1944b88fbf1fa11c7243eb2fb5b998ed39b21
+            printf '%s  %s\n' "$expected" horizon-launcher-linux-x86_64.tar.gz | sha256sum -c -
+          )
+          mv "$launcher_release/horizon-launcher-linux-x86_64.tar.gz" "$TEST_ROOT/launcher.tar.gz"
+          tar -xzf "$TEST_ROOT/launcher.tar.gz" -C "$TEST_ROOT/launcher"
+          test -x "$TEST_ROOT/launcher/horizon-launcher"
+          ldd "$TEST_ROOT/launcher/horizon-launcher" | tee "$TEST_ROOT/launcher-ldd.txt"
+          if grep -q 'not found' "$TEST_ROOT/launcher-ldd.txt"; then exit 1; fi
+          test "$(git -C .build/horizon rev-parse HEAD)" = "$HORIZON_PIN"
+          # The launcher's moving "nightly" channel may install a different build.
+          # Install this official archive only after checking the version-bound signature.
+          tag=nightly-2026-12-20-c666da0
+          archive=horizon-linux-x86_64.tar.gz
+          nightly="$TEST_ROOT/nightly"
+          mkdir -p "$nightly"
+          for file in "$archive" sdk.json SHA256SUMS SHA256SUMS.v2.sig; do
+            echo "Fetching official Nightly asset: $file"
+            curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/nightly/$file" -o "$nightly/$file"
+          done
+          (
+            cd "$nightly"
+            { printf 'horizon release %s\n' "$tag"; cat SHA256SUMS; } > signed-message
+            {
+              printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+              printf '%s' 'MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=' | openssl base64 -d -A
+            } > release-key.der
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey release-key.der -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.v2.sig
+            test "$verified" = true
+            for file in "$archive" sdk.json; do
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+            test "$(jq -r .build.commit sdk.json)" = "$HORIZON_PIN"
+          )
+          # Stage the exact SDK release as a job-only folder mirror. The launcher
+          # supports this layout and still authenticates the index and every slice.
+          sdk_tag="sdk-$HORIZON_PIN"
+          sdk="$TEST_ROOT/sdk-mirror/$sdk_tag"
+          mkdir -p "$sdk"
+          (
+            cd "$sdk"
+            for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
+              echo "Fetching official SDK metadata: $file"
+              curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+            done
+            cmp sdk.json "$nightly/sdk.json"
+            { printf 'horizon release %s\n' "$sdk_tag"; cat SHA256SUMS; } > signed-message
+            verified=false
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              printf '%s' "$line" | openssl base64 -d -A > signature
+              if openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$nightly/release-key.der" -in signed-message -sigfile signature; then
+                verified=true
+                break
+              fi
+            done < SHA256SUMS.sig
+            test "$verified" = true
+            files=(sdk.json surface.json calls.json build-data.tar.xz api-source.tar.xz)
+            for kind in api engine runtime; do
+              files+=("$kind-x86_64-unknown-linux-gnu.tar.xz" "$kind-x86_64-unknown-linux-gnu-server.tar.xz")
+            done
+            for file in "${files[@]}"; do
+              if [[ "$file" != sdk.json ]]; then
+                echo "Fetching official SDK slice: $file"
+                curl -fsSL --retry 3 --retry-max-time 120 "https://github.com/horizon-rust/horizon/releases/download/$sdk_tag/$file" -o "$file"
+              fi
+              expected=$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)
+              test -n "$expected"
+              printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+            done
+          )
+          # The launcher first resolves the game version via its own signed index,
+          # then resolves the SDK by full commit. Both release folders are required.
+          game_index="$TEST_ROOT/sdk-mirror/$tag"
+          mkdir -p "$game_index"
+          cp "$nightly/sdk.json" "$nightly/SHA256SUMS" "$nightly/SHA256SUMS.v2.sig" "$game_index/"
+          cmp "$game_index/sdk.json" "$sdk/sdk.json"
+          echo "Staged authenticated game index ($tag) and SDK ($sdk_tag)"
+          printf 'HORIZON_SDK_BASE=%s\n' "$TEST_ROOT/sdk-mirror" >> "$GITHUB_ENV"
+          base="$HORIZON_LAUNCHER_HOME/versions/$tag"
+          mkdir -p "$base"
+          tar -xzf "$nightly/$archive" --strip-components=1 -C "$base"
+          test -x "$base/horizon-prepare"
+          cmp .build/horizon/research-lock.json "$base/research-lock.json"
+          touch "$base/.installed"
+          printf 'HORIZON_BASE=%s\nHORIZON_TAG=%s\n' "$base" "$tag" >> "$GITHUB_ENV"
+      - name: Prepare verified Minecraft 26.3 inputs from Mojang
+        run: |
+          set -euo pipefail
+          python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$TEST_ROOT/minecraft"
+          "$HORIZON_BASE/horizon-prepare" --root "$HORIZON_BASE" --prepare \
+            --minecraft-dir "$TEST_ROOT/minecraft" --server-jar "$TEST_ROOT/minecraft/server.jar" --java-home "$JAVA_HOME"
+          # A direct client can lease the installed build, but the launcher's
+          # cache does not own these job-generated resources. Give the test
+          # its own independent resource tree and leave launcher locks intact.
+          cp -R "$HORIZON_BASE/.local/horizon-client/26.3" "$TEST_ROOT/resources"
+          # --check also insists on UI extras (e.g. title panorama and sounds).
+          # The dedicated harness validates the required generated server inputs.
+          for file in horizon-resources.json facts.json block-tags.json registries.json commands.json; do
+            test -s "$TEST_ROOT/resources/$file"
+          done
+      - name: Build exact Foundry native dedicated export
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/test_ae2_processing_return.py
+          python3 tools/package_v3.py
+          printf '%s  %s\n' "$FOUNDRY_SHA256" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
+          python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
+            --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
+      - name: Verify unchanged AE2 preview package
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-max-time 120 https://github.com/gtlux34/ae2-horizon/releases/download/v0.8.6-preview.8/ae2_horizon-0.8.6-preview.8.hmod -o "$TEST_ROOT/ae2.hmod"
+          printf '%s  %s\n' "$AE2_SHA256" "$TEST_ROOT/ae2.hmod" | sha256sum -c -
+      - name: Actual dedicated furnace to pattern provider and CPU return
+        run: |
+          set -euo pipefail
+          python3 -u tools/test_ae2_processing_return.py --accept-eula \
+            --engine "$TEST_ROOT/export/horizon-engine" --resources "$TEST_ROOT/resources" \
+            --foundry "dist/$FOUNDRY_PACKAGE" --ae2 "$TEST_ROOT/ae2.hmod" \
+            --run-dir "$TEST_ROOT/ae2-return"
+      - name: Save scoped evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-ae2-return-c666da0-evidence
+          if-no-files-found: warn
+          path: |
+            ${{ env.TEST_ROOT }}/ae2-return/results.json
+            ${{ env.TEST_ROOT }}/ae2-return/server-*.log
+            ${{ env.TEST_ROOT }}/export/native-mods.json
