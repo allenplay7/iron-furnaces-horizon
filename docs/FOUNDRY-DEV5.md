@@ -78,8 +78,25 @@ The optional archive has SHA-256 `6f62f095894545e97c58b9af7e30e772261f615f69bed5
 
 To rebuild the optional package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei`. The script reads pinned Git objects, verifies duplicate assets and stages the package beside the new folder. Use a separate new destination and `--observer` for the test variant. Build both sides with that tree and Foundry. Run `tools/test_hosted_player_menu.py --jei --jei-generator` with the usual engine, resources, client and control arguments. To visually inspect the ordinary build, pass `--viewer-replay PATH_TO/viewer-clicks.json` at the same GUI size. That run captures four screenshots for manual review.
 
+## Legacy 0.3.2 project ID rehearsal
+
+**Do not open an original 0.3.2 world directly in Foundry.** The old code mod ID is `ironfurnaces`. The new one is `ironfurnaces_foundry`, even though both register blocks under the same namespace. On a generated save, the ordinary server refused to open the copy because the saved code mod was missing. Keep this protection enabled.
+
+The signed November 18 game index needed to build the original release was unavailable. The rehearsal started from the checksum-pinned 0.3.2 archive and changed only its manifest’s Horizon commit to November 22. This tests the old ID and mod source. It does not establish compatibility with a world saved by the original November 18 engine or any other Iron Furnaces port.
+
+The source ZIP includes an opt-in **test bridge**. A temporary dedicated server build of Foundry resolves one mismatch via Horizon’s `mod_mismatch` hook, only for a missing `ironfurnaces` at exactly `0.3.2`. A matching name and version cannot identify an author, so the test uses only the generated world. The bridge saved a stopped copy once. The ordinary dev.5 server then reopened it with the bridge removed. Neither package in the main downloads includes the hook.
+
+The rehearsal passed 16 checkpoints including all 13 tiers, a partially paid factory batch, wireless heating, remote chunks, input and output components, automatic input, Rainbow Coal and restart checks. The test copied the old configuration to the new filename in an empty directory and verified a nondefault silver generator rate of 137 FE/t. Automatic configuration migration is not included. The stopped original remained byte-identical. Four separate refusal checks confirmed ordinary Foundry declined the old ID and the bridge declined a different version, another ID and an extra missing mod.
+
+**Reproduction on generated worlds only**
+
+1. Run `python tools/stage_legacy_rehearsal.py ORIGINAL_032_ARCHIVE NEW_FIXTURE_DIR`. Build the staged source for the signed November 22 SDK at `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`.
+2. Run `python tools/stage_legacy_bridge.py DEV5_ARCHIVE NEW_BRIDGE_DIR`. Build the staged source as a separate dedicated export on the dev.5 SDK. Do not install it alongside ordinary Foundry.
+3. Run the migration harness with `--from-version 0.3.2 --legacy-rehearsal`, the rehearsal ZIP and engine as the old inputs, and ordinary dev.5 as the new inputs. Add `--bridge-engine` and `--bridge-package` pointing at the temporary build. The harness generates its own world.
+4. Use `tools/test_legacy_refusal.py` with the stopped rehearsal directory, matching server exports and resources. It only changes copies of the synthetic fixture. Use `--help` for the complete paths and options.
+
 ## Release status
 
-The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) remains open. The signed SDK's direct `cargo horizon-mod build` command rejects game-modifying native mixins. Its diagnostic source archive passed `cargo horizon-mod check`. The direct build gate remains enforced. The Windows launcher server worked using its native client build. The signed SDK does not supply a standalone Windows GNU server export. The historical 0.3.2 package was available, but its original signed Nightly game index was unavailable, so migration across the old mod ID is unverified.
+The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) remains open. The signed SDK's direct `cargo horizon-mod build` command rejects game-modifying native mixins. Its diagnostic source archive passed `cargo horizon-mod check`. The direct build gate remains enforced. The Windows launcher server worked using its native client build. The signed SDK does not supply a standalone Windows GNU server export. The historical 0.3.2 package was available, but its original signed Nightly game index was unavailable, so exact-release migration is unverified. The separate ID rehearsal is described above.
 
 Offline play and disposable saves were the requested scope. Graphical Play, account authentication, independent computers, real material providers, unmodified partner releases, adoption of timing queries by upstream AE2 and other optional overlays are outside the passing evidence. The local test package has not been independently reviewed, merged, published or submitted to the registry.

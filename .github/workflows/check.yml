@@ -90,6 +90,7 @@ jobs:
           python3 -m py_compile tools/test_survival_upgrades.py tools/test_survival_drops.py \
             tools/test_ae2_processing_return.py tools/test_me_terminal.py tools/test_recipe_awards.py \
             tools/stage_jei_generator.py tools/test_jei_generator.py \
+            tools/stage_legacy_rehearsal.py tools/stage_legacy_bridge.py tools/test_legacy_refusal.py \
             tools/test_pattern_encoding.py tools/test_ae2_dispatch.py tools/ae2_timing_consumer.py \
             tools/test_crafting_table.py tools/test_foundry_save_migration.py tools/stage_ae2_preview.py \
             tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py
@@ -97,6 +98,10 @@ jobs:
         run: python3 tools/test_content.py
       - name: Build unified native package
         run: python3 tools/package_v3.py
+      - name: Check reproducibility of the opt-in legacy server bridge
+        run: |
+          python3 tools/stage_legacy_bridge.py dist/ironfurnaces_foundry-0.3.5-dev.5.hmod .build/legacy-bridge
+          echo '08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017  .build/legacy-bridge/legacy-bridge.hmod' | sha256sum -c -
       - name: Verify packaged registry dependency graph against the pinned Horizon source
         run: |
           python3 - <<'PY'

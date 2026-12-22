@@ -426,8 +426,21 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--accept-eula", action="store_true")
     parser.add_argument("--from-version", choices=BASELINES, required=True)
+    parser.add_argument("--legacy-rehearsal", action="store_true",
+                        help="0.3.2 with only the SDK pin retargeted to November 22")
+    parser.add_argument("--bridge-engine", type=Path)
+    parser.add_argument("--bridge-package", type=Path)
     args = parser.parse_args()
+    if (bool(args.bridge_engine) != bool(args.bridge_package)
+            or (args.bridge_engine and args.from_version != "0.3.2")):
+        parser.error("The migration bridge requires both bridge paths and a 0.3.2 baseline")
     project, old_pin, old_package = BASELINES[args.from_version]
+    if args.legacy_rehearsal:
+        if args.from_version != "0.3.2":
+            parser.error("The legacy rehearsal applies only to the old ironfurnaces project")
+        from stage_legacy_rehearsal import TEST
+        old_pin = TEST
+        old_package = "f04f297d62a363c61c55404bd2b9ba62256b2cf10f41384006b31f8e6fc58d1b"
     if not args.accept_eula:
         parser.error("Explicit --accept-eula required; see https://aka.ms/MinecraftEULA")
     for key in ("old_engine", "old_resources", "old_package",
@@ -444,6 +457,18 @@ def main():
         "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.5"),
         "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
     }
+    if args.legacy_rehearsal:
+        receipt.update(classification="project-ID rehearsal, 0.3.2 source on November 22 SDK, copied disposable save",
+                       exact_old_release=False, original_package_sha256=BASELINES["0.3.2"][2],
+                       original_sdk=BASELINES["0.3.2"][1])
+    if args.bridge_engine:
+        from stage_legacy_bridge import BRIDGE_VERSION
+        args.bridge_engine = args.bridge_engine.resolve(strict=True)
+        require(not root.is_relative_to(args.bridge_engine.parent), "Keep the export separate")
+        receipt["bridge"] = provenance(
+            args.bridge_engine, args.new_resources, args.bridge_package, NEW_PIN,
+            "08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017",
+            BRIDGE_VERSION)
     root.mkdir(parents=True, exist_ok=False)
     receipt["checkpoints"] = []
     phase = "old-release staging"
@@ -455,6 +480,11 @@ def main():
             receipt["wet_sponge_saved_burn_ticks"] = wet_burn
             receipt["checkpoints"].append("old-release staged at 57 paid ticks")
             old.stop()
+            if args.bridge_engine:
+                config = old.world / "config/ironfurnaces.json"
+                settings = json.loads(config.read_text(encoding="utf-8"))
+                settings["furnaces"]["silver_furnace"]["generation"] = 137
+                config.write_text(json.dumps(settings, indent=2), encoding="utf-8")
             phase = "old-release same-version restart control"
             old.start()
             check_pending(old, 57, 2575, 1224)
@@ -476,6 +506,27 @@ def main():
         shutil.copytree(original, copied)
         require(world_snapshot(copied) == before, "copy differs from stopped original")
         receipt["checkpoints"].append("stopped copy matches original file hashes")
+        if args.bridge_engine:
+            phase = "one-time server migration hook"
+            old_config = old.world / "config/ironfurnaces.json"
+            new_config = new.world / "config/ironfurnaces_foundry.json"
+            new_config.parent.mkdir(exist_ok=True)
+            require(not new_config.exists(), "Never overwrite existing settings")
+            config_digest = digest(old_config)
+            shutil.copyfile(old_config, new_config)
+            require(digest(new_config) == config_digest, "configuration copy differs")
+            new.args.engine = args.bridge_engine
+            try:
+                new.start()
+                check_pending(new, 57, 2575, 1224)
+                check_wet_pending(new, 57, wet_burn)
+                check_idle_tiers(new)
+                check_component_blocked(new)
+                check_rainbow(new, progress=57, burn=104, inputs=3, outputs=0, damage=5119)
+            finally:
+                new.stop()
+            new.args.engine = args.new_engine
+            receipt["checkpoints"].append("bridge preserved frozen state and saved once before removing it")
         try:
             phase = "candidate first load of old-release save"
             new.start()
@@ -575,6 +626,23 @@ def main():
             new.slot(0, "raw_iron", 0, AUTO)
             new.slot(2, "iron_ingot", 1, AUTO)
             receipt["checkpoints"].append("saved Auto Input waited for west face, pulled once and cooked one ingot")
+            if args.bridge_engine:
+                phase = "configuration copied across the project ID change"
+                pos = "14 204 2"
+                new.command(f"setblock {pos} ironfurnaces:silver_furnace")
+                new.sprint(1)
+                new.command(f"item replace block {pos} container.5 with ironfurnaces:augment_generator 1")
+                # Entering generator mode ejects inventory from the previous mode.
+                new.sprint(1)
+                new.condition(f'if data block {pos} {{AugmentMachine:"ironfurnaces:augment_generator"}}')
+                new.command(f"item replace block {pos} container.6 with minecraft:coal 1")
+                new.slot(6, "coal", 1, pos)
+                new.sprint(1)
+                new.slot(6, "coal", 0, pos)
+                new.condition(f"if data block {pos} {{energy:137,GenerationRate:137,GeneratorRemaining:31863}}")
+                require(digest(old_config) == config_digest, "original config changed")
+                receipt["checkpoints"].append("renamed settings applied 137 FE/t in the ordinary build")
+                receipt.update(legacy_config_sha256=config_digest, bridge_starts=1)
         finally:
             new.stop()
         phase = "original fixture integrity"
@@ -588,7 +656,8 @@ def main():
                        generator_stored_fe=80000, generator_remaining_fe=31975,
                        wireless_debit_fe=2000, wireless_outputs=1, redstone_coal_retained=1,
                        copied_files=len(before), old_save_unchanged=True,
-                       old_same_version_restarts=old.generation - 1, candidate_restarts=new.generation - 1,
+                       old_same_version_restarts=old.generation - 1,
+                       candidate_restarts=new.generation - 1 - int(bool(args.bridge_engine)),
                        auto_input_outputs=1, auto_input_guard_ticks=320, full_sink_retry_ticks=320,
                        rainbow_initial_damage=5118, rainbow_saved_damage=5119,
                        rainbow_saved_progress_ticks=57, rainbow_saved_burn_ticks=104,
@@ -610,6 +679,9 @@ def main():
                        error_type=type(error).__name__, error=str(error))
         raise
     finally:
+        if args.legacy_rehearsal:
+            receipt["checkpoints"] = [c.replace("old-release", "retargeted source")
+                                      for c in receipt["checkpoints"]]
         (root / "results.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
 
