@@ -1121,7 +1121,7 @@ jobs:
           # different diagnostic archive emitted by the direct SDK CLI.
           expected=5bd0f204c6de7e4616cff3145ce0b7906cdd2cd8f014e6a5cdc96e8fb4f2c386
           if [[ "$GITHUB_REF" == refs/heads/fix/foundry-auto-split-scheduling-c666da0 ]]; then
-            expected=d54d67c3264514b328ed93cc39b1d636b066a4ee196e05df4ea0d7abe13f1342
+            expected=e3417f1d9eb1570b53e22ee170b2466a74bee36a132cc5154754accd2a508a04
           fi
           printf '%s  %s\n' "$expected" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
           python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
