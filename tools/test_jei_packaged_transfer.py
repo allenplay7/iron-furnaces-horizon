@@ -3,7 +3,7 @@ import hashlib
 import json
 
 from smoke import CASES, main, require
-from test_jei_handbook import EXPECTED, prepare
+from test_jei_handbook import paired_sources, prepare
 
 POS = (4, 200, 2)
 BLOCK = "block 4 200 2"
@@ -17,8 +17,7 @@ MODES = {
 
 def transfer(s, mode):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
-    require({m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]} == EXPECTED,
-            "Use the exact dev.6 client with the .5.2 item guide")
+    sources = paired_sources(manifest)
     require(s.args.windowed, "Use --windowed")
     ingredient, query, x, tab = MODES[mode]
     item = "minecraft:" + ingredient
@@ -151,7 +150,7 @@ def transfer(s, mode):
     s.call("key", "enter", "tap")
     s.call("close")
     s.call("wait", 5)
-    return dict(sdk=manifest["horizon"], sources=EXPECTED, ingredient=item, checks=checks,
+    return dict(sdk=manifest["horizon"], sources=sources, ingredient=item, checks=checks,
                 ticks_per_click=40, gui=size, frame=hashlib.sha256(frame.read_bytes()).hexdigest())
 
 

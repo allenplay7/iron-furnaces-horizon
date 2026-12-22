@@ -3,7 +3,7 @@ import hashlib
 import json
 
 from smoke import CASES, WORLD, main, require
-from test_jei_handbook import EXPECTED, prepare
+from test_jei_handbook import paired_sources, prepare
 
 
 def add_pack(s):
@@ -81,8 +81,7 @@ def hosted(s, actor, mark):
 
 def run(s):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
-    require({m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]} == EXPECTED,
-            "Use the exact dev.6 client with the .5.2 item guide")
+    sources = paired_sources(manifest)
     require(s.args.windowed, "Use --windowed")
     packs = s.command("datapack list enabled")
     require(any("file/qa_fuels" in line for line in packs["chat"]), packs)
@@ -141,7 +140,7 @@ def run(s):
         require(s.integer(pos, "GeneratorRemaining") == 0, (i, "remaining"))
         s.expect_slot(pos, 6, "minecraft:echo_shard", 0)
     budgets["echo_shard_reloaded"] = totals
-    return dict(visual_review_required=True, sdk=manifest["horizon"], sources=EXPECTED, frames=frames, budgets=budgets)
+    return dict(visual_review_required=True, sdk=manifest["horizon"], sources=sources, frames=frames, budgets=budgets)
 
 
 if __name__ == "__main__":

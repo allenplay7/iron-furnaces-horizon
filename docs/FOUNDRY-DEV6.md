@@ -37,7 +37,7 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Sparse inventory | Restoring a three-slot machine expanded it to 19 slots before extraction. One gold ingot and one XP arrived, with no duplicate after 320 ticks. The stale crafting ID did not unlock. |
 | Hopper interaction | In both the full and partially full inventory cases, one player and one hopper each took one of two gold ingots. Only the player unlocked the recipe and collected the two XP. The first pull occurred on the first world tick after the click. |
 | Windows launcher server | All 15 offline checks passed with two simultaneous clients on one computer. The player who took the output received one ingot. The peer received none. The server retained Auto Split and a 3+2 input distribution through restart and reconnect. With splitting disabled the two lanes stayed at 1+6 for 320 ticks. With splitting enabled, two occupied lanes also stayed at 1+6 for 20 idle ticks without power. |
-| Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, five partner-load checks, three guide checks and 11 hook targets passed. The suites overlap. |
+| Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, seven partner-loading checks, three guide checks and 11 hook targets passed. The suites overlap. |
 
 The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. These are local Windows results. The remote jobs and older packages have their own status.
 
@@ -54,26 +54,28 @@ For a fresh Minecraft 26.3 test instance on `c666da0`, enable the following five
 | Folder | Mod | Tested version |
 | --- | --- | --- |
 | `horizon-native-mods` | Iron Furnaces Foundry | `0.3.5-dev.6` |
-| `horizon-native-mods` | JEI | `0.10.12+foundry.5.2` |
+| `horizon-native-mods` | JEI | `0.10.12+foundry.6` |
 | `horizon-mods` | Jade | `0.1.3+foundry.6` |
 | `horizon-mods` | AE2 | `0.8.6-preview.8+foundry.6` |
 | `horizon-mods` | [Vast Ores by voltzz900](https://playhorizon.dev/mods/vastores) | `0.4.1` |
 
 Install Vast Ores separately through the launcher. It supplies the raw silver and ingot for this test. The three `+foundry` packages are local previews. The Foundry archive also works on its own.
 
-The five packages ran together in one offline Windows world. All 11 JEI iron transfer checks passed. Selecting **Raw Silver** in JEI moved the one item from the player's inventory into the iron furnace. Selecting **Block of Raw Silver** instead opened a crafting recipe, which the input check rejected. Jade showed 50% while cooking and then displayed the ingot. The result slot was empty at tick 159 and held one ingot at tick 160.
+All five packages ran together in a generated offline Windows world. The updated JEI preview passed 33 transfer checks across smelting, blasting and smoking. Selecting **Raw Silver** in JEI moved the one item from the player's inventory into the iron furnace. In an earlier control run with JEI .5.2, selecting **Block of Raw Silver** opened a crafting recipe and the test rejected the empty furnace input. Jade showed 50% while cooking and then displayed the ingot. The result slot was empty at tick 159 and held one ingot at tick 160.
 
-An AE2 import bus with an iron filter left the silver in the furnace. Switching to silver transferred exactly one ingot to the storage cell. The player withdrew it through the ME terminal. A second click and 320 more ticks left the cell and furnace empty with one ingot in the player's inventory. The screenshots show a small overlap between JEI's page controls and the terminal's upper-right corner at scale 3.
+An AE2 import bus with an iron filter left the silver in the furnace. Switching to silver transferred exactly one ingot to the storage cell. The player withdrew it through the ME terminal. A second click and 320 more ticks left the cell and furnace empty with one ingot in the player's inventory. At scale 3 the .5.2 viewer covered part of the terminal's upper-right corner. In .6 the page arrow moved 54 pixels to the right and the terminal border remained visible before and after withdrawal.
 
-JEI .5.2 displays the recipe's base duration of **10s**. This iron furnace took **8s** at 20 ticks per second. The generic category lists multiple tiers, so the displayed number does not predict the selected furnace's speed.
+JEI .6 shows **Base 10s** on the four tested recipes. The raw iron smelting and blasting recipes, beef smoking recipe and raw silver smelting recipe each specify 200 ticks. Tiers and augments change the actual time. The iron furnace smelted raw silver in **8s** at 20 ticks per second.
 
 To repeat the combined test, use the client built with Foundry and JEI. Copy the three regular test packages to a separate input folder under the names `jade_horizon.hmod`, `ae2_horizon.hmod` and `vastores.hmod`. Run `python tools/test_combined_partners.py --game CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV6 --partner INPUT_FOLDER --windowed --offscreen --run-dir NEW_DIRECTORY`. The harness checks the installed native libraries and all three package digests before starting a disposable world.
 
 ## Optional JEI guide and transfers
 
-The launcher built dev.6 together with the separate **JEI 0.10.12+foundry.5.2** preview. The Windows test matched both archives to the source digests in the launcher's build record and verified all recorded native libraries. The client used the packaged mods without click instrumentation.
+The Windows launcher built dev.6 twice, once with JEI **0.10.12+foundry.5.2** and once with **0.10.12+foundry.6**. The checks matched the mod source digests and verified all native libraries against the launcher records. The clients used the packaged mods without click instrumentation.
 
-To try the guide in a fresh instance, put `jei_hzn-0.10.12+foundry.5.2.hmod` beside Foundry in `horizon-native-mods`. Enable both and rebuild the native client. Open a furnace, hover over a Foundry item in JEI or the hotbar and press **W**. If search has focus, press **Enter** first. Use the arrow keys or mouse wheel to browse and **Esc** to return to the furnace.
+To rebuild the viewer, run `python tools/stage_jei_display.py PATH_TO_JEI_5.2_ARCHIVE NEW_DIRECTORY`. This requires the original .5.2 preview included with the local test files. Only the manifest, modification notice and `src/render.rs` changed. The .6 package reproduced on Windows and Linux, and its 35 Rust tests passed.
+
+To try the guide in a fresh instance, put `jei_hzn-0.10.12+foundry.6.hmod` beside Foundry in `horizon-native-mods`. Enable both and rebuild the native client. Open a furnace, hover over a Foundry item in JEI or the hotbar and press **W**. If search has focus, press **Enter** first. Use the arrow keys or mouse wheel to browse and **Esc** to return to the furnace.
 
 The guide displayed 43 distinct item pages at scale 3. All 43 page bodies and seven repeat views matched the corresponding dev.5 captures. Opening, closing, search focus, wraparound, scrolling, hotbar lookup and scales 1–3 passed. The inventory stayed unchanged.
 
@@ -88,7 +90,14 @@ For generator recipes, the JEI values matched the energy stored in game. The thr
 | Iron ingot override | 9,980 | 4,980 | 19,960 |
 | Disabled quartz | 0 | 0 | 0 |
 
-Quartz stayed in the machine and the generator recipe was absent from its JEI uses. The paired checks use `tools/test_jei_handbook.py`, `tools/test_jei_packaged_transfer.py` and `tools/test_jei_custom_fuels.py` with the wall test arguments and the paired client. For pixel verification, use `./tools/check_guide_frames.ps1 -Run NEW_DIRECTORY` on the handbook results or the extracted `jei/handbook` evidence directory.
+Quartz stayed in the machine and the generator recipe was absent from its JEI uses. The paired checks use `tools/test_jei_handbook.py`, `tools/test_jei_packaged_transfer.py` and `tools/test_jei_custom_fuels.py` with the wall test arguments and the paired client. For pixel verification, use `./tools/check_guide_frames.ps1 -Run NEW_DIRECTORY` on the handbook results or the extracted `jei-display/guide` evidence directory. Keep the cache on a local drive. On Windows, a cache linked to a Linux RAM disk caused the reload command to fail with error 183. The fuel test caught the stale generator value. A fresh run with a normal local cache passed.
+
+From the source checkout in PowerShell 7, set `$screens` to the extracted screenshots directory and `$resources` to the prepared game resources. The first command compares all 43 page bodies and seven repeat views with the .5.2 baseline. The second reads four time labels, two terminal borders and nine energy values from the .6 captures.
+
+```powershell
+./tools/check_guide_frames.ps1 -Run "$screens/jei-display/guide" -Baseline "$screens/jei/handbook"
+./tools/check_jei_display.ps1 -Run "$screens/jei-display/combined" -Fuels "$screens/jei-display/guide" -Resources $resources
+```
 
 ## Optional Jade progress display
 
@@ -161,6 +170,8 @@ The exact November 18 SDK for 0.3.2 was unavailable. The rehearsal used the Nove
 | Package SHA-256 | `9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c` |
 | Launcher source digest | `c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b` |
 | Isolated native client | `native-c666da0-3722737dc686` |
+| Native client with JEI .6 | `native-c666da0-09ce8bd01226` |
+| JEI .6 package SHA-256 | `18fc8ef122e4ea077e44ab7852a6f0d78a23d1a935403e9388940fcce2a54e28` |
 
 Build the archive with `python tools/package_v3.py`. Run `python tools/check_ui_delta.py DEV5_ARCHIVE DEV6_ARCHIVE` to compare the two packages. The dev.5 baseline used local commit `98b00c493088c2cfeb829fc516908603b6182a43`.
 

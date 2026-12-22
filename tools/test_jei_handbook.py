@@ -5,10 +5,25 @@ import json
 from jei_handbook import pages
 from smoke import CASES, main, require
 
+PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+
 EXPECTED = {
     "ironfurnaces_foundry": ("0.3.5-dev.6", "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b"),
     "jei_hzn": ("0.10.12+foundry.5.2", "360e3fc5c9b81337c5bca1548b088ad52e98d2b359473344565a2fe3a52b65c0"),
 }
+
+
+DISPLAY = dict(EXPECTED, jei_hzn=("0.10.12+foundry.6",
+    "250d1b5990b3b83ff837ea8cb4b3fe230ccae1d9dc25884bb24728537571cd2b"))
+
+
+def paired_sources(manifest):
+    pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
+    require(manifest["target"] == "client" and not manifest["left_out"]
+            and manifest["horizon"] == PIN
+            and len(manifest["mods"]) == 2 and pair in (EXPECTED, DISPLAY),
+            "Use dev.6 with the exact .5.2 or .6 JEI preview")
+    return pair
 
 
 def prepare(s):
@@ -17,8 +32,7 @@ def prepare(s):
 
 def guide(s):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
-    require({m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]} == EXPECTED,
-            "Use the exact dev.6 client and item guide")
+    sources = paired_sources(manifest)
     require(s.args.windowed, "Use --windowed")
     p = (4, 200, 2)
     s.call("options-set", "chatVisibility", 2)
@@ -87,7 +101,7 @@ def guide(s):
     after = s.call("menu")
     require(before["carried"] == after["carried"] is None, "Unexpected carried item")
     require(before["slots"] == after["slots"], "Browsing the guide changed the inventory")
-    return dict(sdk=manifest["horizon"], sources=EXPECTED, frames=frames, gui=size,
+    return dict(sdk=manifest["horizon"], sources=sources, frames=frames, gui=size,
                 inventory_unchanged=True, pixel_review_required=True)
 
 

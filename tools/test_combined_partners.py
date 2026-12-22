@@ -5,8 +5,8 @@ import time
 
 from check_native_build import digest
 from smoke import CASES, main, require
-from test_ae2_processing_return import PIN, check_wasm_log
-from test_jei_handbook import EXPECTED, prepare as options
+from test_ae2_processing_return import check_wasm_log
+from test_jei_handbook import DISPLAY, PIN, paired_sources, prepare as options
 from test_jei_packaged_transfer import transfer
 from test_registry_partners import PARTNERS
 
@@ -17,17 +17,15 @@ RAW, PRODUCT = "vastores:raw_silver", "vastores:silver_ingot"
 
 def validate(s):
     record = json.loads(s.args.game.with_name("native-mods.json").read_bytes())
-    require(s.args.windowed and record["horizon"] == PIN and record["target"] == "client",
-            "Use the pinned rendered client")
-    require(not record["left_out"] and len(record["mods"]) == len(EXPECTED)
-            and {m["id"]: (m["version"], m["sha256"]) for m in record["mods"]} == EXPECTED,
-            "Use the tested Foundry and JEI native pair")
-    require({lib["mod"] for lib in record["libraries"] if lib["kind"] == "mod"} == set(EXPECTED),
+    require(s.args.windowed, "Use the pinned rendered client")
+    pair = paired_sources(record)
+    require({lib["mod"] for lib in record["libraries"] if lib["kind"] == "mod"} == set(pair),
             "Missing native library")
     for lib in record["libraries"]:
         require(digest(s.args.game.parent / lib["file"]) == lib["sha256"], "Native library mismatch")
     for mod, _, sha in PACKS:
         require(digest(s.args.partner / (mod + ".hmod")) == sha, "Wrong partner package " + mod)
+    return pair
 
 
 def prepare(s):
@@ -44,7 +42,7 @@ def prepare(s):
 
 
 def combined(s):
-    validate(s)
+    sources = validate(s)
     frames = {}
     checks = []
     mark = checks.append
@@ -63,6 +61,11 @@ def combined(s):
 
     check_modules()
     mark("two_native_libraries_and_three_partner_archives")
+    extra = {}
+    if sources == DISPLAY:
+        for mode in ("blasting", "smoking"):
+            extra[mode] = transfer(s, mode)
+            require(len(extra[mode]["checks"]) == 11, mode)
     baseline = transfer(s, "smelting")
     require(len(baseline["checks"]) == 11, baseline)
     mark("jei_iron_transfers_and_component_limits")
@@ -166,7 +169,7 @@ def combined(s):
     s.stop()
     check_modules()
     require(len(set(frames.values())) == len(frames), frames)
-    return dict(sdk=PIN, sources=EXPECTED, partners=PACKS, checks=checks,
+    return dict(sdk=PIN, sources=sources, extra_transfers=extra, partners=PACKS, checks=checks,
                 iron=baseline, frames=frames, paid_ticks=paid, screenshot_review_required=True)
 
 

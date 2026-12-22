@@ -1,7 +1,16 @@
 # Windows capture verification at 1280 x 720, GUI scale 3.
-param([Parameter(Mandatory=$true)][string]$Run)
+param([Parameter(Mandatory=$true)][string]$Run, [string]$Baseline)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+if ($Baseline) {
+    if ((Resolve-Path -LiteralPath $Baseline).Path -eq (Resolve-Path -LiteralPath $Run).Path) {
+        throw 'Choose a separate baseline run'
+    }
+    $prior = & {
+        . $args[0] -Run $args[1] | Out-Null
+        $digests
+    } $PSCommandPath $Baseline
+}
 $receipt = Get-Content -LiteralPath (Join-Path $Run 'results.json') -Raw | ConvertFrom-Json
 if ($receipt.guide.status -ne 'passed') { throw 'Incomplete guide interaction run' }
 $frames = $receipt.guide.detail.frames
@@ -63,3 +72,10 @@ foreach ($key in ($outside + @('scale-1','scale-2'))) {
     if (!$frames.$key) { throw "Missing visibility check $key" }
 }
 Write-Output 'Verified 43 distinct page bodies, seven repeat views, four closed states and three GUI scales.'
+if ($Baseline) {
+    if ($prior.Count -ne 50 -or $digests.Count -ne 50) { throw 'Incomplete comparison' }
+    foreach ($key in $digests.Keys) {
+        if ($digests[$key] -cne $prior[$key]) { throw "Page body changed on $key" }
+    }
+    Write-Output 'Matched 50 page bodies to the baseline.'
+}

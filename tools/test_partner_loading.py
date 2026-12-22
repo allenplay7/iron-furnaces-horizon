@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_ae2_processing_return import Dedicated, ProcessingServer, check_wasm_log
+from test_jei_handbook import DISPLAY, EXPECTED, PIN, paired_sources
 from test_registry_partners import check_load
 from test_me_terminal import finish
 
@@ -16,6 +17,22 @@ STOPPED = "wasm mod libae2_horizon.so stopped its group: Load"
 
 
 class PartnerLoading(unittest.TestCase):
+    def test_exact_jei_pairs(self):
+        for pair in (EXPECTED, DISPLAY):
+            mods = [dict(id=k, version=v, sha256=h) for k, (v, h) in pair.items()]
+            record = dict(target="client", horizon=PIN, left_out=[], mods=mods[::-1])
+            self.assertEqual(paired_sources(record), pair)
+
+    def test_reject_unverified_jei_builds(self):
+        mods = [dict(id=k, version=v, sha256=h) for k, (v, h) in DISPLAY.items()]
+        record = dict(target="client", horizon=PIN, left_out=[], mods=mods)
+        for override in (dict(target="server"), dict(horizon="different"),
+                         dict(left_out=["other"]), dict(mods=mods[:1]),
+                         dict(mods=mods + mods[:1]),
+                         dict(mods=[dict(m, sha256=EXPECTED[m["id"]][1]) for m in mods])):
+            with self.subTest(override=override), self.assertRaises(AssertionError):
+                paired_sources({**record, **override})
+
     def test_success_message_alone(self):
         check_wasm_log([LOADED])
         check_wasm_log([LOADED.replace("(1)", "(2)")], expected=2)
