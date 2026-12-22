@@ -55,7 +55,7 @@ def run(args):
     ).digest(), version=3)), "name": name} for name in (ACTOR, PEER)]
     (fixture.world / "whitelist.json").write_text(json.dumps(allowlist), encoding="utf-8")
     actor = LoopbackClient(args, fixture, ACTOR, "-actor", rendered=True)
-    peer = LoopbackClient(args, fixture, PEER, "-peer")
+    peer = LoopbackClient(args, fixture, PEER, "-peer", rendered=args.spectator_menu)
     result = {"sdk": PIN,
               "client_sha256": sha256(args.client),
               "classification": "rendered offline loopback client menu clicks; headless peer; command fixture setup",
@@ -655,6 +655,16 @@ def run(args):
             return
         iron_recipe = "iron_ingot_from_smelting_raw_iron"
         gold_recipe = "gold_ingot_from_smelting_raw_gold"
+        if args.spectator_menu:
+            from test_spectator_menu import exercise
+            for client in (actor, peer):
+                reset_recipe(client, gold_recipe)
+            result["spectator"] = exercise(fixture, actor, peer, mark, gold_recipe,
+                                           take_recipe, eventually, inventory_count)
+            check_gui_atlas()
+            result.update(status="passed", simultaneous_clients=2, ingredient="raw_gold",
+                          output="gold_ingot", classification="Two rendered offline clients, spectator and survival")
+            return
         if args.verify_recipe_awards:
             for client in (actor, peer):
                 reset_recipe(client, iron_recipe)
@@ -1223,6 +1233,8 @@ if __name__ == "__main__":
     ap.add_argument("--accept-eula", action="store_true")
     ap.add_argument("--rainbow-owners", action="store_true",
                     help="check two-player Rainbow ownership, disconnect and reconnect")
+    ap.add_argument("--spectator-menu", action="store_true",
+                    help="switch to spectator with a furnace open and check the survival recipient")
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
     ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
@@ -1233,6 +1245,8 @@ if __name__ == "__main__":
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.spectator_menu and (args.jei or args.contested_restart or args.factory_auto_split or args.rainbow_owners):
+        ap.error("--spectator-menu requires a standalone Foundry menu test")
     if args.jei_world_fuels and (not args.jei or args.jei_generator or args.jei_mode != "smelting"
                                  or args.contested_restart):
         ap.error("--jei-world-fuels requires --jei alone with the default scenario")
