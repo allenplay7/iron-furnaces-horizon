@@ -1141,6 +1141,7 @@ jobs:
             --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/chunk-scenario"
       - name: Build and connect a native Horizon client
+        id: foundry_client_c666da0
         run: |
           set -euo pipefail
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
@@ -1153,6 +1154,8 @@ jobs:
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/client-scenario"
+          # Keep the exact original client path independent of any later paired JEI build.
+          printf 'FOUNDRY_ONLY_CLIENT=%s\n' "$(dirname "$record")/horizon-client" >> "$GITHUB_ENV"
       - name: Verify rendered Foundry menu and GUI atlas diagnostics with an offline peer
         run: |
           set -euo pipefail
@@ -1369,23 +1372,16 @@ jobs:
       # Hosted-only differential reproduction for Flowberry's mixed-bank
       # inventory ghost. Preserve every original dedicated/JEI gate.
       - name: Compare integrated inventory synchronization with vanilla control
-        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        # A failed reconnect or JEI assertion is still a failed job, but must
+        # not prevent the independent integrated-world diagnostic from running.
+        if: ${{ !cancelled() && steps.foundry_client_c666da0.outcome == 'success' && github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' }}
         run: |
           set -euo pipefail
           python3 -m py_compile tools/test_inventory_sync.py
-          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
-          # A paired JEI client now also exists. Select the original Foundry
-          # build by excluding the already recorded paired client path.
-          original=()
-          for record in "${records[@]}"; do
-            if [[ "$(dirname "$record")/horizon-client" != "$PAIRED_CLIENT" ]]; then
-              original+=("$record")
-            fi
-          done
-          test "${#original[@]}" -eq 1
-          record="${original[0]}"
+          client="$FOUNDRY_ONLY_CLIENT"
+          test -x "$client"
+          record="$(dirname "$client")/native-mods.json"
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
-          client="$(dirname "$record")/horizon-client"
           failed=0
           for case in stock foundry recipe_award; do
             script=tools/test_inventory_sync.py
