@@ -6,6 +6,8 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 This source builds **0.3.5-dev.6** for the December 20 Nightly (`c666da0`). The two furnace tab hints appear below the button, clear of the movement tutorial. Auto Out has more room for its text. See the [dev.6 installation and test notes](docs/FOUNDRY-DEV6.md) for the exact package, offline checks and remaining limits. The earlier dev.5 results below remain specific to their original package.
 
+The [optional AE2 preview](docs/FOUNDRY-DEV6.md#optional-ae2-storage-and-processing) uses a separate WebAssembly mod with Foundry dev.6. The published AE2 preview.8 package fails to load on this Nightly. Use a fresh test instance and keep your regular saves closed.
+
 ## Development and completion tracker
 
 See [the master completion checklist (#6)](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) for feature parity, integration tests and upcoming releases. The current experimental [Foundry Edition 0.3.4 prerelease](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.4) is published separately from the original development candidate. [Parity PRs](https://github.com/allenplay7/iron-furnaces-horizon/pulls) remain drafts; their changes are not all released. Do not assume compatibility with a moving Nightly channel.

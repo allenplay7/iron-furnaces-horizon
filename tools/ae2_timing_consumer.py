@@ -3,10 +3,10 @@
 from pathlib import Path
 
 
-def add_timing_consumer(dest: Path):
+def add_timing_consumer(dest: Path, version="0.3.5-dev.5"):
     manifest = dest / "horizon-mod.toml"
     with manifest.open("a", encoding="utf-8", newline="\n") as f:
-        f.write('\n[dependencies]\nironfurnaces_foundry = "=0.3.5-dev.5"\n')
+        f.write(f'\n[dependencies]\nironfurnaces_foundry = "={version}"\n')
     source = dest / "src/autocrafting.rs"
     data = source.read_bytes()
     newline = b"\r\n" if b"\r\n" in data else b"\n"

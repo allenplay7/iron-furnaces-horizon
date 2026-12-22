@@ -1376,10 +1376,10 @@ jobs:
             ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
             ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
           if-no-files-found: warn
-      # QA-only native adapters. Keep these on the existing hosted dev.5
+      # QA-only native adapters. Keep these on the hosted dev.5 and dev.6
       # dispatch path, separate from both the distributable and personal runner.
       - name: Check out AE2 preview.8 for the factory contention checks
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0'
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         uses: actions/checkout@v4
         with:
           repository: gtlux34/ae2-horizon
@@ -1387,10 +1387,12 @@ jobs:
           path: .build/ae2-pinned
           persist-credentials: false
       - name: Verify three competing requests with ordinary and timing-aware AE2
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0'
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         run: |
           set -euo pipefail
           test "$(git -C .build/ae2-pinned rev-parse HEAD)" = 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          version="${FOUNDRY_PACKAGE#ironfurnaces_foundry-}"
+          version="${version%.hmod}"
           for variant in ordinary timing; do
             dest="$TEST_ROOT/ae2-$variant"
             options=()
@@ -1398,24 +1400,31 @@ jobs:
             if [[ "$variant" == timing ]]; then
               options=(--foundry-timing)
               digest=e69fe7fd9c2403860d522d7a96610c2683764f7845288f18cabf6f49acd9e58e
+              if [[ "$version" == 0.3.5-dev.6 ]]; then
+                digest=c6e9c1ca36e6ee1afd1b2e4139621dc23f04b3bc6abd3df3686b2a6f7d3e9bc9
+              fi
             fi
-            python3 tools/stage_ae2_preview.py .build/ae2-pinned "$dest/mods/ae2" "${options[@]}"
+            python3 tools/stage_ae2_preview.py --foundry-version "$version" .build/ae2-pinned "$dest/mods/ae2" "${options[@]}"
             cp -a "$TEST_ROOT/exact-package" "$dest/mods/foundry"
             "$TEST_ROOT/launcher/horizon-launcher" native-build "$dest/mods" \
               --server-output "$dest/export" --version "$HORIZON_TAG" --trust-native-code
-            python3 -u tools/test_ae2_processing_return.py --accept-eula --factory-contention \
-              --engine "$dest/export/horizon-engine" --resources "$TEST_ROOT/resources" \
-              --ae2-native-source-sha256 "$digest" --foundry "dist/$FOUNDRY_PACKAGE" \
-              --run-dir "$dest/contention"
+            for scenario in timing-only factory-contention; do
+              python3 -u tools/test_ae2_processing_return.py --accept-eula "--$scenario" \
+                --engine "$dest/export/horizon-engine" --resources "$TEST_ROOT/resources" \
+                --ae2-native-source-sha256 "$digest" --foundry "dist/$FOUNDRY_PACKAGE" \
+                --run-dir "$dest/$scenario"
+            done
           done
-      - name: Save only the AE2 contention results
-        if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0'
+      - name: Save only the AE2 dispatch and contention results
+        if: success() && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         uses: actions/upload-artifact@v4
         with:
-          name: foundry-dev5-ae2-native-contention
+          name: foundry-ae2-native-dispatch-and-contention
           path: |
-            ${{ env.TEST_ROOT }}/ae2-ordinary/contention/results.json
-            ${{ env.TEST_ROOT }}/ae2-timing/contention/results.json
+            ${{ env.TEST_ROOT }}/ae2-ordinary/factory-contention/results.json
+            ${{ env.TEST_ROOT }}/ae2-ordinary/timing-only/results.json
+            ${{ env.TEST_ROOT }}/ae2-timing/factory-contention/results.json
+            ${{ env.TEST_ROOT }}/ae2-timing/timing-only/results.json
           if-no-files-found: error
 
       # Hosted-only differential reproduction for Flowberry's mixed-bank

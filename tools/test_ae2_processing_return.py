@@ -20,18 +20,21 @@ from test_dedicated import Dedicated, PIN, POS
 from test_hosted_client import provenance, sha256
 
 AE2_SHA = "c15a49f69ae91dd1e8e3af8da003b840c185ece246612734aef58855a56ca037"
-FOUNDRY_SHA = "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"
+FOUNDRY_SHA = "9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c"
+PRIOR_SHA = "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"
+AE2_DIRECT_SHA = "50dfb3d36969c7f63434b5cd040f20cfa98027ea6e8cb021536dd3fb566d2401"
 MODULE_SHA = "0385a66dcea37be57808690cfaad8b47d33433ccdd7e066a18d1d4256dc3b8ca1aaa78b526bfe305ff3a26b860d8852345218a4273b81622697a3b724daf8a93"
 PROVIDER, DRIVE, CPU, POWER = "5 200 2", "6 200 2", "7 200 2", "6 200 1"
 KEY = "minecraft:iron_ingot|0|0|"
 
 
-def check_wasm_log(lines):
+def check_wasm_log(lines, expected=1):
     """An accepted archive can still stop during registration or a later callback."""
     for line in lines:
         if any(reason in line for reason in ("refused:", "stopped its group", "Decode(Eof)")):
             raise AssertionError(f"AE2 WASM failed: {line[-350:]}")
-    require(any("wasm mods loaded (1)" in line for line in lines), "No positive AE2 WASM load record")
+    require(any(f"wasm mods loaded ({expected})" in line for line in lines),
+            "Unexpected number of loaded WASM modules")
 
 
 class ProcessingServer(Dedicated):
@@ -193,7 +196,8 @@ def run(args):
             require(ae2_sha != AE2_SHA, "Rebuilt mode cannot use the old package")
         with zipfile.ZipFile(args.ae2) as archive:
             manifest = tomllib.loads(archive.read("horizon-mod.toml").decode())
-            require(manifest["id"] == "ae2_horizon" and manifest["version"] == "0.8.6-preview.8"
+            version = "0.8.6-preview.8+foundry.6" if ae2_sha == AE2_DIRECT_SHA else "0.8.6-preview.8"
+            require(manifest["id"] == "ae2_horizon" and manifest["version"] == version
                     and manifest["api"] == "0.2", "Unexpected AE2 manifest")
             module_sha = manifest["wasm"]["sha512"]
             require(hashlib.sha512(archive.read("mod.wasm")).hexdigest() == module_sha,
@@ -204,12 +208,17 @@ def run(args):
                         "Rebuilt AE2 package targets the wrong SDK")
             else:
                 require(module_sha == MODULE_SHA, "Unexpected published AE2 WASM digest")
-    require(sha256(args.foundry) == FOUNDRY_SHA, "Unexpected Foundry archive digest")
+    foundry_sha = sha256(args.foundry)
+    require(foundry_sha == FOUNDRY_SHA or (native and foundry_sha == PRIOR_SHA),
+            "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
     mods = json.loads(args.engine.with_name("native-mods.json").read_text())["mods"]
-    expected = {"ironfurnaces_foundry": ("0.3.5-dev.5",
-                "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd")}
+    expected = {"ironfurnaces_foundry": ("0.3.5-dev.6",
+                "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b")}
     if native:
+        if foundry_sha == PRIOR_SHA:
+            expected["ironfurnaces_foundry"] = ("0.3.5-dev.5",
+                "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd")
         expected["ae2_horizon"] = ("0.8.6-preview.8", native)
     require(len(mods) == len(expected) and
             {m["id"]: (m["version"], m["sha256"]) for m in mods} == expected,
@@ -220,10 +229,11 @@ def run(args):
         folder.mkdir()
         shutil.copyfile(args.ae2, folder / "ae2_horizon.hmod")
         (s.world / "horizon-mods.txt").write_text("mod.ae2_horizon:true\n")
-    result = dict(status="incomplete", sdk=PIN, foundry_sha256=FOUNDRY_SHA,
+    result = dict(status="incomplete", sdk=PIN, foundry_sha256=foundry_sha,
                   ae2_sha256=ae2_sha, ae2_module_sha512=module_sha,
                   ae2_native_source_sha256=native,
-                  ae2_mode="native-adapter" if native else "source-rebuild" if args.ae2_rebuilt_sha256 else "published",
+                  ae2_mode="native-adapter" if native else "direct-providers" if ae2_sha == AE2_DIRECT_SHA
+                  else "source-rebuild" if args.ae2_rebuilt_sha256 else "published",
                   server_sha256=sha256(args.engine),
                   native_mods=mods,
                   fixture="command-seeded pending CPU job and raw input; actual machine/provider/CPU ticks",
@@ -252,6 +262,18 @@ def run(args):
 
     try:
         s.start()
+        if args.terminal_power:
+            from test_ae2_ports import terminal_power
+            result["fixture"] = "two idle terminal networks with one or five coal"
+            result["energy_samples"] = terminal_power(s, mark)
+            result["status"] = "passed"
+            return
+        if args.provider_ports:
+            from test_ae2_ports import exercise
+            result["fixture"] = "AE2 charger, accelerator and inscriber with Foundry generators and vanilla hoppers"
+            exercise(s, mark)
+            result["status"] = "passed"
+            return
         if args.factory_contention:
             from test_ae2_contention import factory_contention
             result["fixture"] = "three AE2 CPUs, two powered factory lanes and three blocked export destinations"
@@ -259,12 +281,14 @@ def run(args):
             result["status"] = "passed"
             return
         if args.timing_only:
-            from stage_ae2_preview import EXPECTED, TIMING
+            from stage_ae2_preview import EXPECTED, TIMING, TIMING6
             from test_ae2_dispatch import compare_machines
-            require(native in (EXPECTED, TIMING), "Expected pinned control or timing build")
-            result["fixture"] = ("Foundry timing consumer" if native == TIMING
+            timing = TIMING6 if foundry_sha == FOUNDRY_SHA else TIMING
+            require(native in (EXPECTED, timing) or ae2_sha == AE2_DIRECT_SHA,
+                    "Expected pinned control or timing build")
+            result["fixture"] = ("Foundry timing consumer" if native == timing
                                  else "AE2 direction order control")
-            compare_machines(s, mark, native == TIMING)
+            compare_machines(s, mark, native == timing)
             result["status"] = "passed"
             return
         if args.same_product_only:
@@ -839,6 +863,10 @@ if __name__ == "__main__":
     ap.add_argument("--ae2-rebuilt-sha256", help="Expected digest from the pinned CI source rebuild")
     ap.add_argument("--accept-eula", action="store_true", required=True)
     scenario = ap.add_mutually_exclusive_group()
+    scenario.add_argument("--terminal-power", action="store_true",
+                          help="compare one and five coal across a long idle period")
+    scenario.add_argument("--provider-ports", action="store_true",
+                          help="check the individual item and energy providers with real neighbors")
     scenario.add_argument("--factory-contention", action="store_true",
                           help="test three identical requests through two lanes and full chests")
     scenario.add_argument("--same-product-only", action="store_true", help="two requests for the same product")

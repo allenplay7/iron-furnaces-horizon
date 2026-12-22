@@ -36,7 +36,7 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Sparse inventory | Restoring a three-slot machine expanded it to 19 slots before extraction. One gold ingot and one XP arrived, with no duplicate after 320 ticks. The stale crafting ID did not unlock. |
 | Hopper interaction | In both the full and partially full inventory cases, one player and one hopper each took one of two gold ingots. Only the player unlocked the recipe and collected the two XP. The first pull occurred on the first world tick after the click. |
 | Windows launcher server | All 15 offline checks passed with two simultaneous clients on one computer. The player who took the output received one ingot. The peer received none. The server retained Auto Split and a 3+2 input distribution through restart and reconnect. With splitting disabled the two lanes stayed at 1+6 for 320 ticks. With splitting enabled, two occupied lanes also stayed at 1+6 for 20 idle ticks without power. |
-| Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, four partner-load checks, three guide checks and 11 hook targets passed. The suites overlap. |
+| Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, five partner-load checks, three guide checks and 11 hook targets passed. The suites overlap. |
 
 The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. These are local Windows results. The remote jobs and older packages have their own status.
 
@@ -70,6 +70,43 @@ The rendered Windows tests used English. Two jobs starting together showed **50%
 To try it, place just one `jade_horizon-0.1.3+foundry.6.hmod` in the isolated instance's `horizon-mods` directory and enable it. Keep Foundry in `horizon-native-mods`. Use the same Jade variant on both ends because its block messages have distinct IDs. This optional preview adapts Pierddev's Horizon port of Jade by Snownee and contributors. The package contains source, NOTICE and the [CC BY-NC-SA 4.0 license](https://creativecommons.org/licenses/by-nc-sa/4.0/). It is separate from Foundry.
 
 Reproduce the adapter using `python tools/stage_jade_preview.py ORIGINAL_JADE_0.1.3 NEW_DIRECTORY --factory` and `cargo horizon-mod build --wasm` inside that directory on the pinned SDK. Two builds yielded SHA-256 `38b9db2fd6b120b09cd1dc7b0c583e4bcbb203369a05c689ec1f6c49f1fd6593`. The local SDK check passed. Use the wall test's client arguments with `tools/test_registry_partners.py --only jade-factory --partner JADE_ARCHIVE` for the staggered test. Inspect the screenshots alongside the recorded counters.
+
+## Optional AE2 storage and processing
+
+Use a new instance and enable **only Foundry** as a native mod. Place `ae2_horizon-0.8.6-preview.8+foundry.6.hmod` in `horizon-mods` and enable it as a WebAssembly mod. For local multiplayer, use the same packages on the server and each client. Keep other AE2 versions out of the instance. The tests paired Foundry with each optional partner separately.
+
+This is a local compatibility preview derived from [AE2 Horizon preview.8](https://github.com/gtlux34/ae2-horizon/tree/94a3b27debcfff2460dd68ed9f307c0c34e22d79). The separate AE2 package includes its Rust source, credits, notices and licenses. The code is LGPL-3.0-or-later. The textures and models have CC BY-NC-SA 3.0 terms. No AE2 files were added to the Foundry package.
+
+The published AE2 build failed the API transport check. Rebuilding with the original registration path reached module loading, then stopped with `Decode(Eof)`. The local preview registers the charger, accelerator and inscriber handlers directly with the server. The checks require a successful load and fail if the group stops during play or shutdown.
+
+| Test | Observed result |
+| --- | --- |
+| Windows integrated world | One iron ingot after 160 ticks beside a loaded AE2 energy acceptor. |
+| Linux dedicated server | 26 checks covered real import and export buses, filters, blocked outputs, stock replenishment, distinct simultaneous jobs, restarts and unloading a remote chunk for 320 ticks. Some fixtures seeded CPU state. Others used actual processing requests. |
+| Two factory lanes | Two items cooked for 8,000 FE. The filter collected both once. Export preserved distinct components on a separate input. Two requests for the same product also settled once each. |
+| Three competing requests | Three CPUs shared two lanes with all destinations full. The final job waited at 3,999 FE and started with one more FE. Three inputs yielded three ingots for 12,000 FE. No replay or stuck job remained after three restarts and 400 more ticks. |
+| Machine ports | Six checks verified charger input limits, extraction of a completed meteorite compass, charger and accelerator power faces, and separate inscriber inputs for the press and diamond. |
+| Inventory discovery | A separate observer queried six faces and the unsided view of each block. A chest, charger, inscriber and Foundry furnace reported inventories in all seven queries. Stone and air reported none. These 42 observations test the host's inventory lookup. They do not establish support for separate custom discovery callbacks. |
+| Rendered pattern terminal | The player encoded and installed a pattern, retained both sample items, requested a job and received one cooked iron ingot. The pending job survived a restart. A second restart produced no duplicate. |
+| Two offline players | After deposit and restart, the drive held one ingot. Both players tried to take it at the same time. One received it and the other received nothing. Retrying left the drive and furnace empty and the inventories unchanged. |
+
+The first two-player attempt reached the saved deposit but neither player received the ingot. Power at withdrawal was unrecorded. The passing run kept the same initial power check of 6,400 FE generated, 520 consumed and 5,880 stored. It then supplied four extra coal for the cold client launches and allowed time for the inventories to update. At tick 10,943 the acceptor had 124,443 FE immediately before the competing clicks. A separate idle test compared two identical networks without players. At 8,000 ticks one coal left 6,000 FE and five coal left 134,000 FE. At 10,944 ticks those readings were 0 and 124,432 FE. This shows how a long wait can exhaust the original supply. The first failure's exact cause remains unconfirmed.
+
+### Which furnace gets the job
+
+The installable AE2 preview checks neighbors in direction order. With a gold furnace above the provider and a faster diamond furnace to the west, it sent the work to gold. A separate native test build queried Foundry’s `processing_time` for single-ingredient patterns. That build selected diamond, switched back to gold when a speed augment made it faster, kept the first machine on an equal-time tie and fell back to another machine when the first input was closed. The test withheld fuel until the receiving slot was verified. All four products survived restart without replay.
+
+The timing consumer is a test-only change to AE2. The standalone Foundry archive and the separate WASM preview do not include it.
+
+### Reproducing the AE2 checks
+
+The standalone Foundry server and client use the builds in the identity table below. Start each scenario in a new directory. The local server tests use generated saves, loopback connections and accepted game terms.
+
+1. Use `python tools/stage_ae2_wasm.py AE2_CHECKOUT NEW_DIRECTORY` on the pinned checkout. In the new directory run `cargo horizon-mod build --wasm` with the pinned SDK, then `cargo horizon-mod check target/horizon-mod/ae2_horizon.hmod`. Two builds produced archive SHA-256 `50dfb3d36969c7f63434b5cd040f20cfa98027ea6e8cb021536dd3fb566d2401`.
+2. Use `python tools/test_ae2_processing_return.py --engine SERVER --resources RESOURCES --foundry FOUNDRY_ARCHIVE --ae2 AE2_ARCHIVE --ae2-rebuilt-sha256 AE2_SHA256 --run-dir NEW_DIRECTORY --accept-eula`. Run once without a scenario flag and again separately with `--factory-only`, `--same-product-only`, `--factory-contention`, `--provider-ports`, `--timing-only` and `--terminal-power`.
+3. For the read-only probe use `python tools/test_ae2_presence.py stage NEW_DIRECTORY`. Build this separate test project as WASM. Use the previous server, resource and archive paths with `python tools/test_ae2_presence.py run`, replacing `--ae2-rebuilt-sha256 AE2_SHA256` with `--observer OBSERVER_ARCHIVE`. Keep the observer in disposable worlds only.
+4. For offline Windows clients use `python tools/test_me_terminal.py --client CLIENT --ctl CONTROL --engine SERVER --resources RESOURCES --ae2 AE2_ARCHIVE --wsl-distro DISTRO --run-dir NEW_DIRECTORY --accept-eula`. Run again with `--encode-pattern`. For integrated play, use `tools/test_registry_partners.py --only ae2 --partner AE2_ARCHIVE` with the standard windowed test paths.
+5. For the timing experiment run `python tools/stage_ae2_preview.py AE2_CHECKOUT MODS/ae2 --foundry-version 0.3.5-dev.6`. Repeat in another new directory with `--foundry-timing`. Extract the exact Foundry archive into each sibling `MODS/foundry` folder, then use the launcher to build each pair as a dedicated server. Run step 2 with `--timing-only` and `--factory-contention`, replacing both AE2 archive arguments with `--ae2-native-source-sha256 DIGEST` from the corresponding staging output. The Linux job in `.github/workflows/hosted-gameplay.yml` records the commands.
 
 ## Generated save upgrades
 
@@ -112,4 +149,4 @@ For local multiplayer, use the client installed by the isolated launcher's nativ
 
 The Windows launcher built and ran this exact package. The pinned direct SDK command `cargo horizon-mod build` still rejects native mixins. Its diagnostic archive passed `cargo horizon-mod check`. Direct linking remains a failed release gate. The hosted workflow changes were checked locally only. No remote workflow, merge, publication or registry submission was requested.
 
-The JEI and Jade checks used local previews. Dev.5 retains its separate AE2 gameplay evidence. Published partner compatibility, unmodified AE2, the remaining external materials, signed Windows dedicated export and independent release review are still outstanding. The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) covers those requirements. The requested offline and generated-world tests leave independent computers, authenticated play and original player worlds untested.
+JEI, Jade and AE2 used local previews. Published partner compatibility, the remaining external materials, signed Windows dedicated export and independent release review are still outstanding. The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) covers those requirements. The requested offline and generated-world tests leave independent computers, authenticated play and original player worlds untested.

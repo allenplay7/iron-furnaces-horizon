@@ -1,6 +1,7 @@
 """Check manual ME terminal storage of an actual cooked Foundry output across restart."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path
@@ -14,35 +15,70 @@ from rendered_loopback_client import LoopbackClient
 from smoke import require
 from test_dedicated import Dedicated, PIN, POS
 from test_hosted_client import provenance, sha256
+from test_ae2_processing_return import AE2_DIRECT_SHA, ProcessingServer, check_wasm_log
 
 NAME = "FoundryME"
 PREVIEW = "dc7ac7ec89a38b4cff7c3d47c95f1d4882d637e216e174a50a8437be03c4c8c4"
 
 
+def finish(server, client, peer, wasm_clients, result):
+    """Stop both clients before the server and include late failures in the receipt."""
+    try:
+        with ExitStack() as cleanup:
+            cleanup.callback(server.stop)
+            cleanup.callback(client.stop)
+            if peer:
+                cleanup.callback(peer.stop)
+        for session in wasm_clients:
+            check_wasm_log(session.log.read_text(encoding="utf-8", errors="replace").splitlines())
+        if wasm_clients:
+            result["wasm_client_sessions"] = len(wasm_clients)
+    except Exception:
+        result["status"] = "failed"
+        raise
+    finally:
+        (server.root / "results.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
 def run(args):
+    archive_sha = None if args.native_pair else sha256(args.ae2)
+    direct = archive_sha == AE2_DIRECT_SHA
+    paired = args.native_pair or direct
+    if args.encode_pattern and not paired:
+        raise ValueError("Pattern encoding requires a paired preview.8 fixture")
+    partner = None
     if args.native_pair:
         foundry = "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd"
         partner = "440f85bc8781914595ba45b9d3b3e6f66a8ed3a57da48f00e9c73d8b62d66d19"
         expected = [("ae2_horizon", "0.8.6-preview.8", partner),
                     ("ironfurnaces_foundry", "0.3.5-dev.5", foundry)]
     else:
-        require(sha256(args.ae2) == PREVIEW, "Expected AE2 preview.6")
+        require(archive_sha == PREVIEW or direct, "Expected the preview.6 or direct provider test archive")
         with zipfile.ZipFile(args.ae2) as archive:
             manifest = tomllib.loads(archive.read("horizon-mod.toml").decode())
+            if direct:
+                require(manifest["id"] == "ae2_horizon" and manifest["version"] == "0.8.6-preview.8+foundry.6",
+                        "Unexpected direct provider module")
+                require(tomllib.loads(archive.read("Cargo.toml").decode())["package"]["metadata"]["horizon"]["sdk"] == PIN,
+                        "AE2 and Foundry SDK mismatch")
             require(hashlib.sha512(archive.read("mod.wasm")).hexdigest() == manifest["wasm"]["sha512"],
                     "AE2 module checksum mismatch")
         foundry = "0dbe85850bd4881126f32bdadd51b7c096a172a6f7cf344e055fed0f0c046de3"
-        expected = [("ironfurnaces_foundry", "0.3.4", foundry)]
+        if direct:
+            foundry = "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b"
+        expected = [("ironfurnaces_foundry", "0.3.5-dev.6" if direct else "0.3.4", foundry)]
     for binary in (args.engine, args.client):
         mods = json.loads(binary.with_name("native-mods.json").read_text())["mods"]
         require(sorted((m["id"], m["version"], m["sha256"]) for m in mods) == expected,
                 "Unexpected native mod set")
     provenance(args.client, "client")
     provenance(args.engine, "server")
-    s = Dedicated(args, fixture_client=True)
+    args.ae2_native_source_sha256 = partner
+    s = (Dedicated if args.native_pair else ProcessingServer)(args, fixture_client=True)
+    wasm_clients = []
     result = dict(sdk=PIN, client_sha256=sha256(args.client), server_sha256=sha256(args.engine),
-                  foundry_source_sha256=foundry, ae2_sha256=None if args.native_pair else PREVIEW,
-                  ae2_native_source_sha256=partner if args.native_pair else None, checks=[], status="incomplete")
+                  foundry_source_sha256=foundry, ae2_sha256=archive_sha,
+                  ae2_native_source_sha256=partner, checks=[], status="incomplete")
     mark = result["checks"].append
 
     def install(directory):
@@ -58,6 +94,9 @@ def run(args):
         s.command("tick unfreeze")
         c.start()
         c.until(lambda state: bool(state.get("server") and state.get("player")))
+        if not args.native_pair:
+            check_wasm_log(c.log.read_text(encoding="utf-8", errors="replace").splitlines())
+            wasm_clients.append(c)
         s.condition(f"if entity @a[name={c.name}]")
         s.command(f"tp {c.name} 4.5 200 0.5")
         time.sleep(1)
@@ -93,7 +132,7 @@ def run(args):
 
     peer = None
     other = "FoundryMEPeer"
-    names = (NAME, other) if args.native_pair else (NAME,)
+    names = (NAME, other) if paired else (NAME,)
     allowlist = [dict(name=name, uuid=str(uuid.UUID(
         bytes=hashlib.md5(f"OfflinePlayer:{name}".encode(), usedforsecurity=False).digest(), version=3)))
         for name in names]
@@ -123,12 +162,17 @@ def run(args):
         # 40 FE/t for 160 ticks. Preview.8 bills channel energy in addition
         # to the 12 FE drive and terminal load every four ticks. The acceptor
         # rounds up to whole FE each time (power.rs::GridPower::take_split).
-        cost = 13 if args.native_pair else 12
+        cost = 13 if paired else 12
         stored_fe = 40 * 160 - cost * (160 // 4)
         s.condition(f"if data block 6 200 2 {{energy:{stored_fe}}}")
         s.condition("if data block 5 200 2 {energy:0,GeneratorRemaining:25600}")
         result["power"] = dict(generated=6400, consumed=cost * 40, stored=stored_fe)
         mark("actual_recipe_and_network_power")
+        # Three cold client starts can exceed the 32,000 FE in a single coal.
+        # Keep normal ticks and idle costs running through logins and restart.
+        if paired:
+            s.command("item replace block 5 200 2 container.6 with minecraft:coal 4")
+            s.condition('if data block 5 200 2 Items[{Slot:6b,id:"minecraft:coal",count:4}]')
         connect(c)
         count(c, 0)
         open_at(c, 4)
@@ -163,19 +207,27 @@ def run(args):
         mark("one_ingot_in_drive_and_none_in_player_after_restart")
         open_at(c, 8)
         clients = [c]
-        if args.native_pair:
+        if paired:
             peer = LoopbackClient(args, s, other, "-peer", rendered=True)
             connect(peer)
             count(peer, 0)
             open_at(peer, 8)
             clients.append(peer)
+        stored(True)
+        result["withdrawal_tick"] = s.game_time()
+        energy = s.number("data get block 6 200 2", r"\benergy: (\d+)")
+        result["withdrawal_fe"] = energy
+        require(energy > cost, ("Terminal not powered for withdrawal", energy))
         with ThreadPoolExecutor(max_workers=len(clients)) as pool:
             attempts = [pool.submit(client.ctl, "click-slot", "300", "shift") for client in clients]
             for attempt in attempts:
                 attempt.result()
-        time.sleep(1)
-        owners = [client.name for client in clients if s.probe_condition(
-            f'if data entity {client.name} Inventory[{{id:"minecraft:iron_ingot",count:1}}]')[0]]
+        for _ in range(25):
+            owners = [client.name for client in clients if s.probe_condition(
+                f'if data entity {client.name} Inventory[{{id:"minecraft:iron_ingot",count:1}}]')[0]]
+            if owners:
+                break
+            time.sleep(.2)
         require(len(owners) == 1, ("Expected one withdrawal", owners))
         for client in clients:
             count(client, int(client.name == owners[0]))
@@ -191,14 +243,11 @@ def run(args):
         stored(False, owners[0])
         mark("empty_retry_no_duplicate")
         result["status"] = "passed"
+    except Exception:
+        result["status"] = "failed"
+        raise
     finally:
-        try:
-            if peer:
-                peer.stop()
-            c.stop()
-        finally:
-            s.stop()
-        (s.root / "results.json").write_text(json.dumps(result, indent=2) + "\n")
+        finish(s, c, peer, wasm_clients, result)
 
 
 if __name__ == "__main__":
@@ -212,6 +261,4 @@ if __name__ == "__main__":
     ap.add_argument("--accept-eula", action="store_true", required=True)
     ap.add_argument("--encode-pattern", action="store_true")
     args = ap.parse_args()
-    if args.encode_pattern and not args.native_pair:
-        ap.error("--encode-pattern requires --native-pair")
     run(args)

@@ -9,12 +9,14 @@ from smoke import CASES, main, require
 from test_crafting_table import exercise
 
 PARTNERS = {
+    "ae2": ("ae2_horizon", "0.8.6-preview.8+foundry.6", "50dfb3d36969c7f63434b5cd040f20cfa98027ea6e8cb021536dd3fb566d2401"),
     "silver": ("vastores", "0.4.1", "d50a6839ce8f52d0961ba5887431e194a6f7e9756c7958562e2e6d615af36af4"),
     "jade": ("jade_horizon", "0.1.3", "5f845a73d672479d703c5b042b153403b8f97bff01c5afa103ad25c4db508fe0"),
     "jade-preview": ("jade_horizon", "0.1.3", "36b48f3ac7733cc9c5646b2033d57e3ed9dd6a95be1fbef3f48da889d3e383b9"),
     "jade-factory": ("jade_horizon", "0.1.3+foundry.6", "38b9db2fd6b120b09cd1dc7b0c583e4bcbb203369a05c689ec1f6c49f1fd6593"),
 }
-JADE_WASM = {
+PREVIEW_WASM = {
+    "ae2": "b1b86a276f8cfa36b011bcefae043b63a34ef8dd51d53a1195cadcd128892670",
     "jade-preview": "55dd89f4541e3e87ed2edb2b959c69653f179d52a0e6b42e88e540b085f7c5be",
     "jade-factory": "84b4344df90915abbd7b7e7ccecce8114df3d64b2193f3b03c5471b5cf6951b6",
 }
@@ -33,11 +35,11 @@ def prepare(s):
             require(tag["values"] == ["vastores:silver_ingot"], tag)
         else:
             require(hashlib.sha512(z.read("mod.wasm")).hexdigest() == info["wasm"]["sha512"], "WASM checksum")
-            if s.args.only in JADE_WASM:
+            if s.args.only in PREVIEW_WASM:
                 sdk = tomllib.loads(z.read("Cargo.toml").decode())["package"]["metadata"]["horizon"]["sdk"]
                 require(sdk == "c666da0ce8ba97d5542e9d321d40f9df10455e29", "Wrong preview SDK")
                 require(hashlib.sha256(z.read("mod.wasm")).hexdigest() ==
-                        JADE_WASM[s.args.only], "Wrong preview WASM")
+                        PREVIEW_WASM[s.args.only], "Wrong preview WASM")
     mods = json.loads((s.args.game.parent / "native-mods.json").read_text())["mods"]
     require([(m["id"], m["version"], m["sha256"]) for m in mods] == [
         ("ironfurnaces_foundry", "0.3.5-dev.6", "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b")],
@@ -55,8 +57,21 @@ def check_load(s):
     for line in log.splitlines():
         if any(reason in line for reason in ("refused:", "stopped its group", "Decode(Eof)")):
             raise AssertionError(line[-400:])
-    if PARTNERS[s.args.only][0] == "jade_horizon":
-        require("wasm mods loaded (1)" in log, "No positive evidence of Jade loading")
+    if PARTNERS[s.args.only][0] in ("jade_horizon", "ae2_horizon"):
+        require("wasm mods loaded (1)" in log, "No positive evidence of the partner loading")
+
+
+def ae2(s):
+    check_load(s)
+    pos = (4, 200, 2)
+    s.seed(pos, count=1)
+    s.setblock((5, 200, 2), "ae2:energy_acceptor")
+    s.sprint(160)
+    check_load(s)
+    s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+    block = s.call("block", 5, 200, 2)
+    require(block["loaded"] and block["block"] == "ae2:energy_acceptor", block)
+    return block
 
 
 def silver(s):
@@ -181,6 +196,7 @@ def jade(s):
 
 if __name__ == "__main__":
     CASES.clear()
+    CASES["ae2"] = ae2
     CASES["silver"] = silver
     CASES["jade"] = jade
     CASES["jade-preview"] = jade

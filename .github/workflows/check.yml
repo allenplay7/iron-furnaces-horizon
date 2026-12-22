@@ -104,6 +104,7 @@ jobs:
         run: |
           python3 -m py_compile tools/test_survival_upgrades.py tools/test_survival_drops.py \
             tools/test_ae2_processing_return.py tools/test_me_terminal.py tools/test_recipe_awards.py \
+            tools/stage_ae2_wasm.py tools/test_ae2_ports.py tools/test_ae2_presence.py \
             tools/stage_jei_generator.py tools/test_jei_generator.py \
             tools/stage_legacy_rehearsal.py tools/stage_legacy_bridge.py tools/test_legacy_refusal.py \
             tools/test_pattern_encoding.py tools/test_ae2_dispatch.py tools/ae2_timing_consumer.py \
