@@ -4,7 +4,7 @@ import hashlib
 from smoke import CASES, TIERS, main, require
 
 
-def wall(s):
+def wall(s, wet=False):
     require(s.args.windowed, "Use --windowed for screenshots")
     cells = [((12-i, 202-skin, 8), tier, skin) for skin in range(3)
              for i, (tier, _, _) in enumerate(TIERS)]
@@ -16,7 +16,11 @@ def wall(s):
         s.setblock((x, 203, 8), "minecraft:sea_lantern")
     s.call("fill", 0, 203, 8, 12, 203, 8, "minecraft:polished_blackstone_bricks")
     for pos, tier, skin in cells:
-        s.call("setblock", *pos, f"ironfurnaces:{tier}_furnace")
+        if wet and tier == "crystal":
+            s.command("setblock " + " ".join(map(str, pos)) +
+                      " ironfurnaces:crystal_furnace[waterlogged=true,facing=north]")
+        else:
+            s.call("setblock", *pos, f"ironfurnaces:{tier}_furnace")
     s.sprint(1)
     for pos, tier, skin in cells:
         if skin:
@@ -37,6 +41,8 @@ def wall(s):
         state = s.call("block", *pos)["state"]
         require(f"ironfurnaces:{tier}_furnace" in state and f"jovial={skin}" in state
                 and "facing=north" in state, (pos, tier, skin, state))
+        if tier == "crystal":
+            require("waterlogged=" + str(wet).lower() in state, (pos, skin, state))
         return state
 
     for pos, tier, skin in cells:
@@ -68,8 +74,10 @@ def wall(s):
         s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
     s.sprint(320)
     for pos, tier, skin in cells:
+        verify(pos, tier, skin)
         s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
     return dict(columns=[tier for tier, _, _ in TIERS], rows=["ordinary", "spooky", "xmas"],
+                waterlogged_crystals=3 if wet else 0,
                 saved_tick=57, ingots_at_180=39, ingots_at_500=39, screenshots=frames)
 
 

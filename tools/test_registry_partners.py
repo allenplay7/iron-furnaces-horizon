@@ -42,7 +42,7 @@ def prepare(s):
                         PREVIEW_WASM[s.args.only], "Wrong preview WASM")
     mods = json.loads((s.args.game.parent / "native-mods.json").read_text())["mods"]
     require([(m["id"], m["version"], m["sha256"]) for m in mods] == [
-        ("ironfurnaces_foundry", "0.3.5-dev.7", "b8ffdd49e5f02e56ad8fa7b88532148a0f9478e348e0340059d4a3a9d793edf1")],
+        ("ironfurnaces_foundry", "0.3.5-dev.8", "e28d4a894601ebba9bb1d4b6bcf208b3a00ea32fb1ac08f38bce907eb6ae37b8")],
         "Expected the tested standalone Foundry client")
     directory = s.game_dir / "horizon-mods"
     directory.mkdir()

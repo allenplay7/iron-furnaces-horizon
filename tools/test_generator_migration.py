@@ -16,13 +16,15 @@ CURRENT = "0370d0e343f6fe909ea7b9f8a65fb52d4a76ecc756bdf3f54c30c87b23334ee4"
 
 
 class BackupSession(PowerSession):
+    saved_version = "0.3.5-dev.6"
+
     def call(self, *words, timeout=20):
         if words[0] == "wait-ready" and self.generation == 1 and not hasattr(self, "prompt"):
             prompt = super().call("screen")["menu"]
             print("Version prompt", prompt, flush=True)
             require(prompt["mode"] == "missing-mods" and prompt["folder"] == WORLD, prompt)
             issue, = prompt["missing"]
-            require(issue["mod"] == "ironfurnaces_foundry" and issue["saved_version"] == "0.3.5-dev.6"
+            require(issue["mod"] == "ironfurnaces_foundry" and issue["saved_version"] == self.saved_version
                     and not issue["blocks"], issue)
             controls = super().call("ui")["widgets"]
             print("Title controls", [(w["id"], w.get("label")) for w in controls], flush=True)

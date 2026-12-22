@@ -3,7 +3,7 @@ version = 4
 
 [[package]]
 name = "iron-furnaces-horizon"
-version = "0.3.5-dev.7"
+version = "0.3.5-dev.8"
 dependencies = ["serde_json"]
 
 [[package]]

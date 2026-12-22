@@ -23,10 +23,14 @@
         "1",
         "2"
       ]
+    },
+    "waterlogged": {
+      "type": "boolean"
     }
   },
   "default_state": {
     "type": "0",
-    "jovial": "0"
+    "jovial": "0",
+    "waterlogged": "false"
   }
 }

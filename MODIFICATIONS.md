@@ -29,3 +29,5 @@ Draw the two localized page hints below the furnace tab to avoid the movement tu
 ## Foundry 0.3.5-dev.7
 
 Clear stale generator output, Rainbow activity and factory activity after a machine changes mode. Repair stale indicators in loaded worlds on the next machine tick. Preserve stored energy.
+
+- Added the Crystal Furnace waterlogged state for source water, bucket use and water retention when mined.

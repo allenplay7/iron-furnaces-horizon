@@ -65,8 +65,8 @@ def run(args):
                     "AE2 module checksum mismatch")
         foundry = "0dbe85850bd4881126f32bdadd51b7c096a172a6f7cf344e055fed0f0c046de3"
         if direct:
-            foundry = "b8ffdd49e5f02e56ad8fa7b88532148a0f9478e348e0340059d4a3a9d793edf1"
-        expected = [("ironfurnaces_foundry", "0.3.5-dev.7" if direct else "0.3.4", foundry)]
+            foundry = "e28d4a894601ebba9bb1d4b6bcf208b3a00ea32fb1ac08f38bce907eb6ae37b8"
+        expected = [("ironfurnaces_foundry", "0.3.5-dev.8" if direct else "0.3.4", foundry)]
     for binary in (args.engine, args.client):
         mods = json.loads(binary.with_name("native-mods.json").read_text())["mods"]
         require(sorted((m["id"], m["version"], m["sha256"]) for m in mods) == expected,

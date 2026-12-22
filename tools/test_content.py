@@ -25,6 +25,12 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(self.files[f"assets/ironfurnaces/blockstates/{block}.json"], original.read_bytes())
             definition = self.value(f"data/ironfurnaces/horizon/block/{block}.json")
             self.assertEqual(definition["template"], "minecraft:furnace")
+            if block == "crystal_furnace":
+                self.assertEqual(definition["state_properties"]["waterlogged"], {"type": "boolean"})
+                self.assertEqual(definition["default_state"]["waterlogged"], "false")
+            else:
+                self.assertNotIn("waterlogged", definition["state_properties"])
+                self.assertNotIn("waterlogged", definition["default_state"])
             # The pinned registry checker supplies furnace light from the
             # template and rejects the newer explicit state_light override.
             self.assertNotIn("state_light", definition)

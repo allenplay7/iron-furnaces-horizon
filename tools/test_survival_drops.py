@@ -6,19 +6,31 @@ def survival_drops(s):
     pos = (4, 200, 2)
     raw = "minecraft:raw_iron"
     results = {}
+
+    def equip(item):
+        # The survival client can render a frame between clearing the
+        # hotbar and receiving the replacement item from the server.
+        s.held(item)
+        for _ in range(20):
+            s.call("wait", 2)
+            counts = s.call("inventory")["counts"]
+            if counts.get(item) == 1:
+                return
+        raise AssertionError(("Equipment not synchronized", item, counts))
+
     s.command("gamemode survival")
     s.command("tick unfreeze")
     try:
         for tier, _, _ in TIERS:
             furnace = f"ironfurnaces:{tier}_furnace"
             s.call("tp", 4.5, 200, 0.5)
-            s.held(furnace)
+            equip(furnace)
             s.call("place", *pos)
             require(s.call("block", *pos)["block"] == furnace, (tier, "place"))
             require(s.call("inventory")["counts"].get(furnace, 0) == 0, (tier, "unspent"))
             s.command(f"item replace block 4 200 2 container.0 with {raw} 7")
             s.expect_slot(pos, 0, raw, 7)
-            s.held("minecraft:netherite_pickaxe")
+            equip("minecraft:netherite_pickaxe")
             mined = s.call("break", *pos, "--timeout", 30, timeout=35)
             require(s.call("block", *pos)["block"] == "minecraft:air", (tier, mined))
             s.call("tp", 4.5, 200, 2.5)

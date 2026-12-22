@@ -130,6 +130,11 @@ def block_definition(tier: str) -> dict:
     state_properties = {name: {"type": "enum", "values": ["0", "1", "2"]}
                         for name in ("type", "jovial")}
     default_state = {"type": "0", "jovial": "0"}
+    if tier == "crystal":
+        # Fabric's BlockCrystalFurnace implements SimpleWaterloggedBlock.
+        # The wet and dry states share the original 72 model selectors.
+        state_properties["waterlogged"] = {"type": "boolean"}
+        default_state["waterlogged"] = "false"
     if tier == "million":
         state_properties["rainbow"] = {"type": "boolean"}
         default_state["rainbow"] = "false"
