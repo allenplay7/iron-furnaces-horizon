@@ -9,7 +9,7 @@ Only the JEI package changes from [pack 11](FOUNDRY-PACK11.md). When you click t
 Run the read-only check from the source root in PowerShell. Give it the instance directory containing both mod folders. It compares filenames and SHA-256 values and lists extra top-level .hmod files. An extra package indicates a different configuration. The check does not inspect saves, contact the network, run mod code or check which mods are enabled.
 
 ```powershell
-./tools/check_pack_install.ps1 -Instance 'C:\Games\Horizon\Furnace Test'
+./tools/check_pack_install.ps1 -Instance 'C:\Games\Horizon\Furnace Test' -Build 11.1
 ```
 
 Use `-Build 11` for the previous five-mod pack or `-Build Standalone` for dev.11 alone. To test the checker on disposable fixtures, run `python tools/test_pack_install.py Iron-Furnaces-five-mods-11.zip Iron-Furnaces-five-mods-11.1.zip`.

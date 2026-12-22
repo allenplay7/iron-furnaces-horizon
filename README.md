@@ -4,7 +4,7 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
-[Pack 11.1](docs/FOUNDRY-PACK11-1.md) keeps the same furnace mod and shortens JEI's transfer message. It includes steps to reproduce the change from pack 11 and test the generated wall, factory lanes and AE2 automation offline.
+[Pack 11.2](docs/FOUNDRY-PACK11-2.md) keeps the page number visible in the narrow JEI sidebar. [Pack 11.1](docs/FOUNDRY-PACK11-1.md) shortened JEI's transfer message. Both keep the same dev.11 furnace mod. Use the installation check for the version you downloaded.
 
 The [0.3.2 migration test](docs/FOUNDRY-LEGACY-DEV11.md) used a generated furnace wall on the original November 18 server runtime. Keep personal legacy saves closed. Read the [Windows reload timings](docs/FOUNDRY-RELOADS-DEV11.md) before changing data packs during play.
 

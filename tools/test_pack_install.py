@@ -10,8 +10,11 @@ from check_native_build import digest
 from test_transfer_notice import check
 
 
-def verify(previous, current):
+def verify(previous, current, pages=None):
     check(previous, current)
+    if pages:
+        from test_page_package import check_pages
+        check_pages(current, pages)
     script = Path(__file__).with_name("check_pack_install.ps1").resolve()
     shell = shutil.which("pwsh") or shutil.which("powershell")
     if not shell:
@@ -38,7 +41,14 @@ def verify(previous, current):
             with ZipFile(package) as z:
                 z.extractall(folder)
         exercise(first, build="11")
-        exercise(second)
+        exercise(second, build="11.1")
+        if pages:
+            third = root / "pages"
+            with ZipFile(pages) as z:
+                z.extractall(third)
+            exercise(third)
+            exercise(third, "Missing", "Extra", build="11.1")
+            exercise(second, "Missing", "Extra")
         exercise(first, "Missing", "Extra")
         native = "horizon-native-mods"
         furnace, = (second / native).glob("iron*.hmod")
@@ -49,18 +59,19 @@ def verify(previous, current):
         exercise(single, "Missing")
         prior, = (first / native).glob("jei*.hmod")
         shutil.copyfile(prior, second / native / prior.name)
-        exercise(second, "Extra")
+        exercise(second, "Extra", build="11.1")
         (second / native / prior.name).unlink()
         (second / "horizon-mods/jade_horizon.hmod").write_bytes(b"wrong package")
-        exercise(second, "Different SHA-256")
+        exercise(second, "Different SHA-256", build="11.1")
         (second / "horizon-mods/vastores.hmod").rename(second / native / "vastores.hmod")
-        exercise(second, "Different SHA-256", "Missing", "Extra")
-        print("All eight install checks passed without modifying the fixtures.")
+        exercise(second, "Different SHA-256", "Missing", "Extra", build="11.1")
+        print(f"All {11 if pages else 8} install checks passed without modifying the fixtures.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path)
     parser.add_argument("current", type=Path)
+    parser.add_argument("--pages", type=Path)
     args = parser.parse_args()
-    verify(args.previous, args.current)
+    verify(args.previous, args.current, args.pages)

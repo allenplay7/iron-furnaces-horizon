@@ -46,12 +46,12 @@ def run(args):
     if stock_package:
         from package_stock_terminal import STOCK_ARCHIVE
         from package_ae2_timing import verify_libraries
-        from test_jei_handbook import STOCK, HINTS, NOTICE_PAIR, paired_sources
+        from test_jei_handbook import STOCK, HINTS, NOTICE_PAIR, PAGES, paired_sources
         from package_ae2_hints import ARCHIVE as HINTS_ARCHIVE
         package_hash = sha256(stock_package)
         trio = paired_sources(json.loads(args.client.with_name("native-mods.json").read_bytes()),
                               allow_timing=True)
-        allowed = {STOCK_ARCHIVE: (STOCK,), HINTS_ARCHIVE: (HINTS, NOTICE_PAIR)}
+        allowed = {STOCK_ARCHIVE: (STOCK,), HINTS_ARCHIVE: (HINTS, NOTICE_PAIR, PAGES)}
         require(trio in allowed.get(package_hash, ()), "Unexpected AE2 stock archive")
         for binary in (args.client, args.engine):
             record = json.loads(binary.with_name("native-mods.json").read_bytes())

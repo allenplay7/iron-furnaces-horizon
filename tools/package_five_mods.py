@@ -9,22 +9,23 @@ from package_ae2_timing import ARCHIVE_SHA
 from test_ae2_processing_return import FOUNDRY_SHA
 from package_stock_terminal import JEI_SHA, STOCK_ARCHIVE, VIEWER_ARCHIVE
 from package_ae2_hints import ARCHIVE as AE2_HINTS, JEI_ARCHIVE as JEI_HINTS
+from package_page_controls import ARCHIVE as JEI_PAGES
 from package_transfer_notice import ARCHIVE as JEI_NOTICE
 from check_ui_delta import HINTS as FOUNDRY_HINTS
-from test_combined_partners import HINTS, NOTICE_PAIR, STOCK, TIMING, partners
+from test_combined_partners import HINTS, NOTICE_PAIR, PAGES, STOCK, TIMING, partners
 
 NATIVE = dict(ironfurnaces_foundry=FOUNDRY_SHA, ae2_horizon=ARCHIVE_SHA, jei_hzn=JEI_SHA)
 
 
-def build(archives, partners_dir, output, *, stock=False, hints=False, notice=False):
-    if sum((stock, hints, notice)) > 1:
+def build(archives, partners_dir, output, *, stock=False, hints=False, notice=False, pages=False):
+    if sum((stock, hints, notice, pages)) > 1:
         raise ValueError("Choose one pack version")
     sources = STOCK if stock else TIMING
     native = dict(NATIVE, ae2_horizon=STOCK_ARCHIVE, jei_hzn=VIEWER_ARCHIVE) if stock else NATIVE
-    if hints or notice:
-        sources = NOTICE_PAIR if notice else HINTS
+    if hints or notice or pages:
+        sources = PAGES if pages else NOTICE_PAIR if notice else HINTS
         native = dict(ironfurnaces_foundry=FOUNDRY_HINTS, ae2_horizon=AE2_HINTS,
-                      jei_hzn=JEI_NOTICE if notice else JEI_HINTS)
+                      jei_hzn=JEI_PAGES if pages else JEI_NOTICE if notice else JEI_HINTS)
     files = {}
     for name, (version, _) in sources.items():
         path = archives / f"{name}-{version}.hmod"
@@ -50,11 +51,11 @@ def build(archives, partners_dir, output, *, stock=False, hints=False, notice=Fa
         for name in ("ae2_horizon", "jei_hzn"):
             readme = readme.replace(TIMING[name][0], STOCK[name][0])
         readme += "\n" + guide.with_name("FOUNDRY-STOCK-MENU.md").read_text(encoding="utf-8")
-    if hints or notice:
+    if hints or notice or pages:
         for name in TIMING:
             readme = readme.replace(TIMING[name][0], sources[name][0])
         readme += "\n" + guide.with_name("FOUNDRY-PACK11.md").read_text(encoding="utf-8")
-        if notice:
+        if notice or pages:
             readme = readme.replace("## Five-mod preview 11\n", "## Five-mod preview 11.1\n")
             readme = readme.replace("JEI +foundry.11 draws", "JEI +foundry.11.1 draws")
             readme += ("\n### Sending a recipe to a factory\n\n"
@@ -62,6 +63,12 @@ def build(archives, partners_dir, output, *, stock=False, hints=False, notice=Fa
                        "The short Transfer requested message confirms the click. Check the slots for "
                        "the server result. A full factory or incompatible stack can prevent a move. "
                        "Keep the same builds on both sides.\n")
+        if pages:
+            readme = readme.replace("preview 11.1", "preview 11.2")
+            readme = readme.replace("JEI +foundry.11.1 draws", "JEI +foundry.11.2 draws")
+            readme += ("\n### Browsing narrow panels\n\n"
+                       "The page counter now fits between narrower arrow buttons. Very narrow "
+                       "panels show just the current page or the arrows alone.\n")
     payload["README.md"] = readme.encode()
     payload["SHA256SUMS.txt"] = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {dest}\n" for dest, data in payload.items()
@@ -82,7 +89,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="new zip file")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--hints", action="store_true", help="use the dev.11 inventory preview")
+    group.add_argument("--pages", action="store_true", help="use pack 11.2 with narrow JEI page controls")
     group.add_argument("--notice", action="store_true", help="use pack 11.1 with compact JEI transfer notices")
     group.add_argument("--stock", action="store_true", help="use the paired stock terminal previews")
     args = parser.parse_args()
-    build(args.archives, args.partners, args.output, stock=args.stock, hints=args.hints, notice=args.notice)
+    build(args.archives, args.partners, args.output, stock=args.stock, hints=args.hints, notice=args.notice, pages=args.pages)

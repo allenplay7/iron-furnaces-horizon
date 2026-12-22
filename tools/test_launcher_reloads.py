@@ -16,7 +16,7 @@ from test_dedicated import POS
 from test_foundry_save_migration import NEW_PACKAGE, NEW_PIN
 from test_hosted_player_menu import LauncherFixture
 from test_jei_custom_fuels import write_pack
-from test_jei_handbook import HINTS, NOTICE_PAIR, paired_sources
+from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, paired_sources
 
 
 def check_build(mode, client, package):
@@ -33,7 +33,7 @@ def check_build(mode, client, package):
         return build
     meta = json.loads(record.read_bytes())
     sources = paired_sources(meta, allow_timing=True)
-    require(sources in (HINTS, NOTICE_PAIR), "Wrong partner builds")
+    require(sources in (HINTS, NOTICE_PAIR, PAGES), "Wrong partner builds")
     verify_libraries(meta, client, sources)
     return {"mods": meta["mods"], "manifest_sha256": digest(record)}
 
