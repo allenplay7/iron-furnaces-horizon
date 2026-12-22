@@ -104,7 +104,7 @@ def distribution(s, x, partial):
 def claims(s):
     record = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require([(m["id"], m["sha256"]) for m in record["mods"]] ==
-            [("ironfurnaces_foundry", "cbf8c6e9b01f0ba079b3c24534652fa2b0af3f241d7037ee926b0e4d825bc491")],
+            [("ironfurnaces_foundry", "d3ae13497d63c364698c06cb61abfc310512857bbaadeb6dbeb4942881687819")],
             "Use the tested Foundry client")
     return dict(sdk=record["horizon"], source=record["mods"][0]["sha256"],
                 rejected=distribution(s, 4, False), partial=distribution(s, 12, True))

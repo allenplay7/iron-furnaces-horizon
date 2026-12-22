@@ -33,3 +33,5 @@ Clear stale generator output, Rainbow activity and factory activity after a mach
 - Added the Crystal Furnace waterlogged state for source water, bucket use and water retention when mined.
 
 - Reconcile saved furnace ownership with loaded blocks and release obsolete Rainbow chunk tickets without dropping live or unloaded locations.
+
+- Match Fabric furnace light level 14 and honor the server lightupdates setting independently of flame models.

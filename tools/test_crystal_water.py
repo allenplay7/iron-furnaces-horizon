@@ -19,11 +19,13 @@ def crystal(s):
 
     s.call("tp", 4.5, 200, 0.5)
     s.command("gamemode survival")
+    s.call("look", 0, 0)
     s.held(block)
     s.call("place", *pos)
     state("dry", False, False)
     s.setblock(pos, "minecraft:air")
     s.setblock(pos, "minecraft:water")
+    s.call("look", 0, 0)
     s.held(block)
     placed = s.call("place", *pos)
     require(placed["block_before"] == "minecraft:water[level=0]" and

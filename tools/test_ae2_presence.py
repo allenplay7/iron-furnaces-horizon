@@ -48,7 +48,7 @@ def run(args):
             and not args.run_dir.is_relative_to(args.resources), "Use a fresh separate directory")
     require(digest(args.ae2) == AE2_DIRECT_SHA and digest(args.foundry) == FOUNDRY_SHA,
             "Use the tested AE2 and Foundry archives")
-    build = verify(args.engine.parent, args.foundry, PIN, "server", "0.3.5-dev.9")
+    build = verify(args.engine.parent, args.foundry, PIN, "server", "0.3.5-dev.10")
     with zipfile.ZipFile(args.observer) as z:
         require(tomllib.loads(z.read("horizon-mod.toml").decode())["id"] == "if6_presence",
                 "Expected the isolated test observer")

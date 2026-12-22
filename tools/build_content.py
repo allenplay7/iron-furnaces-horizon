@@ -138,10 +138,13 @@ def block_definition(tier: str) -> dict:
     if tier == "million":
         state_properties["rainbow"] = {"type": "boolean"}
         default_state["rainbow"] = "false"
-    # The pinned registry checker predates the state_light declaration. The
-    # furnace template already supplies its lit-state emission, so leaving the
-    # override out keeps the package compatible with both checkers.
+    # Fabric Registration.furnaceBlockProperties emits 14. Keep lit for
+    # the model and sync the server's light suppression separately.
+    state_properties["light_mode"] = {"type": "enum", "values": ["legacy", "normal", "off"]}
+    default_state["light_mode"] = "legacy"
     return {"template": "minecraft:furnace", "properties": properties,
+            "state_light": {"properties": ["lit", "light_mode"],
+                            "values": {"true,legacy": 13, "true,normal": 14}, "default": 0},
             "state_properties": state_properties, "default_state": default_state}
 
 

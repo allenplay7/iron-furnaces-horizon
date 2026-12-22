@@ -662,6 +662,13 @@ def run(args):
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
+        if args.furnace_light:
+            from test_furnace_light import multiplayer
+            result["light"] = multiplayer(fixture, actor, peer)
+            mark("server_light_setting_reaches_both_clients")
+            result.update(status="passed", simultaneous_clients=2,
+                          classification="Offline server lighting, rendered actor and headless peer")
+            return
         if args.rainbow_owners:
             from test_rainbow_owners import exercise
             result["rainbow"] = exercise(fixture, actor, peer, mark)
@@ -1242,6 +1249,8 @@ if __name__ == "__main__":
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--verify-recipe-awards", action="store_true",
                     help="check recipe discovery for the winner and absence for the peer")
+    ap.add_argument("--furnace-light", action="store_true",
+                    help="measure the effect of a server light setting on both clients")
     ap.add_argument("--factory-auto-split", action="store_true",
                     help="test both rendered factory Auto Split buttons, distribution and restart")
     ap.add_argument("--contested-restart", action="store_true",
@@ -1277,6 +1286,9 @@ if __name__ == "__main__":
         ap.error("--wsl-distro requires a dedicated --engine export")
     if args.jei_generator and (not args.jei or args.jei_mode != "smelting" or args.contested_restart):
         ap.error("--jei-generator requires --jei with the default scenario")
+    if args.furnace_light and (args.jei or args.contested_restart or args.factory_auto_split
+                               or args.rainbow_owners or args.spectator_menu or args.require_gui_atlas):
+        ap.error("--furnace-light requires a standalone Foundry fixture without menu checks")
     if args.factory_auto_split and (args.jei or args.contested_restart):
         ap.error("--factory-auto-split requires the ordinary Foundry-only rendered fixture")
     if args.verify_recipe_awards and (args.jei or not args.contested_restart):

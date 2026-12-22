@@ -31,9 +31,10 @@ class ContentTests(unittest.TestCase):
             else:
                 self.assertNotIn("waterlogged", definition["state_properties"])
                 self.assertNotIn("waterlogged", definition["default_state"])
-            # The pinned registry checker supplies furnace light from the
-            # template and rejects the newer explicit state_light override.
-            self.assertNotIn("state_light", definition)
+            self.assertEqual(definition["state_properties"]["light_mode"], {"type": "enum", "values": ["legacy", "normal", "off"]})
+            self.assertEqual(definition["default_state"]["light_mode"], "legacy")
+            self.assertEqual(definition["state_light"], {
+                "properties": ["lit", "light_mode"], "values": {"true,legacy": 13, "true,normal": 14}, "default": 0})
             for name in ("type", "jovial"):
                 self.assertEqual(definition["state_properties"][name], {"type": "enum", "values": ["0", "1", "2"]})
                 self.assertEqual(definition["default_state"][name], "0")

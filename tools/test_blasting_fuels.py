@@ -1,4 +1,4 @@
-"""Verify every shipped blasting fuel against a standalone Foundry dev.9 server."""
+"""Verify every shipped blasting fuel against a standalone Foundry dev.10 server."""
 import argparse
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from check_native_build import digest, verify
 from smoke import require
 from test_dedicated import Dedicated, PIN
 
-PACKAGE = "45465226d7f2c9fb441991e396aaf4cf575431c0f73028167dfdab2daa75804a"
+PACKAGE = "4afaa6a617f84daca393276f3db3bc508994d3dffdd5a0d39d247c78cb29e4b0"
 # Fabric 26.3 generator_blasting recipes at e1fabfe, independent of the server and viewer.
 FUELS = {
     "amethyst_shard": 40000, "copper_ingot": 10000, "diamond": 500000,
@@ -25,7 +25,7 @@ def amounts(value):
 
 
 def verify_recipes(pack):
-    require(digest(pack) == PACKAGE, "Expected the exact dev.9 archive")
+    require(digest(pack) == PACKAGE, "Expected the exact dev.10 archive")
     with zipfile.ZipFile(pack) as archive:
         recipes = [json.loads(archive.read(f)) for f in archive.namelist()
                    if f.startswith("data/ironfurnaces/recipe/generator_blasting/") and f.endswith(".json")]
@@ -152,7 +152,7 @@ def exercise(s):
 
 def run(args):
     verify_recipes(args.package)
-    build = verify(args.engine.parent, args.package, PIN, "server", "0.3.5-dev.9")
+    build = verify(args.engine.parent, args.package, PIN, "server", "0.3.5-dev.10")
     require(not args.run_dir.exists() and not args.run_dir.is_relative_to(args.resources)
             and not args.run_dir.is_relative_to(args.engine.parent), "Use a new isolated run directory")
     server = Dedicated(args)

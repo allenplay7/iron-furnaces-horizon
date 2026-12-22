@@ -20,7 +20,7 @@ from test_dedicated import Dedicated, PIN, POS
 from test_hosted_client import provenance, sha256
 
 AE2_SHA = "c15a49f69ae91dd1e8e3af8da003b840c185ece246612734aef58855a56ca037"
-FOUNDRY_SHA = "45465226d7f2c9fb441991e396aaf4cf575431c0f73028167dfdab2daa75804a"
+FOUNDRY_SHA = "4afaa6a617f84daca393276f3db3bc508994d3dffdd5a0d39d247c78cb29e4b0"
 PRIOR_SHA = "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"
 AE2_DIRECT_SHA = "50dfb3d36969c7f63434b5cd040f20cfa98027ea6e8cb021536dd3fb566d2401"
 MODULE_SHA = "0385a66dcea37be57808690cfaad8b47d33433ccdd7e066a18d1d4256dc3b8ca1aaa78b526bfe305ff3a26b860d8852345218a4273b81622697a3b724daf8a93"
@@ -213,8 +213,8 @@ def run(args):
             "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
     mods = json.loads(args.engine.with_name("native-mods.json").read_text())["mods"]
-    expected = {"ironfurnaces_foundry": ("0.3.5-dev.9",
-                "cbf8c6e9b01f0ba079b3c24534652fa2b0af3f241d7037ee926b0e4d825bc491")}
+    expected = {"ironfurnaces_foundry": ("0.3.5-dev.10",
+                "d3ae13497d63c364698c06cb61abfc310512857bbaadeb6dbeb4942881687819")}
     if native:
         if foundry_sha == PRIOR_SHA:
             expected["ironfurnaces_foundry"] = ("0.3.5-dev.5",
@@ -281,9 +281,9 @@ def run(args):
             result["status"] = "passed"
             return
         if args.timing_only:
-            from stage_ae2_preview import EXPECTED, TIMING, TIMING9
+            from stage_ae2_preview import EXPECTED, TIMING, TIMING10
             from test_ae2_dispatch import compare_machines
-            timing = TIMING9 if foundry_sha == FOUNDRY_SHA else TIMING
+            timing = TIMING10 if foundry_sha == FOUNDRY_SHA else TIMING
             require(native in (EXPECTED, timing) or ae2_sha == AE2_DIRECT_SHA,
                     "Expected pinned control or timing build")
             result["fixture"] = ("Foundry timing consumer" if native == timing

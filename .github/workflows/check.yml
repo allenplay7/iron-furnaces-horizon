@@ -70,7 +70,7 @@ jobs:
             exit 1
           fi
       - name: Syntax-check disposable game test harnesses
-        run: python3 -m py_compile tools/smoke.py tools/test_blasting_fuels.py tools/test_blasting_pages.py tools/test_crystal_water.py tools/test_crystal_migration.py tools/test_wet_wall.py tools/test_rainbow_tickets.py tools/test_ticket_migration.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
+        run: python3 -m py_compile tools/smoke.py tools/test_blasting_fuels.py tools/test_blasting_pages.py tools/test_crystal_water.py tools/test_crystal_migration.py tools/test_wet_wall.py tools/test_rainbow_tickets.py tools/test_ticket_migration.py tools/test_furnace_light.py tools/test_light_migration.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
       - name: Test isolated Mojang input staging (offline unit tests)
         run: python3 tools/test_fetch_ci_minecraft.py
       - name: Reject missing or stopped WASM partners
@@ -146,7 +146,12 @@ jobs:
           python3 .build/dev8-source/tools/package_v3.py
           wet=.build/dev8-source/dist/ironfurnaces_foundry-0.3.5-dev.8.hmod
           python3 tools/check_ui_delta.py --water "$gen" "$wet"
-          python3 tools/check_ui_delta.py --tickets "$wet" dist/ironfurnaces_foundry-0.3.5-dev.9.hmod
+          mkdir -p .build/dev9-source
+          git archive 38037b3ed16758bceff6e93b07871ed64769744b -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev9-source
+          python3 .build/dev9-source/tools/package_v3.py
+          tickets=.build/dev9-source/dist/ironfurnaces_foundry-0.3.5-dev.9.hmod
+          python3 tools/check_ui_delta.py --tickets "$wet" "$tickets"
+          python3 tools/check_ui_delta.py --light "$tickets" dist/ironfurnaces_foundry-0.3.5-dev.10.hmod
           python3 tools/stage_legacy_bridge.py "$prior" .build/legacy-bridge
           echo '08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017  .build/legacy-bridge/legacy-bridge.hmod' | sha256sum -c -
       - name: Verify packaged registry dependency graph against the pinned Horizon source
@@ -163,7 +168,7 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.9.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.10.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
@@ -208,7 +213,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.5-dev.9.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.10.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -228,14 +233,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.9.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.9.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.10.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.10.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.5-dev.9.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.10.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.9.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.10.hmod.sha256
       - name: Record direct native linking status
         env:
           DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
@@ -245,14 +250,14 @@ jobs:
         if: steps.direct_native.outputs.result == 'passed'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.9-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.10-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
       - name: Save diagnostic source archive (not release-ready)
         if: steps.direct_native.outputs.result == 'unsupported'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.9-diagnostic-source-only
+          name: iron-furnaces-foundry-0.3.5-dev.10-diagnostic-source-only
           path: release-candidate/
           if-no-files-found: error
       - name: Enforce direct native build gate

@@ -214,7 +214,13 @@ pub fn tick(host: &mut dyn mod_api::ServerHost, pos: [i32; 3], e: &mut ModBlockE
         MachineMode::Generator => number(&e.nbt, "GenerationRate") > 0,
         MachineMode::Factory => run && number(&e.nbt, "FactoryActive") > 0,
     };
+    // A pre-dev.10 chunk stores level 13 and lacks light_mode. Its
+    // default legacy state must transition to a different emission so
+    // Horizon actually recalculates the light, even when lit stays true.
+    let light_mode = if config::light_updates() { "normal" } else { "off" };
     for (key, value) in [
+        // Keep the flame model independent of the server's light setting.
+        ("light_mode", light_mode.to_owned()),
         ("lit", if active { "true" } else { "false" }.to_owned()),
         ("type", e.data[34].to_string()),
         ("jovial", number(&e.nbt, "Skin").clamp(0, 2).to_string()),

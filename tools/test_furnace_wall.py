@@ -63,6 +63,10 @@ def wall(s, wet=False):
         state = verify(pos, tier, skin)
         require("lit=true" in state, (pos, state, s.slots(pos)))
     require(s.integer(first, "CookTime") == 1, "World advanced during the frame wait")
+    # ctl returns one hexadecimal digit per cell, x fastest then y.
+    # Check every tier and skin, including the wet Crystal row variants.
+    levels = s.call("light", 0, 200, 8, 12, 202, 8)["block"]
+    require(levels == "e" * len(cells), ("expected block light 14 throughout", levels))
     render("hot")
     s.sprint(56)
     s.stop()
@@ -77,6 +81,7 @@ def wall(s, wet=False):
         verify(pos, tier, skin)
         s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
     return dict(columns=[tier for tier, _, _ in TIERS], rows=["ordinary", "spooky", "xmas"],
+                hot_light=[int(v, 16) for v in levels],
                 waterlogged_crystals=3 if wet else 0,
                 saved_tick=57, ingots_at_180=39, ingots_at_500=39, screenshots=frames)
 
