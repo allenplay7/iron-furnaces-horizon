@@ -119,6 +119,11 @@ try {
         foreach ($machine in 'factory','generator','heater') {
             $base = Read-FoundryFrame "$machine-$scale-base" $scale
             $captures++
+            if ($machine -ne 'heater' -and
+                (-not $base.Contains($font, 'Auto In', 0x202020) -or
+                 -not $base.Contains($font, 'Auto Out', 0x202020))) {
+                throw "Missing I/O button text on $machine at scale $scale"
+            }
             foreach ($label in $labels[$machine]) {
                 if (-not $base.Contains($font, $label, 0x404040)) { throw "Missing $machine $scale label $label" }
                 $positive++
@@ -126,6 +131,10 @@ try {
             foreach ($part in $tips[$machine].Keys) {
                 $frame = Read-FoundryFrame "$machine-$scale-$part" $scale
                 $captures++
+                if ($scale -eq 3 -and $machine -eq 'factory' -and $part -in @('tab','augments') -and
+                    -not $frame.Contains($font, 'Jump with Space', 0x000000)) {
+                    throw "Missing movement tutorial during the $part regression test"
+                }
                 foreach ($line in $tips[$machine][$part]) {
                     if ($base.Contains($font, $line, 0xffffff)) { throw "Unexpected tooltip $line on $machine $scale base" }
                     if (-not $frame.Contains($font, $line, 0xffffff)) { throw "Missing $machine $scale $part tooltip $line" }
@@ -136,4 +145,4 @@ try {
     }
 } finally { $font.Dispose() }
 if ($captures -ne 39 -or $positive -ne 24 -or $lines -ne 36) { throw 'Incomplete frame set' }
-Write-Output "Verified $captures frames, $positive labels and $lines tooltip lines with absent-hover controls."
+Write-Output "Verified $captures frames, $positive labels, 12 I/O labels and $lines tooltip lines. Both scale 3 tab hints appeared with the tutorial visible."

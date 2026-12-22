@@ -4,23 +4,18 @@ import json
 
 from check_power_visual import CASES, click, main
 from smoke import require
+from test_rendered_settings import controls
 
 POS = (4, 200, 2)
-SOURCE = "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd"
+SOURCE = "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b"
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
-
-
-def prepare(s):
-    # The movement tutorial appears above the top-right tab tooltip on
-    # newly created profiles if tutorialStep is changed after joining.
-    (s.game_dir / "options.txt").write_text("tutorialStep:none\nchatVisibility:2\n", encoding="ascii")
 
 
 def menus(s):
     record = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require(record["horizon"] == PIN and record["target"] == "client" and
             [(m["id"], m["sha256"]) for m in record["mods"]] ==
-            [("ironfurnaces_foundry", SOURCE)], "Use the standalone dev.5 client")
+            [("ironfurnaces_foundry", SOURCE)], "Use the standalone dev.6 client")
     frames, scales = {}, {}
     s.command("tick freeze")
     s.call("close")
@@ -88,6 +83,15 @@ def menus(s):
         layout(positions)
         toggle(198, 29, "Side0", 3)
         toggle(198, 29, "Side0", 2, True)
+        # Exercise the new left edge of Auto Out and the gap between the
+        # buttons. An inactive click must leave *both* switches unchanged.
+        toggle(228, 67, "AutoOutput", 1)
+        toggle(203, 67, "AutoInput", 1)
+        click(s, 226, 67)
+        require([s.integer(POS, key) for key in ("AutoInput", "AutoOutput")] == [1, 1],
+                "A click in the gap changed the machine")
+        toggle(203, 67, "AutoInput", 0)
+        toggle(249, 67, "AutoOutput", 0)
         toggle(228, 154, "AutoSplit", 1)
         toggle(16, 63, "AutoSplit", 0)
         toggle(264, 97, "RedstoneMode", 4)
@@ -129,6 +133,9 @@ def menus(s):
         capture(f"heater-{scale}-receiver", origin, (88, 44))
     require(s.integer(POS, "energy") == 640000, "Heater charge changed")
     require(len(frames) == len(set(frames.values())) == 39, "Missing or duplicate frames")
+    s.call("close")
+    s.call("options-set", "guiScale", 3)
+    s.call("wait", 10)
     return dict(sdk=PIN, source=SOURCE, scales=scales, frames=frames,
                 factory=dict(cost=24000, outputs=6, remaining_inputs=18), generator=3200,
                 heater=640000, visual_review_required=True)
@@ -137,4 +144,5 @@ def menus(s):
 if __name__ == "__main__":
     CASES.clear()
     CASES["menus"] = menus
-    main(prepare=prepare)
+    CASES["settings"] = controls
+    main(keep_tutorial=True)

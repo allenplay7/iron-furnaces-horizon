@@ -944,12 +944,12 @@ jobs:
        github.ref == 'refs/heads/test/foundry-java-energy-direction-c666da0' ||
        github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' ||
        github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' ||
-       github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0') &&
+       github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      FOUNDRY_PACKAGE: ${{ github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.5.hmod' || 'ironfurnaces_foundry-0.3.5-dev.2.hmod' }}
+      FOUNDRY_PACKAGE: ${{ github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.6.hmod' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.5.hmod' || 'ironfurnaces_foundry-0.3.5-dev.2.hmod' }}
       HORIZON_PIN: c666da0ce8ba97d5542e9d321d40f9df10455e29
     steps:
       - name: Isolate launcher and test directories
@@ -1123,6 +1123,8 @@ jobs:
           expected=e3417f1d9eb1570b53e22ee170b2466a74bee36a132cc5154754accd2a508a04
           if [[ "$GITHUB_REF" == refs/heads/fix/foundry-mixed-split-c666da0 ]]; then
             expected=32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce
+          elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-tab-hints-c666da0 ]]; then
+            expected=9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c
           fi
           printf '%s  %s\n' "$expected" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
           python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
@@ -1165,7 +1167,7 @@ jobs:
           record="${records[0]}"
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
-            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' || github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')) && '--factory-auto-split' || '' }} \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' || github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')) && '--factory-auto-split' || '' }} \
               --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/rendered-menu-scenario"
@@ -1229,14 +1231,14 @@ jobs:
       # Core Foundry package and evidence are uploaded before these optional integration checks.
       # Never execute this locally retargeted third-party source on Flowberry.
       - uses: actions/checkout@v4
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         with:
           repository: HippedPainter68/hippeds-jei
           ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
           path: .build/jei-pinned
           persist-credentials: false
       - name: Compile paired JEI and exact Foundry on the signed SDK (not gameplay)
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         run: |
           set -euo pipefail
           test "$(git -C .build/jei-pinned rev-parse HEAD)" = 4b0f4bb48744a7b2d01286e5781efd938858490d
@@ -1318,7 +1320,7 @@ jobs:
           cp "${paired[0]}" "$TEST_ROOT/jei-evidence/client-native-mods.json"
           printf 'PAIRED_CLIENT=%s\n' "$(dirname "${paired[0]}")/horizon-client" >> "$GITHUB_ENV"
       - name: Verify ordinary furnace gameplay with both native mods loaded (not JEI lookup or transfer)
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -1327,7 +1329,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/paired-menu-scenario"
       - name: Verify actual JEI machine lookup and ingredient transfer
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -1336,7 +1338,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-transfer-scenario"
       - name: Verify actual JEI blasting lookup, rejection and transfer
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -1345,7 +1347,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-blasting-scenario"
       - name: Verify actual JEI smoking lookup, rejection and transfer
-        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         run: |
           set -euo pipefail
           test -n "$PAIRED_CLIENT"
@@ -1355,7 +1357,7 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/jei-smoking-scenario"
       - name: Save separate JEI compatibility evidence
-        if: always() && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0')
+        if: always() && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
         uses: actions/upload-artifact@v4
         with:
           name: foundry-jei-c666da0-compatibility-evidence
@@ -1410,3 +1412,44 @@ jobs:
             ${{ env.TEST_ROOT }}/ae2-ordinary/contention/results.json
             ${{ env.TEST_ROOT }}/ae2-timing/contention/results.json
           if-no-files-found: error
+
+      # Hosted-only differential reproduction for Flowberry's mixed-bank
+      # inventory ghost. Preserve every original dedicated/JEI gate.
+      - name: Compare integrated inventory synchronization with vanilla control
+        if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/test_inventory_sync.py
+          mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
+          # A paired JEI client now also exists. Select the original Foundry
+          # build by excluding the already recorded paired client path.
+          original=()
+          for record in "${records[@]}"; do
+            if [[ "$(dirname "$record")/horizon-client" != "$PAIRED_CLIENT" ]]; then
+              original+=("$record")
+            fi
+          done
+          test "${#original[@]}" -eq 1
+          record="${original[0]}"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          client="$(dirname "$record")/horizon-client"
+          failed=0
+          for case in stock foundry recipe_award; do
+            script=tools/test_inventory_sync.py
+            if [[ "$case" == recipe_award ]]; then script=tools/test_recipe_awards.py; fi
+            if ! LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+              python3 -u "$script" --game "$client" --ctl "$HORIZON_BASE/horizon-ctl" \
+              --resources "$TEST_ROOT/resources" --content "$TEST_ROOT/exact-package" \
+              --run-dir "$TEST_ROOT/inventory-sync-$case" --windowed --offscreen --only "$case"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Save integrated inventory synchronization evidence
+        if: always() && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0')
+        uses: actions/upload-artifact@v4
+        with:
+          name: integrated-inventory-sync-c666da0
+          path: |
+            ${{ env.TEST_ROOT }}/inventory-sync-*/results.json
+          if-no-files-found: warn

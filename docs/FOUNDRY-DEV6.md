@@ -1,0 +1,58 @@
+# Iron Furnaces Foundry 0.3.5-dev.6
+
+**Local preview for Minecraft 26.3 and Horizon Nightly 2026-12-20 (`c666da0`).** Tested on December 23, 2026, using a separate Windows launcher installation and generated worlds. No account, private save or public server was used.
+
+## Install in an isolated instance
+
+1. Select the December 20 Nightly in a new instance. Keep existing worlds backed up and closed.
+2. Put just `ironfurnaces_foundry-0.3.5-dev.6.hmod` in that instance's `horizon-native-mods` directory. Do not combine two Foundry versions or the other Iron Furnaces port. They share block names.
+3. Enable Foundry and build native mods. The launcher needs the matching SDK and prepared game resources. Only accept native code you trust. The tests used launcher 0.2.111.
+4. Try a fresh world. Hover **+** in the furnace to see **Augments** and select it to open the three augment slots. Hover **<** to see **Furnace** and select it to return.
+
+Do not open a legacy 0.3.2 save with this preview. It has a different project ID. No migration hook is included.
+
+## What changed since dev.5
+
+The two localized page hints now appear just below the button. They use the game's tooltip drawing API and leave the movement tutorial enabled. Auto Out is wider so its text clears the border. Each button uses one rectangle for drawing, hit testing and hints.
+
+Only five of the 584 package entries changed. The implementation change is confined to `src/ui.rs`. Three files record the version bump and the modification notice describes the work. Recipes, models, textures, machine logic, networking and saved state code match dev.5 byte for byte.
+
+## Offline evidence
+
+| Test | Result for dev.6 |
+| --- | --- |
+| First-run tutorial | Both tab names were readable with the tutorial visible at scale 3. The checker rejected the original obscured dev.5 capture and the separate dev.5 capture made with the tutorial disabled. |
+| Scales 1, 2 and 3 | 39 frames at 1280 × 720 with the standard English font. Verified 24 labels, 12 Auto In / Auto Out labels and 36 tooltip lines. Hover text was absent in the corresponding base images. |
+| Controls and slots | At each scale, 12 factory slots switched to three augment slots and back. Clicking the widened area of Auto Out worked. A click in the gap changed neither switch. A separate 31-click sequence matched the earlier settings values and reset all six sides. |
+| Energy | Six iron ingots cost 24,000 FE. The generator stored 3,200 FE after 80 ticks. The transmitter retained 640,000 FE. |
+| Inventory synchronization | One new world per control. A stock furnace with Foundry loaded and a Foundry iron furnace each produced stacks of eight iron ingots, eight gold ingots and one gold ingot. All six shift-clicks gave the same counts in the open client, closed client and authoritative inventory. Counts remained correct after settlement. |
+| Sparse inventory | Restoring a three-slot machine expanded it to 19 slots before extraction. One gold ingot and one XP arrived, with no duplicate after 320 ticks. The stale crafting ID did not unlock. |
+| Hopper interaction | In both the full and partially full inventory cases, one player and one hopper each took one of two gold ingots. Only the player unlocked the recipe and collected the two XP. The first pull occurred on the first world tick after the click. |
+| Windows launcher server | All 15 offline checks passed with two simultaneous clients on one computer. The player who took the output received one ingot. The peer received none. The server retained Auto Split and a 3+2 input distribution through restart and reconnect. With splitting disabled the two lanes stayed at 1+6 for 320 ticks. With splitting enabled, two occupied lanes also stayed at 1+6 for 20 idle ticks without power. |
+| Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, four partner-load checks, three guide checks and 11 hook targets passed. The suites overlap. |
+
+The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. These are local Windows results. The remote jobs and older packages have their own status.
+
+## Identity and verification
+
+| Component | Value |
+| --- | --- |
+| Horizon | `c666da0ce8ba97d5542e9d321d40f9df10455e29` |
+| Mixins | `4b21053b491513f3991272cca1898e39889de06c` |
+| Package SHA-256 | `9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c` |
+| Launcher source digest | `c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b` |
+| Isolated native client | `native-c666da0-3722737dc686` |
+
+Build the archive with `python tools/package_v3.py`. Run `python tools/check_ui_delta.py DEV5_ARCHIVE DEV6_ARCHIVE` to compare the two packages. The dev.5 baseline used local commit `98b00c493088c2cfeb829fc516908603b6182a43`.
+
+For the screen test, use `python tools/test_menu_scales.py --game CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV6 --run-dir NEW_DIRECTORY`. It renders offscreen. The test expects the normal first-run English tutorial. With PowerShell 7 on Windows, run `./tools/check_menu_scales.ps1 -Run NEW_DIRECTORY -Resources RESOURCES`. The extracted screen evidence works as the run directory.
+
+For the four separate integrated tests use the same five paths, always choosing a new run directory, and add `--windowed --offscreen`. Run `tools/test_inventory_sync.py` once with `--only stock` and once with `--only foundry`. Run `tools/test_recipe_awards.py --only recipe_award` and `tools/test_hopper_claims.py --only hopper_claims`.
+
+For local multiplayer, use the client installed by the isolated launcher's native build. Run `python tools/test_hosted_player_menu.py --launcher LAUNCHER --client CLIENT --ctl CONTROL --resources RESOURCES --run-dir NEW_DIRECTORY --offscreen --require-gui-atlas --factory-auto-split --accept-eula` after accepting the game EULA. The launcher starts the server. The test starts a rendered client and a headless peer with synthetic names, then reconnects them after a restart. This does not establish graphical Play, account authentication or independent-host compatibility.
+
+## Release limits
+
+The Windows launcher built and ran this exact package. The pinned direct SDK command `cargo horizon-mod build` still rejects native mixins. Its diagnostic archive passed `cargo horizon-mod check`. Direct linking remains a failed release gate. The hosted workflow changes were checked locally only. No remote workflow, merge, publication or registry submission was requested.
+
+Dev.5 remains available with its separate evidence for the seasonal wall, migrations, survival, dedicated Linux play and partner integrations. Keep those results tied to dev.5. Compiling the JEI adapter does not establish paired gameplay for dev.6. Unmodified AE2, the remaining external materials and independent release review are still outstanding. The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) covers those requirements.

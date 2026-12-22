@@ -1230,6 +1230,8 @@ if __name__ == "__main__":
     ap.add_argument("--contested-restart", action="store_true",
                     help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
+    ap.add_argument("--offscreen", action="store_true",
+                    help="render the interactive clients without opening visible windows")
     ap.add_argument("--accept-eula", action="store_true")
     ap.add_argument("--rainbow-owners", action="store_true",
                     help="check two-player Rainbow ownership, disconnect and reconnect")

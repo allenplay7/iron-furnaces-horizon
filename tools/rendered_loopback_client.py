@@ -31,7 +31,8 @@ class LoopbackClient:
         env["HORIZON_CONTROL"] = str(self.sock)
         address = f"127.0.0.1:{self.fixture.port}"
         display = [] if self.rendered else ["--headless"]
-        if self.rendered and (self.args.wsl_distro or getattr(self.args, "rainbow_owners", False)
+        if self.rendered and (self.args.wsl_distro or getattr(self.args, "offscreen", False)
+                              or getattr(self.args, "rainbow_owners", False)
                               or getattr(self.args, "spectator_menu", False)):
             display = ["--offscreen"]
         with self.log.open("w") as log:

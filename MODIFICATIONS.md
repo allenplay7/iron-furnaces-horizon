@@ -21,3 +21,7 @@ Adjusted mixed factory Auto Split scheduling using the Fabric 26.3 reference. On
 ## Foundry 0.3.5-dev.5
 
 Restore empty trailing inventory slots before the server opens a sparsely loaded machine. This keeps player inventory offsets aligned with the client even before the next machine tick.
+
+## Foundry 0.3.5-dev.6
+
+Draw the two localized page hints below the furnace tab to avoid the movement tutorial. Widen Auto Out to keep its label inside the button. Use shared rectangles for painting, hovering and clicking.

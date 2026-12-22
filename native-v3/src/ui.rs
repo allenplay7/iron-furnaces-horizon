@@ -3,6 +3,9 @@
 use crate::rules::Tier;
 use mod_api::{ClientHost, Compound, DrawContext, ModBlockEntityView, Tag};
 const HEATER: &str = "ironfurnaces:heater";
+const TAB: [f32; 4] = [161.0, 4.0, 11.0, 11.0];
+const AUTO_IN: [f32; 4] = [183.0, 60.0, 42.0, 15.0];
+const AUTO_OUT: [f32; 4] = [227.0, 60.0, 46.0, 15.0];
 const SETTINGS: [&str; 12] = [
     "Side0",
     "Side1",
@@ -404,7 +407,7 @@ pub fn draw(
         game,
         batch,
         origin,
-        [161.0, 4.0, 11.0, 11.0],
+        TAB,
         if augment { "<" } else { "+" },
         augment,
         0xff477e42,
@@ -436,7 +439,7 @@ pub fn draw(
         game,
         batch,
         origin,
-        [184.0, 60.0, 42.0, 15.0],
+        AUTO_IN,
         &tr(game, "gui.ironfurnaces.auto_in", "Auto In"),
         d(data, 28) != 0,
         0xff477e42,
@@ -445,7 +448,7 @@ pub fn draw(
         game,
         batch,
         origin,
-        [230.0, 60.0, 42.0, 15.0],
+        AUTO_OUT,
         &tr(game, "gui.ironfurnaces.auto_out", "Auto Out"),
         d(data, 29) != 0,
         0xff477e42,
@@ -549,19 +552,32 @@ pub fn draw(
         let left = x + 276.0 - batch.text_width(&label) - 6.0;
         text(game, batch, &label, left, y + 172.0, 0x404040);
     }
+    // The standard cursor-relative tooltip can sit under the movement
+    // tutorial. Anchor this hint just below the tab, clear of the item slots.
+    let [mx, my] = game.cursor();
+    if inside([mx - x, my - y], TAB) {
+        let hint = if augment {
+            tr(game, "tooltip.ironfurnaces.gui_open_furnace", "Furnace")
+        } else {
+            tr(game, "tooltip.ironfurnaces.gui_open_augments", "Augments")
+        };
+        // Horizon offsets the text by (+12, -12) from the supplied point.
+        let at = [x + TAB[0], y + TAB[1] + TAB[3] + 18.0];
+        let _ = batch.gui_tooltip(&[mod_api::Text::literal(&hint)], at);
+    }
 }
 
 pub fn click(block: &str, data: &[i32], at: [f32; 2], right: bool, button: &mut Option<i32>) {
     if !owns(block) || block == HEATER || button.is_some() {
         return;
     }
-    let found = if inside(at, [161.0, 4.0, 11.0, 11.0]) {
+    let found = if inside(at, TAB) {
         Some(0)
     } else if d(data, 4) == 1 && d(data, 32) == 0 && inside(at, [9.0, 56.0, 14.0, 14.0]) {
         Some(3)
-    } else if inside(at, [184.0, 60.0, 42.0, 15.0]) {
+    } else if inside(at, AUTO_IN) {
         Some(1)
-    } else if inside(at, [230.0, 60.0, 42.0, 15.0]) {
+    } else if inside(at, AUTO_OUT) {
         Some(2)
     } else if inside(at, [184.0, 147.0, 88.0, 15.0]) && d(data, 4) == 1 {
         Some(3)
@@ -608,21 +624,6 @@ pub fn tooltip(
         }
         return;
     }
-    if inside(at, [161.0, 4.0, 11.0, 11.0]) {
-        lines.push(tr(
-            game,
-            if d(data, 32) == 0 {
-                "tooltip.ironfurnaces.gui_open_augments"
-            } else {
-                "tooltip.ironfurnaces.gui_open_furnace"
-            },
-            if d(data, 32) == 0 {
-                "Augments"
-            } else {
-                "Furnace"
-            },
-        ));
-    }
     for side in 0..6 {
         if inside(at, side_rect(side)) {
             let mode = d(data, 22 + side).clamp(0, 4) as usize;
@@ -667,12 +668,12 @@ pub fn tooltip(
     }
     for (rect, key, fallback) in [
         (
-            [184.0, 60.0, 42.0, 15.0],
+            AUTO_IN,
             "tooltip.ironfurnaces.gui_auto_input",
             "Auto input",
         ),
         (
-            [230.0, 60.0, 42.0, 15.0],
+            AUTO_OUT,
             "tooltip.ironfurnaces.gui_auto_output",
             "Auto output",
         ),
