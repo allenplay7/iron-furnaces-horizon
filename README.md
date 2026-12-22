@@ -4,6 +4,8 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
+[Pack 11.1](docs/FOUNDRY-PACK11-1.md) keeps the same furnace mod and shortens JEI's transfer message. It includes steps to reproduce the change from pack 11 and test the generated wall, factory lanes and AE2 automation offline.
+
 The [0.3.2 migration test](docs/FOUNDRY-LEGACY-DEV11.md) used a generated furnace wall on the original November 18 server runtime. Keep personal legacy saves closed. Read the [Windows reload timings](docs/FOUNDRY-RELOADS-DEV11.md) before changing data packs during play.
 
 This source builds **0.3.5-dev.11** for the December 20 Nightly. The [standalone inventory update](docs/FOUNDRY-DEV11.md) shows furnace timings, batch sizes, upgrade routes, augment costs and remaining Rainbow Coal uses. It uses a clientbound message for server settings. For five mods, use [pack 11](docs/FOUNDRY-PACK11.md) with matching AE2 and JEI +foundry.11. See the [build and test steps](docs/FOUNDRY-PACK11-TESTS.md). Older pack 10.1 requires its original dev.10 furnace archive.

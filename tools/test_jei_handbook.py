@@ -5,6 +5,7 @@ import json
 from jei_handbook import pages
 from package_ae2_timing import SOURCE_SHA, VERSION
 import package_ae2_hints
+import package_transfer_notice
 from smoke import CASES, main, require
 
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
@@ -31,8 +32,11 @@ HINTS = dict(STOCK,
              ae2_horizon=(package_ae2_hints.VERSION, package_ae2_hints.SOURCE))
 
 
+NOTICE_PAIR = dict(HINTS, jei_hzn=(package_transfer_notice.VERSION, package_transfer_notice.SOURCE))
+
+
 def paired_sources(manifest, *, allow_timing=False):
-    allowed = (EXPECTED, DISPLAY, TIMING, STOCK, HINTS) if allow_timing else (EXPECTED, DISPLAY)
+    allowed = (EXPECTED, DISPLAY, TIMING, STOCK, HINTS, NOTICE_PAIR) if allow_timing else (EXPECTED, DISPLAY)
     pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
     require(manifest["target"] == "client" and not manifest["left_out"]
             and manifest["horizon"] == PIN

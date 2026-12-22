@@ -56,13 +56,15 @@ try {
 
 # Check the terminal's right bevel through the vertical span of the JEI
 # page button, then locate the button border and white arrow to its right.
+# The stock-sized AE2 terminal in pack 11 is 195 logical pixels wide.
+$edge = if ($case.sources.ae2_horizon[0] -eq '0.8.6-preview.8+foundry.11') { 930 } else { 958 }
 foreach ($key in 'silver-terminal','silver-withdrawn') {
     $bitmap = [System.Drawing.Bitmap]::new((Get-VerifiedCapture $key $case.frames.$key))
     try {
         if ($bitmap.Width -ne 1280 -or $bitmap.Height -ne 720) { throw 'Unexpected window size' }
         foreach ($y in 33..74) {
-            if ($bitmap.GetPixel(955,$y).Name -ne 'fff2f2f2' -or
-                $bitmap.GetPixel(958,$y).Name -ne 'ff413f54') { throw "Obscured terminal on $key" }
+            if ($bitmap.GetPixel(($edge - 3),$y).Name -ne 'fff2f2f2' -or
+                $bitmap.GetPixel($edge,$y).Name -ne 'ff413f54') { throw "Obscured terminal on $key" }
         }
         if ($bitmap.GetPixel(994,45).Name -ne 'ff000000' -or
             $bitmap.GetPixel(1018,45).Name -ne 'ffffffff') { throw "Missing page arrow on $key" }

@@ -124,6 +124,10 @@ jobs:
             tools/check_discovery.py tools/test_ae2_contention.py tools/test_spectator_menu.py \
             tools/test_menu_scales.py tools/test_inventory_sync.py tools/test_rendered_settings.py tools/test_hopper_claims.py \
             tools/test_jei_packaged_transfer.py tools/test_jei_custom_fuels.py \
+            tools/package_transfer_notice.py tools/package_five_mods.py tools/test_transfer_notice.py \
+            tools/test_pack_automation.py tools/test_factory_transfer.py tools/test_pack_crafting.py \
+            tools/test_pack_survival.py \
+            tools/test_launcher_reloads.py tools/test_pack_hints.py tools/test_stock_upgrade.py \
             tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py

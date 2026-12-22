@@ -7,13 +7,16 @@ from check_native_build import digest
 from package_ae2_timing import verify_libraries
 from smoke import CASES, main, require
 from test_ae2_processing_return import check_wasm_log
-from test_jei_handbook import DISPLAY, PIN, HINTS, STOCK, TIMING, paired_sources, prepare as options
+from test_jei_handbook import DISPLAY, PIN, HINTS, NOTICE_PAIR, STOCK, TIMING, paired_sources, prepare as options
 from test_jei_packaged_transfer import TRANSFER_COUNT, transfer
 from test_registry_partners import PARTNERS
 
 
+NATIVE_TRIOS = (TIMING, STOCK, HINTS, NOTICE_PAIR)
+
+
 def partners(sources):
-    keys = ("jade-factory", "silver") if sources in (TIMING, STOCK, HINTS) else ("jade-factory", "ae2", "silver")
+    keys = ("jade-factory", "silver") if sources in NATIVE_TRIOS else ("jade-factory", "ae2", "silver")
     return [PARTNERS[key] for key in keys]
 
 
@@ -64,10 +67,10 @@ def combined(s):
         frames[name] = digest(path)
 
     check_modules()
-    mark("three_native_libraries_and_two_partner_archives" if sources in (TIMING, STOCK, HINTS)
+    mark("three_native_libraries_and_two_partner_archives" if sources in NATIVE_TRIOS
          else "two_native_libraries_and_three_partner_archives")
     extra = {}
-    if sources in (DISPLAY, TIMING, STOCK, HINTS):
+    if sources in (DISPLAY, *NATIVE_TRIOS):
         for mode in ("blasting", "smoking"):
             extra[mode] = transfer(s, mode)
             require(len(extra[mode]["checks"]) == TRANSFER_COUNT, mode)

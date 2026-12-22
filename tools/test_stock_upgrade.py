@@ -11,7 +11,7 @@ from check_native_build import digest
 from check_ui_delta import HINTS as HINTS_SHA
 from smoke import Session, TIERS, WORLD, require
 from test_ae2_processing_return import FOUNDRY_SHA, check_wasm_log
-from test_combined_partners import PRODUCT, RAW, HINTS, STOCK, TIMING, prepare, validate
+from test_combined_partners import PRODUCT, RAW, HINTS, NOTICE_PAIR, STOCK, TIMING, prepare, validate
 from test_foundry_save_migration import world_snapshot
 
 
@@ -38,9 +38,12 @@ class Upgraded(Session):
 def run(args):
     root = args.run_dir
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
-    require(digest(args.foundry) == FOUNDRY_SHA, "Expected dev.10")
+    require(digest(args.foundry) == (HINTS_SHA if args.notice else FOUNDRY_SHA),
+            "Wrong Foundry package for this upgrade")
     old, new = TIMING, STOCK
-    if args.new_foundry:
+    if args.notice:
+        old, new = HINTS, NOTICE_PAIR
+    elif args.new_foundry:
         require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
         old, new = STOCK, HINTS
     root.mkdir(parents=True)
@@ -163,6 +166,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("old-client", "new-client", "foundry", "ctl", "resources", "partner", "run-dir"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--new-foundry", type=lambda p: Path(p).resolve(),
-                        help="supply dev.11 to test pack 10.1 to 11 instead of 10 to 10.1")
+    upgrade = parser.add_mutually_exclusive_group()
+    upgrade.add_argument("--new-foundry", type=lambda p: Path(p).resolve(),
+                         help="supply dev.11 to test pack 10.1 to 11 instead of 10 to 10.1")
+    upgrade.add_argument("--notice", action="store_true",
+                         help="test pack 11 to 11.1 with dev.11 on both sides")
     run(parser.parse_args())
