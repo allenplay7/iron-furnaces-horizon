@@ -1,5 +1,7 @@
 # Five-mod preview 11.2
 
+See [additional offline tests](FOUNDRY-112-OFFLINE.md) for the six conditional recipes and running the installed Windows game in dedicated mode.
+
 Use Horizon Nightly 2026-12-20 at `c666da0ce8ba97d5542e9d321d40f9df10455e29` for Minecraft Java 26.3. Follow the [previous preview instructions](FOUNDRY-PACK11-1.md) for the three native builds, Jade and Vast Ores. Use a fresh instance with the same five packages on both sides. Keep offline tests on loopback.
 
 The only new runtime change is in the JEI page row. The Iron Furnace leaves three columns for JEI at 1280 × 720 and GUI scale 3. The old arrows covered part of the page number. Each compact arrow now occupies ten logical pixels, leaving 34 pixels for the counter. With two columns, JEI shows the current page if it fits and hides the number if it would overlap the arrows. A single column has no page buttons. Scroll over the list to change pages. The click rectangles track the visible buttons. Wider panels retain the previous button dimensions.

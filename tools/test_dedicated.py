@@ -131,7 +131,7 @@ class Dedicated:
         self.reader.start()
         # Queue before the main loop to preserve exact paid ticks on restart.
         self.send("tick freeze")
-        self.wait(r"Done \(", timeout=300)
+        self.wait(r"Done \(", timeout=getattr(self.args, "server_start_timeout", 300))
         self.command("tick freeze")
         self.command("forceload add 4 2")
         deadline = time.monotonic() + 45

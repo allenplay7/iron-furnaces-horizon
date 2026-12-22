@@ -32,6 +32,13 @@ class LauncherFixture(Dedicated):
                 "--version", client.parent.name]
 
 
+class InstalledFixture(Dedicated):
+    """Start the selected native program in dedicated mode, without launcher staging."""
+
+    def server_command(self):
+        return [str(self.args.client), "--resources", str(self.args.resources), "--dedicated", "--nogui"]
+
+
 def run(args):
     mode = args.jei_mode
     ingredient, search, output, incompatible = {
@@ -63,7 +70,16 @@ def run(args):
     require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
     create_scratch(args.client_games, args.run_dir, args.resources)
     fixture_type = LauncherFixture if args.launcher else Dedicated
+    if args.installed_server:
+        require((args.client.parent / ".installed").is_file(), "Expected an installed Horizon build")
+        fixture_type = InstalledFixture
     fixture = fixture_type(args, fixture_client=True)
+    if args.server_tables:
+        create_scratch(args.server_tables, args.run_dir, args.resources)
+        overlay = fixture.world / ".horizon-cache" / "mod-content"
+        overlay.parent.mkdir()
+        overlay.symlink_to(args.server_tables, target_is_directory=True)
+        require(overlay.samefile(args.server_tables), "Could not isolate server resource tables")
     allowlist = [{"uuid": str(uuid.UUID(bytes=hashlib.md5(
         f"OfflinePlayer:{name}".encode(), usedforsecurity=False
     ).digest(), version=3)), "name": name} for name in (ACTOR, PEER)]
@@ -85,6 +101,9 @@ def run(args):
         if args.jei_world_fuels:
             expected = set(pair)
         require(set(result["native_sources"]) == expected, "Unexpected launcher mod set")
+    elif args.installed_server:
+        result.update(server_sha256=result["client_sha256"], native_version=args.client.parent.name,
+                      server_mode="installed client --dedicated --nogui")
     else:
         result["server_sha256"] = sha256(args.engine)
     if args.wsl_distro:
@@ -652,6 +671,8 @@ def run(args):
                     result["classification"] = "Offline WSL dedicated server and two rendered Windows survival clients"
                 elif args.launcher:
                     result["classification"] = "Offline launcher server and two rendered survival clients"
+                elif args.installed_server:
+                    result["classification"] = "Installed native build in dedicated mode and two rendered survival clients"
                 else:
                     result["classification"] = "Offline dedicated server and two rendered survival clients"
         if args.server_hints:
@@ -1278,6 +1299,12 @@ if __name__ == "__main__":
     server.add_argument("--engine", type=lambda path: Path(path).resolve())
     server.add_argument("--launcher", type=lambda path: Path(path).resolve(),
                         help="use launcher server with --client from an isolated launcher home")
+    server.add_argument("--installed-server", action="store_true",
+                        help="run the same installed native client in dedicated mode for a five-mod test")
+    ap.add_argument("--server-tables", type=lambda path: Path(path).resolve(),
+                    help="fresh scratch folder for dedicated resource tables (requires directory symlinks)")
+    ap.add_argument("--server-start-timeout", type=int, default=300,
+                    help="seconds to allow for dedicated server resource loading")
     for key in ("client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--verify-recipe-awards", action="store_true",
@@ -1316,6 +1343,16 @@ if __name__ == "__main__":
     args = ap.parse_args()
     if args.join_timeout is not None and args.join_timeout <= 0:
         ap.error("--join-timeout must be positive")
+    if args.server_start_timeout <= 0:
+        ap.error("--server-start-timeout must be positive")
+    if args.installed_server and not args.stack_partners:
+        ap.error("--installed-server requires --stack-partners with exact native source checks")
+    if args.server_tables and args.wsl_distro:
+        ap.error("--server-tables needs a local server")
+    if args.client_games and args.server_tables and (
+            args.server_tables.is_relative_to(args.client_games)
+            or args.client_games.is_relative_to(args.server_tables)):
+        ap.error("Use separate directories for --client-games and --server-tables")
     if args.spectator_menu and (args.jei or args.contested_restart or args.factory_auto_split or args.rainbow_owners):
         ap.error("--spectator-menu requires a standalone Foundry menu test")
     if args.jei_world_fuels and (not args.jei or args.jei_generator or args.jei_mode != "smelting"
@@ -1327,7 +1364,7 @@ if __name__ == "__main__":
         ap.error("--stack-partners needs --jei --jei-world-fuels")
     if args.viewer_replay and not args.jei_generator:
         ap.error("--viewer-replay requires --jei-generator")
-    if args.launcher and args.wsl_distro:
+    if not args.engine and args.wsl_distro:
         ap.error("--wsl-distro requires a dedicated --engine export")
     if args.jei_generator and (not args.jei or args.jei_mode != "smelting" or args.contested_restart):
         ap.error("--jei-generator requires --jei with the default scenario")
