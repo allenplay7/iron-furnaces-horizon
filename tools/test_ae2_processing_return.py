@@ -181,12 +181,20 @@ def same_product(s, mark):
 
 def run(args):
     require(PIN == "c666da0ce8ba97d5542e9d321d40f9df10455e29", "Unexpected target SDK")
+    foundry_sha = sha256(args.foundry)
+    timing_package = getattr(args, "ae2_timing_package", None)
+    if timing_package:
+        import package_ae2_timing as companion
+        companion.verify_pair(timing_package, args.engine)
+        require(foundry_sha == FOUNDRY_SHA, "Timing companion requires dev.10")
+        args.ae2_native_source_sha256 = companion.SOURCE_SHA
     native = args.ae2_native_source_sha256
     if native:
         require(not args.ae2_rebuilt_sha256, "Choose exactly one AE2 runtime")
         require(len(native) == 64 and all(c in "0123456789abcdef" for c in native),
                 "Invalid native source digest")
-        ae2_sha = module_sha = None
+        ae2_sha = companion.ARCHIVE_SHA if timing_package else None
+        module_sha = None
     else:
         ae2_sha = args.ae2_rebuilt_sha256 or AE2_SHA
         require(len(ae2_sha) == 64 and all(c in "0123456789abcdef" for c in ae2_sha),
@@ -208,7 +216,6 @@ def run(args):
                         "Rebuilt AE2 package targets the wrong SDK")
             else:
                 require(module_sha == MODULE_SHA, "Unexpected published AE2 WASM digest")
-    foundry_sha = sha256(args.foundry)
     require(foundry_sha == FOUNDRY_SHA or (native and foundry_sha == PRIOR_SHA),
             "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
@@ -219,7 +226,7 @@ def run(args):
         if foundry_sha == PRIOR_SHA:
             expected["ironfurnaces_foundry"] = ("0.3.5-dev.5",
                 "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd")
-        expected["ae2_horizon"] = ("0.8.6-preview.8", native)
+        expected["ae2_horizon"] = (companion.VERSION if timing_package else "0.8.6-preview.8", native)
     require(len(mods) == len(expected) and
             {m["id"]: (m["version"], m["sha256"]) for m in mods} == expected,
             "Unexpected native source or version")
@@ -274,6 +281,12 @@ def run(args):
             exercise(s, mark)
             result["status"] = "passed"
             return
+        if getattr(args, "component_lots", False):
+            from test_ae2_lots import lots
+            result["fixture"] = "ME import and precise export of custom-data stacks into a two-lane factory"
+            result["lots"] = lots(s, mark)
+            result["status"] = "passed"
+            return
         if args.factory_contention:
             from test_ae2_contention import factory_contention
             result["fixture"] = "three AE2 CPUs, two powered factory lanes and three blocked export destinations"
@@ -283,7 +296,8 @@ def run(args):
         if args.timing_only:
             from stage_ae2_preview import EXPECTED, TIMING, TIMING10
             from test_ae2_dispatch import compare_machines
-            timing = TIMING10 if foundry_sha == FOUNDRY_SHA else TIMING
+            timing = (companion.SOURCE_SHA if timing_package else
+                      TIMING10 if foundry_sha == FOUNDRY_SHA else TIMING)
             require(native in (EXPECTED, timing) or ae2_sha == AE2_DIRECT_SHA,
                     "Expected pinned control or timing build")
             result["fixture"] = ("Foundry timing consumer" if native == timing
@@ -857,6 +871,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     runtime = ap.add_mutually_exclusive_group(required=True)
     runtime.add_argument("--ae2", type=lambda p: Path(p).resolve())
+    runtime.add_argument("--ae2-timing-package", type=lambda p: Path(p).resolve())
     runtime.add_argument("--ae2-native-source-sha256", help="Expected launcher digest for a paired native build")
     for key in ("engine", "resources", "run-dir", "foundry"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
@@ -867,6 +882,8 @@ if __name__ == "__main__":
                           help="compare one and five coal across a long idle period")
     scenario.add_argument("--provider-ports", action="store_true",
                           help="check the individual item and energy providers with real neighbors")
+    scenario.add_argument("--component-lots", action="store_true",
+                          help="follow marked raw iron through both buses and a factory")
     scenario.add_argument("--factory-contention", action="store_true",
                           help="test three identical requests through two lanes and full chests")
     scenario.add_argument("--same-product-only", action="store_true", help="two requests for the same product")

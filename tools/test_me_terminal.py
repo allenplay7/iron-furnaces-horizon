@@ -41,13 +41,24 @@ def finish(server, client, peer, wasm_clients, result):
 
 
 def run(args):
+    timing_package = getattr(args, "ae2_timing_package", None)
+    if timing_package:
+        import package_ae2_timing as companion
+        for binary in (args.client, args.engine):
+            companion.verify_pair(timing_package, binary)
+        args.native_pair = True
     archive_sha = None if args.native_pair else sha256(args.ae2)
     direct = archive_sha == AE2_DIRECT_SHA
     paired = args.native_pair or direct
     if args.encode_pattern and not paired:
         raise ValueError("Pattern encoding requires a paired preview.8 fixture")
     partner = None
-    if args.native_pair:
+    if timing_package:
+        archive_sha = companion.ARCHIVE_SHA
+        foundry, partner = companion.FOUNDRY_SOURCE, companion.SOURCE_SHA
+        expected = [("ae2_horizon", companion.VERSION, partner),
+                    ("ironfurnaces_foundry", companion.FOUNDRY, foundry)]
+    elif args.native_pair:
         foundry = "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd"
         partner = "440f85bc8781914595ba45b9d3b3e6f66a8ed3a57da48f00e9c73d8b62d66d19"
         expected = [("ae2_horizon", "0.8.6-preview.8", partner),
@@ -81,6 +92,16 @@ def run(args):
                   ae2_native_source_sha256=partner, checks=[], status="incomplete")
     mark = result["checks"].append
 
+    def capture(client, name):
+        if not timing_package:
+            return
+        # The initial offline-server chat warning fades after joining.
+        time.sleep(5)
+        client.ctl("wait", "8")
+        path = args.run_dir / (name + ".png")
+        client.ctl("screenshot", str(path))
+        result.setdefault("screens", {})[path.name] = sha256(path)
+
     def install(directory):
         if args.native_pair:
             return
@@ -91,6 +112,10 @@ def run(args):
 
     def connect(c):
         install(c.directory)
+        if timing_package:
+            # Keep test commands and first-run tutorial toasts off the artifact.
+            (c.directory / "options.txt").write_text(
+                "tutorialStep:none\nchatVisibility:2\nguiScale:2\n", encoding="ascii")
         s.command("tick unfreeze")
         c.start()
         c.until(lambda state: bool(state.get("server") and state.get("player")))
@@ -143,7 +168,7 @@ def run(args):
         s.start()
         if args.encode_pattern:
             from test_pattern_encoding import encode_and_process
-            encode_and_process(s, c, connect, open_at, mark)
+            encode_and_process(s, c, connect, open_at, mark, capture)
             result["status"] = "passed"
             return
         s.seed("iron", 1)
@@ -214,6 +239,7 @@ def run(args):
             open_at(peer, 8)
             clients.append(peer)
         stored(True)
+        capture(c, "terminal-withdrawal")
         result["withdrawal_tick"] = s.game_time()
         energy = s.number("data get block 6 200 2", r"\benergy: (\d+)")
         result["withdrawal_fe"] = energy
@@ -257,7 +283,9 @@ if __name__ == "__main__":
     runtime.add_argument("--native-pair", action="store_true", help="test preview.8 with two offline players")
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    ap.add_argument("--wsl-distro", required=True)
+    runtime.add_argument("--ae2-timing-package", type=lambda p: Path(p).resolve())
+    ap.add_argument("--wsl-distro")
+    ap.add_argument("--offscreen", action="store_true")
     ap.add_argument("--accept-eula", action="store_true", required=True)
     ap.add_argument("--encode-pattern", action="store_true")
     args = ap.parse_args()

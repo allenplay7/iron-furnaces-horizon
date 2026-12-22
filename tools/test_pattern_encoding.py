@@ -5,7 +5,7 @@ from test_ae2_processing_return import CPU, DRIVE, PROVIDER, KEY
 from test_dedicated import POS
 
 
-def encode_and_process(s, c, connect, open_at, mark):
+def encode_and_process(s, c, connect, open_at, mark, capture=None):
     terminal = "6 200 1"
 
     def expect(condition):
@@ -66,6 +66,8 @@ def encode_and_process(s, c, connect, open_at, mark):
     expect(f'if data block {terminal} Items[{{Slot:1b,id:"ae2:processing_pattern",count:1}}]')
     expect(f"unless data block {terminal} Items[{{Slot:0b}}]")
     mark("processing_ghost_inputs_and_output_encoded")
+    if capture:
+        capture(c, "encoded-pattern")
     c.ctl("click-slot", find("ae2:processing_pattern", False), "shift")
     find("ae2:processing_pattern")
     expect(f'if data entity {c.name} Inventory[{{id:"ae2:processing_pattern",count:1}}]')
