@@ -46,8 +46,17 @@ def wall(s):
     s.call("key", "f1", "tap")
     render("cold")
     s.sprint(1)
+    # A completed server sprint does not mean that the rendered client has
+    # received its block updates yet. Check the first copper recipe on the
+    # server, then let client frames advance while game time stays frozen.
+    first = cells[0][0]
+    progress = s.integer(first, "CookTime")
+    require(progress == 1, ("first copper tick", progress, s.slots(first)))
+    s.call("wait", 10)
     for pos, tier, skin in cells:
-        require("lit=true" in verify(pos, tier, skin), pos)
+        state = verify(pos, tier, skin)
+        require("lit=true" in state, (pos, state, s.slots(pos)))
+    require(s.integer(first, "CookTime") == 1, "World advanced during the frame wait")
     render("hot")
     s.sprint(56)
     s.stop()

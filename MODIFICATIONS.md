@@ -25,3 +25,7 @@ Restore empty trailing inventory slots before the server opens a sparsely loaded
 ## Foundry 0.3.5-dev.6
 
 Draw the two localized page hints below the furnace tab to avoid the movement tutorial. Widen Auto Out to keep its label inside the button. Use shared rectangles for painting, hovering and clicking.
+
+## Foundry 0.3.5-dev.7
+
+Clear stale generator output, Rainbow activity and factory activity after a machine changes mode. Repair stale indicators in loaded worlds on the next machine tick. Preserve stored energy.

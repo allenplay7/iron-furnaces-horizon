@@ -6,6 +6,7 @@ import zipfile
 
 PRIOR = "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"
 CURRENT = "9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c"
+GENERATION = "0370d0e343f6fe909ea7b9f8a65fb52d4a76ecc756bdf3f54c30c87b23334ee4"
 VERSION_FILES = {"Cargo.toml", "horizon-mod.toml", "Cargo.lock"}
 NOTICE = "NOTICE-MODIFICATIONS.md"
 
@@ -19,14 +20,16 @@ def files(path, expected):
         return {name: archive.read(name) for name in archive.namelist()}
 
 
-def compare(prior, current):
+def compare(prior, current, *, generation=False):
     if prior.keys() != current.keys():
         raise ValueError("Package file list changed")
     updates = {key for key in prior if prior[key] != current[key]}
-    if updates != VERSION_FILES | {NOTICE, "src/ui.rs"}:
+    implementation = "src/runtime.rs" if generation else "src/ui.rs"
+    if updates != VERSION_FILES | {NOTICE, implementation}:
         raise ValueError(f"Unexpected changes: {sorted(updates)}")
+    old, new = (b"0.3.5-dev.6", b"0.3.5-dev.7") if generation else (b"0.3.5-dev.5", b"0.3.5-dev.6")
     for key in VERSION_FILES:
-        if prior[key].replace(b"0.3.5-dev.5", b"0.3.5-dev.6", 1) != current[key]:
+        if prior[key].replace(old, new, 1) != current[key]:
             raise ValueError(f"Unexpected manifest change in {key}")
     if not current[NOTICE].startswith(prior[NOTICE]):
         raise ValueError("Missing earlier modification credits")
@@ -37,5 +40,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prior", type=Path)
     parser.add_argument("current", type=Path)
+    parser.add_argument("--generation", action="store_true", help="check the dev.6 to dev.7 runtime fix")
     args = parser.parse_args()
-    print("Changed files:", ", ".join(compare(files(args.prior, PRIOR), files(args.current, CURRENT))))
+    old, new = (CURRENT, GENERATION) if args.generation else (PRIOR, CURRENT)
+    print("Changed files:", ", ".join(compare(files(args.prior, old), files(args.current, new),
+                                               generation=args.generation)))

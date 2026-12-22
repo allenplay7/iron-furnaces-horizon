@@ -1,6 +1,6 @@
 # Foundry 0.3.4 parity and evidence
 
-This page records the published 0.3.4 baseline. For the current local candidate, see [dev.6 gameplay checks](FOUNDRY-DEV6.md#offline-evidence), [compatible test packages](FOUNDRY-DEV6.md#optional-mods-in-the-same-world) and [remaining release limits](FOUNDRY-DEV6.md#release-limits). Results on the December 20 Nightly apply to that exact build.
+This page records the published 0.3.4 baseline. The current local candidate has separate [dev.7 gameplay and migration results](FOUNDRY-DEV7.md). The [dev.6 gameplay checks](FOUNDRY-DEV6.md#offline-evidence) and [compatible test packages](FOUNDRY-DEV6.md#optional-mods-in-the-same-world) record the preceding build. Results on the December 20 Nightly apply to that exact build.
 
 This audit covers the experimental [published archive](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.4) at [995647e](https://github.com/allenplay7/iron-furnaces-horizon/tree/995647e75309a120018efa79efe939460aa51c56). The [content tables](FOUNDRY-CONTENT.md) enumerate the 14 blocks, 29 other items, 58 shipped recipes and configuration options. A successful fixture covers only the behavior named. No completion percentage or approved exclusions are implied.
 

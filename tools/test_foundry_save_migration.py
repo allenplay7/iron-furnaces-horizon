@@ -1,4 +1,4 @@
-"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.6.
+"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.7.
 
 Build each native server export from its corresponding verified archive using
 the official signed SDK and matching prepared Minecraft 26.3 resources before
@@ -32,9 +32,11 @@ BASELINES = {
               "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"),
     "0.3.5-dev.5": ("ironfurnaces_foundry", "c666da0ce8ba97d5542e9d321d40f9df10455e29",
                     "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"),
+    "0.3.5-dev.6": ("ironfurnaces_foundry", "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+                    "9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c"),
 }
 NEW_PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
-NEW_PACKAGE = "9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c"
+NEW_PACKAGE = "0370d0e343f6fe909ea7b9f8a65fb52d4a76ecc756bdf3f54c30c87b23334ee4"
 ORDINARY = "10 200 2"
 WET_SPONGE = "12 200 2"
 BLOCKED = "11 200 2"
@@ -429,7 +431,7 @@ def main():
     receipt = {
         "classification": "dedicated gameplay, copied disposable old-release save, no clients",
         "old": provenance(args.old_engine, args.old_resources, args.old_package, old_pin, old_package, args.from_version, project),
-        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.6"),
+        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.7"),
         "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
     }
     if args.legacy_rehearsal:
