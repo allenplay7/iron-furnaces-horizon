@@ -32,6 +32,7 @@ python tools/test_factory_transfer.py --game CLIENT111 --ctl CTL --resources RES
 python tools/test_factory_transfer.py --game CLIENT111 --ctl CTL --resources RESOURCES --content EXTRACTED_DEV11 --partner PARTNERS --windowed --offscreen --only silver --run-dir SILVER_FACTORY
 python tools/test_pack_crafting.py --game CLIENT111 --ctl CTL --resources RESOURCES --content EXTRACTED_DEV11 --partner PARTNERS --windowed --offscreen --run-dir CRAFTS
 python tools/test_pack_survival.py --game CLIENT111 --ctl CTL --resources RESOURCES --content EXTRACTED_DEV11 --partner PARTNERS --windowed --offscreen --run-dir SURVIVAL
+python tools/test_pack_drops.py --game CLIENT111 --ctl CTL --resources RESOURCES --content EXTRACTED_DEV11 --partner PARTNERS --windowed --offscreen --run-dir DROPS
 python tools/test_stock_upgrade.py --old-client CLIENT11 --new-client CLIENT111 --foundry DEV11_HMOD --ctl CTL --resources RESOURCES --partner PARTNERS --notice --run-dir UPGRADE
 ```
 
