@@ -1,5 +1,6 @@
-"""Check a stopped five-mod save copy when both optional native menus change."""
+"""Check a stopped five-mod save copy after a native pack upgrade."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -7,9 +8,10 @@ from types import SimpleNamespace
 import zipfile
 
 from check_native_build import digest
+from check_ui_delta import HINTS as HINTS_SHA
 from smoke import Session, TIERS, WORLD, require
 from test_ae2_processing_return import FOUNDRY_SHA, check_wasm_log
-from test_combined_partners import PRODUCT, RAW, STOCK, TIMING, prepare, validate
+from test_combined_partners import PRODUCT, RAW, HINTS, STOCK, TIMING, prepare, validate
 from test_foundry_save_migration import world_snapshot
 
 
@@ -22,9 +24,10 @@ class Upgraded(Session):
             print("Upgrade prompt", self.prompt, flush=True)
             require(self.prompt["mode"] == "missing-mods" and self.prompt["folder"] == WORLD, self.prompt)
             missing = self.prompt["missing"]
-            require(len(missing) == 2 and {m["mod"] for m in missing} == {"ae2_horizon", "jei_hzn"}, missing)
+            require(len(missing) == len(self.changed) and {m["mod"] for m in missing} == set(self.changed),
+                    missing)
             for issue in missing:
-                require(issue["saved_version"] == TIMING[issue["mod"]][0] and not issue["blocks"], issue)
+                require(issue["saved_version"] == self.changed[issue["mod"]] and not issue["blocks"], issue)
             buttons = super().call("ui")["widgets"]
             backup, = [w["id"] for w in buttons if w.get("label") == "Back Up and Open"]
             super().call("screenshot", str(self.run.parent / "pack-upgrade.png"))
@@ -36,20 +39,25 @@ def run(args):
     root = args.run_dir
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
     require(digest(args.foundry) == FOUNDRY_SHA, "Expected dev.10")
+    old, new = TIMING, STOCK
+    if args.new_foundry:
+        require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
+        old, new = STOCK, HINTS
     root.mkdir(parents=True)
-    content = root / "content"
-    with zipfile.ZipFile(args.foundry) as z:
-        z.extractall(content)
 
-    def make(game, cls, label, expected):
+    def make(game, cls, label, expected, package):
+        content = root / ("content-" + label)
+        with zipfile.ZipFile(package) as z:
+            z.extractall(content)
         s = cls(SimpleNamespace(game=game, resources=args.resources, ctl=args.ctl, partner=args.partner,
                                 run_dir=root / label, windowed=True, offscreen=True, content=content))
         prepare(s)
         require(validate(s) == expected, label)
         return s
 
-    previous = make(args.old_client, Session, "previous", TIMING)
-    updated = make(args.new_client, Upgraded, "updated", STOCK)
+    previous = make(args.old_client, Session, "previous", old, args.foundry)
+    updated = make(args.new_client, Upgraded, "updated", new, args.new_foundry or args.foundry)
+    updated.changed = {key: version for key, (version, _) in old.items() if new[key] != old[key]}
     wall = {tier: (x, 200, 6) for x, (tier, _, _) in enumerate(TIERS, 1)}
 
     def check(s, stored):
@@ -128,9 +136,24 @@ def run(args):
     require(world_snapshot(original) == snapshot, "The original save changed")
     backup, = (updated.game_dir / "backups").glob("*.zip")
     with zipfile.ZipFile(backup) as z:
-        require(z.testzip() is None and any(key.endswith("/level.dat") for key in z.namelist()), "Backup corrupt")
+        require(z.testzip() is None, "Backup corrupt")
+        level, = [key for key in z.namelist() if key.endswith("/level.dat")]
+        prefix = level[:-len("level.dat")]
+        archived = {}
+        for entry in z.infolist():
+            if entry.is_dir():
+                continue
+            require(entry.filename.startswith(prefix), "Unexpected backup path")
+            key = entry.filename[len(prefix):]
+            require(key not in archived, "Repeated backup entry")
+            with z.open(entry) as source:
+                archived[key] = hashlib.file_digest(source, "sha256").hexdigest()
+        expected = {k: v for k, v in snapshot.items() if k != "session.lock"}
+        restored = {k: v for k, v in archived.items() if k != "session.lock"}
+        require(restored == expected, ("Backup changed world files", set(expected) ^ set(restored),
+                                        [k for k in expected if k in restored and expected[k] != restored[k]]))
     result = dict(status="passed", original_files=len(snapshot), original_unchanged=True, backup_verified=True,
-                  old_sources=TIMING, new_sources=STOCK, tiers=list(wall), prompt=updated.prompt,
+                  verified_backup_files=len(restored), old_sources=old, new_sources=new, tiers=list(wall), prompt=updated.prompt,
                   verified_after_restart_ticks=320, final_cell=0, final_player=1,
                   frames={f.name: digest(f) for f in root.glob("*.png")})
     (root / "results.json").write_text(json.dumps(result, indent=2), encoding="utf8")
@@ -140,4 +163,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("old-client", "new-client", "foundry", "ctl", "resources", "partner", "run-dir"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--new-foundry", type=lambda p: Path(p).resolve(),
+                        help="supply dev.11 to test pack 10.1 to 11 instead of 10 to 10.1")
     run(parser.parse_args())

@@ -4,6 +4,7 @@ import json
 
 from jei_handbook import pages
 from package_ae2_timing import SOURCE_SHA, VERSION
+import package_ae2_hints
 from smoke import CASES, main, require
 
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
@@ -24,13 +25,19 @@ STOCK = dict(DISPLAY,
              jei_hzn=("0.10.12+foundry.10.1", "d818c54ab848832b05581e7ce453bb9f2c49be9826c7095260e97db0245389df"))
 
 
+HINTS = dict(STOCK,
+             ironfurnaces_foundry=("0.3.5-dev.11", "5815c0d457b3e2fc9c37bd64f4a40d4fc5afe43da75803441967b0986b0544f2"),
+             jei_hzn=(package_ae2_hints.JEI_VERSION, package_ae2_hints.JEI_SOURCE),
+             ae2_horizon=(package_ae2_hints.VERSION, package_ae2_hints.SOURCE))
+
+
 def paired_sources(manifest, *, allow_timing=False):
-    allowed = (EXPECTED, DISPLAY, TIMING, STOCK) if allow_timing else (EXPECTED, DISPLAY)
+    allowed = (EXPECTED, DISPLAY, TIMING, STOCK, HINTS) if allow_timing else (EXPECTED, DISPLAY)
     pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
     require(manifest["target"] == "client" and not manifest["left_out"]
             and manifest["horizon"] == PIN
             and len(manifest["mods"]) == len(pair) and pair in allowed,
-            "Use dev.10 with an exact supported set of JEI and optional AE2 archives")
+            "Use an exact supported set of JEI and optional AE2 archives")
     return pair
 
 

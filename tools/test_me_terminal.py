@@ -46,12 +46,15 @@ def run(args):
     if stock_package:
         from package_stock_terminal import STOCK_ARCHIVE
         from package_ae2_timing import verify_libraries
-        from test_jei_handbook import STOCK
-        require(sha256(stock_package) == STOCK_ARCHIVE, "Unexpected AE2 stock archive")
+        from test_jei_handbook import STOCK, HINTS
+        from package_ae2_hints import ARCHIVE as HINTS_ARCHIVE
+        package_hash = sha256(stock_package)
+        trio = {STOCK_ARCHIVE: STOCK, HINTS_ARCHIVE: HINTS}.get(package_hash)
+        require(trio is not None, "Unexpected AE2 stock archive")
         for binary in (args.client, args.engine):
             record = json.loads(binary.with_name("native-mods.json").read_bytes())
             require(not record["left_out"], "Launcher omitted a native mod")
-            verify_libraries(record, binary, STOCK)
+            verify_libraries(record, binary, trio)
         args.native_pair = True
     elif timing_package:
         import package_ae2_timing as companion
@@ -65,10 +68,10 @@ def run(args):
         raise ValueError("Pattern encoding requires a paired preview.8 fixture")
     partner = None
     if stock_package:
-        archive_sha = STOCK_ARCHIVE
-        foundry = STOCK["ironfurnaces_foundry"][1]
-        partner = STOCK["ae2_horizon"][1]
-        expected = sorted((name, *identity) for name, identity in STOCK.items())
+        archive_sha = package_hash
+        foundry = trio["ironfurnaces_foundry"][1]
+        partner = trio["ae2_horizon"][1]
+        expected = sorted((name, *identity) for name, identity in trio.items())
     elif timing_package:
         archive_sha = companion.ARCHIVE_SHA
         foundry, partner = companion.FOUNDRY_SOURCE, companion.SOURCE_SHA

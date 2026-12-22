@@ -6,12 +6,12 @@ import time
 from check_native_build import digest
 from smoke import require
 from test_ae2_processing_return import check_wasm_log
-from test_combined_partners import PRODUCT, RAW, STOCK, TIMING, partners
+from test_combined_partners import PRODUCT, RAW, HINTS, STOCK, TIMING, partners
 from test_dedicated import POS
 
 
 def install(folder, sources, server, clients):
-    require(sources in (TIMING, STOCK), "Use the exact three native builds")
+    require(sources in (TIMING, STOCK, HINTS), "Use the exact three native builds")
     packs = partners(sources)
     for directory in (server.world, *(c.directory for c in clients)):
         mods = directory / "horizon-mods"

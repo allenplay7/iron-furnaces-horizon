@@ -1,14 +1,14 @@
 """Exercise storage terminals and an ordinary chest in the same rendered world."""
 from check_native_build import digest
 from smoke import CASES, require, main
-from test_combined_partners import STOCK, prepare, validate
+from test_combined_partners import HINTS, STOCK, prepare, validate
 
 ITEM = "minecraft:iron_ingot"
 CELL = "data get block 6 200 2 Items"
 
 
 def run(s):
-    require(validate(s) == STOCK, "Expected the stock-menu trio")
+    require(validate(s) in (STOCK, HINTS), "Expected the stock-menu trio")
     frames = {}
     checks = []
 
