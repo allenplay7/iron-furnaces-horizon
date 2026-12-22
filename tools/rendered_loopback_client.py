@@ -17,9 +17,13 @@ class LoopbackClient:
         self.fixture = fixture
         self.name = name
         self.rendered = rendered
-        self.directory = args.run_dir / ("client" + suffix)
+        games = getattr(args, "client_games", None)
+        self.directory = (games or args.run_dir) / ("client" + suffix)
         self.directory.mkdir()
-        self.sock = self.directory / "ctl.sock"
+        # Keep the control endpoint beside the logs when only client files
+        # are placed on a separate volume. The server owns the world lock.
+        self.sock = (args.run_dir / ("client" + suffix + "-ctl.sock")
+                     if games else self.directory / "ctl.sock")
         self._socket_dir = None
         self.log = args.run_dir / ("client" + suffix + ".log")
         self.process = None
@@ -64,8 +68,8 @@ class LoopbackClient:
         require(not answer.get("error"), answer)
         return answer
 
-    def until(self, predicate):
-        end = time.monotonic() + (360 if self.args.wsl_distro else 120)
+    def until(self, predicate, *, timeout=None):
+        end = time.monotonic() + (timeout if timeout is not None else (360 if self.args.wsl_distro else 120))
         last = None
         while time.monotonic() < end:
             require(self.process.poll() is None,

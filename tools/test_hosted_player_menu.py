@@ -13,7 +13,7 @@ from pathlib import Path
 import time
 import uuid
 
-from smoke import require
+from smoke import create_scratch, require
 from test_dedicated import Dedicated, PIN, POS
 from test_hosted_client import provenance, sha256
 from rendered_loopback_client import LoopbackClient
@@ -61,6 +61,7 @@ def run(args):
             verify_libraries(server, args.engine, pair)
     require(not args.run_dir.exists(), "Expected a fresh run directory")
     require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
+    create_scratch(args.client_games, args.run_dir, args.resources)
     fixture_type = LauncherFixture if args.launcher else Dedicated
     fixture = fixture_type(args, fixture_client=True)
     allowlist = [{"uuid": str(uuid.UUID(bytes=hashlib.md5(
@@ -647,9 +648,12 @@ def run(args):
                 from hosted_silver import install, race, verify_sessions
                 (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
                 result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
-                result["classification"] = ("Offline launcher server and two rendered survival clients"
-                                            if args.launcher else
-                                            "Offline dedicated server and two rendered survival clients")
+                if args.wsl_distro:
+                    result["classification"] = "Offline WSL dedicated server and two rendered Windows survival clients"
+                elif args.launcher:
+                    result["classification"] = "Offline launcher server and two rendered survival clients"
+                else:
+                    result["classification"] = "Offline dedicated server and two rendered survival clients"
         if args.server_hints:
             config = fixture.world / "config/ironfurnaces_foundry.json"
             config.parent.mkdir(exist_ok=True)
@@ -673,7 +677,8 @@ def run(args):
         fixture.command("tick unfreeze")
         for client in (actor, peer):
             client.start()
-            client.until(lambda state: bool(state.get("server") and state.get("player")))
+            client.until(lambda state: bool(state.get("server") and state.get("player")),
+                         timeout=args.join_timeout)
             fixture.condition(f"if entity @a[name={client.name}]")
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
@@ -1286,6 +1291,10 @@ if __name__ == "__main__":
     ap.add_argument("--contested-restart", action="store_true",
                     help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
+    ap.add_argument("--client-games", type=lambda value: Path(value).resolve(),
+                    help="fresh scratch directory for the two clients, separate from the server and logs")
+    ap.add_argument("--join-timeout", type=int,
+                    help="seconds to allow each client to load resources and join on first startup")
     ap.add_argument("--offscreen", action="store_true",
                     help="render the interactive clients without opening visible windows")
     ap.add_argument("--accept-eula", action="store_true")
@@ -1305,6 +1314,8 @@ if __name__ == "__main__":
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.join_timeout is not None and args.join_timeout <= 0:
+        ap.error("--join-timeout must be positive")
     if args.spectator_menu and (args.jei or args.contested_restart or args.factory_auto_split or args.rainbow_owners):
         ap.error("--spectator-menu requires a standalone Foundry menu test")
     if args.jei_world_fuels and (not args.jei or args.jei_generator or args.jei_mode != "smelting"
@@ -1312,8 +1323,8 @@ if __name__ == "__main__":
         ap.error("--jei-world-fuels requires --jei alone with the default scenario")
     if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
         ap.error("--rainbow-owners runs independently of menu and viewer checks")
-    if args.stack_partners and (not args.jei_world_fuels or args.wsl_distro):
-        ap.error("--stack-partners needs --jei --jei-world-fuels and a local --engine or --launcher")
+    if args.stack_partners and not args.jei_world_fuels:
+        ap.error("--stack-partners needs --jei --jei-world-fuels")
     if args.viewer_replay and not args.jei_generator:
         ap.error("--viewer-replay requires --jei-generator")
     if args.launcher and args.wsl_distro:

@@ -4,11 +4,11 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
-[Pack 11.2](docs/FOUNDRY-PACK11-2.md) keeps the page number visible in the narrow JEI sidebar. [Pack 11.1](docs/FOUNDRY-PACK11-1.md) shortened JEI's transfer message. Both keep the same dev.11 furnace mod. Use the installation check for the version you downloaded.
+For five mods, use [pack 11.2](docs/FOUNDRY-PACK11-2.md) with Foundry 0.3.5-dev.11, AE2 +foundry.11 and JEI +foundry.11.2. It keeps the page number visible in the three-column JEI sidebar and includes the shorter transfer message from [pack 11.1](docs/FOUNDRY-PACK11-1.md). Use the installation check for the version you downloaded.
 
 The [0.3.2 migration test](docs/FOUNDRY-LEGACY-DEV11.md) used a generated furnace wall on the original November 18 server runtime. Keep personal legacy saves closed. Read the [Windows reload timings](docs/FOUNDRY-RELOADS-DEV11.md) before changing data packs during play.
 
-This source builds **0.3.5-dev.11** for the December 20 Nightly. The [standalone inventory update](docs/FOUNDRY-DEV11.md) shows furnace timings, batch sizes, upgrade routes, augment costs and remaining Rainbow Coal uses. It uses a clientbound message for server settings. For five mods, use [pack 11](docs/FOUNDRY-PACK11.md) with matching AE2 and JEI +foundry.11. See the [build and test steps](docs/FOUNDRY-PACK11-TESTS.md). Older pack 10.1 requires its original dev.10 furnace archive.
+This source builds **0.3.5-dev.11** for the December 20 Nightly. The [standalone inventory update](docs/FOUNDRY-DEV11.md) shows furnace timings, batch sizes, upgrade routes, augment costs and remaining Rainbow Coal uses. It uses a clientbound message for server settings. The original [pack 11](docs/FOUNDRY-PACK11.md) used matching AE2 and JEI +foundry.11. See its [build and test steps](docs/FOUNDRY-PACK11-TESTS.md) for the earlier checks. Older pack 10.1 requires its original dev.10 furnace archive.
 
 The previous standalone build is **0.3.5-dev.10** for the December 20 Nightly (`c666da0`). Burning furnaces emit level 14 light. The server can disable that light while keeping the flames visible. Read the [dev.10 settings and migration notes](docs/FOUNDRY-DEV10.md) before opening a disposable copy. See [dev.9 Rainbow ticket cleanup](docs/FOUNDRY-DEV9.md), [dev.8 Crystal Furnace waterlogging](docs/FOUNDRY-DEV8.md) and [dev.7 generator and fuel checks](docs/FOUNDRY-DEV7.md) for the earlier changes.
 

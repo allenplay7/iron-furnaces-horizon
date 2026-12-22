@@ -26,6 +26,17 @@ def require(condition, detail):
         raise AssertionError(detail)
 
 
+def create_scratch(path, run, resources):
+    """Reserve an optional, empty directory outside both the run and its inputs."""
+    if path is None:
+        return
+    path = path.resolve()
+    for other in (run.resolve(), resources.resolve()):
+        require(not path.is_relative_to(other) and not other.is_relative_to(path),
+                "Keep scratch space separate from the run and prepared resources")
+    path.mkdir(parents=True, exist_ok=False)
+
+
 def numeric_reply(command, reply):
     # Match the actual 26.3 en_us messages, not any final integer: an error
     # can contain a coordinate or NBT slot index that is not a query result.

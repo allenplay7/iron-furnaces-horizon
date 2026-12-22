@@ -1,4 +1,4 @@
-"""Reproduce the Linux control-socket limit in the award reconnect job."""
+"""Check client isolation, startup timeouts and the Linux reconnect socket limit."""
 import os
 from pathlib import Path
 import socket
@@ -6,9 +6,55 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from rendered_loopback_client import LoopbackClient
+from smoke import create_scratch
+
+
+class ClientScratch(unittest.TestCase):
+    def test_reject_overlap_or_reuse(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run, resources = root / "run", root / "resources"
+            resources.mkdir()
+            for path in (run, run / "extra", root, resources, resources / "extra"):
+                with self.subTest(path=path), self.assertRaises(AssertionError):
+                    create_scratch(path, run, resources)
+            self.assertFalse(run.exists())
+            self.assertFalse(list(resources.iterdir()))
+            create_scratch(root / "cache", run, resources)
+            with self.assertRaises(FileExistsError):
+                create_scratch(root / "cache", run, resources)
+
+    def test_separate_games_keep_logs_and_control_local(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run, games = root / "run", root / "games"
+            run.mkdir()
+            games.mkdir()
+            args = SimpleNamespace(run_dir=run, client_games=games)
+            for suffix in ("-actor", "-peer"):
+                client = LoopbackClient(args, None, "Player", suffix)
+                self.assertTrue(client.directory.is_dir())
+                self.assertEqual(client.directory, games / ("client" + suffix))
+                self.assertEqual(client.sock, run / ("client" + suffix + "-ctl.sock"))
+                self.assertEqual(client.log, run / ("client" + suffix + ".log"))
+                with self.assertRaises(FileExistsError):
+                    LoopbackClient(args, None, "Player", suffix)
+
+    def test_extended_startup_does_not_extend_other_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            args = SimpleNamespace(run_dir=Path(temp), wsl_distro=None)
+            client = LoopbackClient(args, None, "Player", "-actor")
+            client.process = Mock()
+            client.process.poll.return_value = None
+            client.ctl = Mock(return_value={"player": True})
+            with patch("rendered_loopback_client.time.monotonic", side_effect=[0, 121, 0, 121]):
+                self.assertTrue(client.until(bool, timeout=600)["player"])
+                with self.assertRaises(TimeoutError):
+                    client.until(bool)
+            client.ctl.assert_called_once_with("status")
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux socket limit")

@@ -9,7 +9,7 @@ import zipfile
 
 from check_native_build import digest
 from check_ui_delta import HINTS as HINTS_SHA
-from smoke import Session, TIERS, WORLD, require
+from smoke import Session, TIERS, WORLD, create_scratch, require
 from test_ae2_processing_return import FOUNDRY_SHA, check_wasm_log
 from test_combined_partners import PRODUCT, RAW, HINTS, NOTICE_PAIR, PAGES, STOCK, TIMING, prepare, validate
 from test_foundry_save_migration import world_snapshot
@@ -38,16 +38,19 @@ class Upgraded(Session):
 def run(args):
     root = args.run_dir
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
-    require(digest(args.foundry) == (HINTS_SHA if args.notice or args.pages else FOUNDRY_SHA),
-            "Wrong Foundry package for this upgrade")
     old, new = TIMING, STOCK
-    if args.pages:
+    if args.from_eleven:
+        old, new = HINTS, PAGES
+    elif args.pages:
         old, new = NOTICE_PAIR, PAGES
     elif args.notice:
         old, new = HINTS, NOTICE_PAIR
     elif args.new_foundry:
         require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
         old, new = STOCK, HINTS
+    expected = HINTS_SHA if old in (HINTS, NOTICE_PAIR) else FOUNDRY_SHA
+    require(digest(args.foundry) == expected, "Wrong Foundry package for this upgrade")
+    create_scratch(args.content_cache, root, args.resources)
     root.mkdir(parents=True)
 
     def make(game, cls, label, expected, package):
@@ -58,6 +61,15 @@ def run(args):
                                 run_dir=root / label, windowed=True, offscreen=True, content=content))
         prepare(s)
         require(validate(s) == expected, label)
+        if args.content_cache:
+            # Only generated resource overlays use alternate scratch space.
+            # Keep both saves, backups, control endpoints and their locks local.
+            tables = args.content_cache / label
+            tables.mkdir()
+            local = s.game_dir / ".horizon-cache" / "mod-content"
+            local.parent.mkdir(exist_ok=True)
+            local.symlink_to(tables, target_is_directory=True)
+            require(local.samefile(tables), "Could not isolate the generated resource overlays")
         return s
 
     previous = make(args.old_client, Session, "previous", old, args.foundry)
@@ -166,6 +178,8 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--content-cache", type=lambda p: Path(p).resolve(),
+                        help="separate fresh folder for generated tables (requires directory symlinks)")
     for key in ("old-client", "new-client", "foundry", "ctl", "resources", "partner", "run-dir"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     upgrade = parser.add_mutually_exclusive_group()
@@ -175,4 +189,6 @@ if __name__ == "__main__":
                          help="test pack 11 to 11.1 with dev.11 on both sides")
     upgrade.add_argument("--pages", action="store_true",
                          help="test pack 11.1 to 11.2 with dev.11 on both sides")
+    upgrade.add_argument("--from-eleven", action="store_true",
+                         help="test the direct pack 11 to 11.2 upgrade with dev.11 on both sides")
     run(parser.parse_args())
