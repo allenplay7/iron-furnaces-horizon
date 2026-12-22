@@ -4,13 +4,19 @@ import shutil
 import time
 
 from check_native_build import digest
+from package_ae2_timing import verify_libraries
 from smoke import CASES, main, require
 from test_ae2_processing_return import check_wasm_log
-from test_jei_handbook import DISPLAY, PIN, paired_sources, prepare as options
-from test_jei_packaged_transfer import transfer
+from test_jei_handbook import DISPLAY, PIN, TIMING, paired_sources, prepare as options
+from test_jei_packaged_transfer import TRANSFER_COUNT, transfer
 from test_registry_partners import PARTNERS
 
-PACKS = [PARTNERS[key] for key in ("jade-factory", "ae2", "silver")]
+
+def partners(sources):
+    keys = ("jade-factory", "silver") if sources == TIMING else ("jade-factory", "ae2", "silver")
+    return [PARTNERS[key] for key in keys]
+
+
 POS = (4, 200, 2)
 RAW, PRODUCT = "vastores:raw_silver", "vastores:silver_ingot"
 
@@ -18,40 +24,38 @@ RAW, PRODUCT = "vastores:raw_silver", "vastores:silver_ingot"
 def validate(s):
     record = json.loads(s.args.game.with_name("native-mods.json").read_bytes())
     require(s.args.windowed, "Use the pinned rendered client")
-    pair = paired_sources(record)
-    require({lib["mod"] for lib in record["libraries"] if lib["kind"] == "mod"} == set(pair),
-            "Missing native library")
-    for lib in record["libraries"]:
-        require(digest(s.args.game.parent / lib["file"]) == lib["sha256"], "Native library mismatch")
-    for mod, _, sha in PACKS:
+    pair = paired_sources(record, allow_timing=True)
+    verify_libraries(record, s.args.game, pair)
+    for mod, _, sha in partners(pair):
         require(digest(s.args.partner / (mod + ".hmod")) == sha, "Wrong partner package " + mod)
     return pair
 
 
 def prepare(s):
-    validate(s)
+    packs = partners(validate(s))
     s.args.startup_timeout = 360
     options(s)
     mods = s.game_dir / "horizon-mods"
     mods.mkdir()
-    for mod, _, _ in PACKS:
+    for mod, _, _ in packs:
         name = mod + ".hmod"
         shutil.copyfile(s.args.partner / name, mods / name)
     (s.game_dir / "horizon-mods.txt").write_text(
-        "".join(f"mod.{mod}:true\n" for mod, _, _ in PACKS), encoding="ascii")
+        "".join(f"mod.{mod}:true\n" for mod, _, _ in packs), encoding="ascii")
 
 
 def combined(s):
     sources = validate(s)
+    packs = partners(sources)
     frames = {}
     checks = []
     mark = checks.append
 
     def check_modules():
-        for mod, _, sha in PACKS:
+        for mod, _, sha in packs:
             require(digest(s.game_dir / "horizon-mods" / (mod + ".hmod")) == sha, mod)
         log = (s.run / f"client-{s.generation}.log").read_text(encoding="utf-8", errors="replace")
-        check_wasm_log(log.splitlines(), expected=2)
+        check_wasm_log(log.splitlines(), expected=len(packs) - 1)
 
     def snap(name):
         s.call("wait", 8)
@@ -60,14 +64,15 @@ def combined(s):
         frames[name] = digest(path)
 
     check_modules()
-    mark("two_native_libraries_and_three_partner_archives")
+    mark("three_native_libraries_and_two_partner_archives" if sources == TIMING
+         else "two_native_libraries_and_three_partner_archives")
     extra = {}
-    if sources == DISPLAY:
+    if sources in (DISPLAY, TIMING):
         for mode in ("blasting", "smoking"):
             extra[mode] = transfer(s, mode)
-            require(len(extra[mode]["checks"]) == 11, mode)
+            require(len(extra[mode]["checks"]) == TRANSFER_COUNT, mode)
     baseline = transfer(s, "smelting")
-    require(len(baseline["checks"]) == 11, baseline)
+    require(len(baseline["checks"]) == TRANSFER_COUNT, baseline)
     mark("jei_iron_transfers_and_component_limits")
     s.command("gamemode creative")
     s.setblock(POS, "minecraft:air")
@@ -122,11 +127,19 @@ def combined(s):
     require("ironfurnaces:iron_furnace" in json.dumps(s.call("looking-at")), "Lost output target")
     snap("silver-cooked")
     s.command("data merge block 4 200 2 {Side5:2}")
-    for pos, block in (((6, 200, 2), "drive"), ((6, 200, 1), "creative_energy_cell"),
-                       ((5, 200, 2), "import_bus[facing=west]")):
+    network = (((6, 200, 2), "drive"), ((6, 200, 1), "creative_energy_cell"),
+               ((5, 200, 2), "import_bus[facing=west]"))
+    for pos, block in network:
         s.command(f"setblock {pos[0]} {pos[1]} {pos[2]} ae2:{block}")
-        require(s.call("block", *pos)["block"] == "ae2:" + block.split("[")[0], block)
+        reply = s.command(f"execute if block {pos[0]} {pos[1]} {pos[2]} ae2:{block}")
+        require("Test passed" in reply["chat"], (block, reply))
+    # The renderer can still see the old block on the placement frame.
     s.sprint(20)
+    s.call("wait", 6)
+    for pos, block in network:
+        state = s.call("block", *pos)
+        require(state["block"] == "ae2:" + block.split("[")[0], (block, state))
+    require("facing=west" in s.call("block", 5, 200, 2)["state"], "Bus facing changed")
     s.command('data merge block 5 200 2 {ae2_filter:{id:"minecraft:iron_ingot",count:1}}')
     s.command("item replace block 6 200 2 container.0 with ae2:item_storage_cell_1k 1")
     s.sprint(160)
@@ -169,7 +182,7 @@ def combined(s):
     s.stop()
     check_modules()
     require(len(set(frames.values())) == len(frames), frames)
-    return dict(sdk=PIN, sources=sources, extra_transfers=extra, partners=PACKS, checks=checks,
+    return dict(sdk=PIN, sources=sources, extra_transfers=extra, partners=packs, checks=checks,
                 iron=baseline, frames=frames, paid_ticks=paid, screenshot_review_required=True)
 
 

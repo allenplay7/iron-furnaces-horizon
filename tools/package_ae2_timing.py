@@ -34,8 +34,12 @@ def verify_pair(archive, binary):
     expected = [("ae2_horizon", VERSION, SOURCE_SHA), ("ironfurnaces_foundry", FOUNDRY, FOUNDRY_SOURCE)]
     if record["left_out"] or sorted((m["id"], m["version"], m["sha256"]) for m in record["mods"]) != expected:
         raise ValueError("The build must contain exactly the two pinned mods")
+    verify_libraries(record, binary, [mod for mod, _, _ in expected])
+
+
+def verify_libraries(record, binary, mod_ids):
     libraries = record["libraries"]
-    wanted = {("mod", name) for name, _, _ in expected} | {("patch", "horizon_patch")}
+    wanted = {("mod", mod) for mod in mod_ids} | {("patch", "horizon_patch")}
     if (len(libraries) != len(wanted) or len({lib["file"] for lib in libraries}) != len(wanted)
             or {(lib["kind"], lib["mod"]) for lib in libraries} != wanted):
         raise ValueError("Missing, duplicate or unexpected native libraries")

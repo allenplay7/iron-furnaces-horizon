@@ -50,16 +50,15 @@ def run(args):
         from test_jei_handbook import paired_sources
         from test_jei_custom_fuels import hosted, write_pack
         record = json.loads(args.client.with_name("native-mods.json").read_bytes())
-        pair = paired_sources(record)
-        require({lib["mod"] for lib in record["libraries"] if lib["kind"] == "mod"} == set(pair),
-                "Expected both native mods")
-        for lib in record["libraries"]:
-            require(sha256(args.client.parent / lib["file"]) == lib["sha256"], "Native library mismatch")
+        from package_ae2_timing import verify_libraries
+        pair = paired_sources(record, allow_timing=True)
+        verify_libraries(record, args.client, pair)
         if args.engine:
             server = json.loads(args.engine.with_name("native-mods.json").read_bytes())
             require(not server["left_out"] and len(server["mods"]) == len(pair)
                     and {m["id"]: (m["version"], m["sha256"]) for m in server["mods"]} == pair,
                     "Client/server source mismatch")
+            verify_libraries(server, args.engine, pair)
     require(not args.run_dir.exists(), "Expected a fresh run directory")
     require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
     fixture_type = LauncherFixture if args.launcher else Dedicated
@@ -69,7 +68,7 @@ def run(args):
     ).digest(), version=3)), "name": name} for name in (ACTOR, PEER)]
     (fixture.world / "whitelist.json").write_text(json.dumps(allowlist), encoding="utf-8")
     actor = LoopbackClient(args, fixture, ACTOR, "-actor", rendered=True)
-    peer = LoopbackClient(args, fixture, PEER, "-peer", rendered=args.spectator_menu)
+    peer = LoopbackClient(args, fixture, PEER, "-peer", rendered=args.spectator_menu or bool(args.stack_partners))
     result = {"sdk": PIN,
               "client_sha256": sha256(args.client),
               "classification": "rendered offline loopback client menu clicks; headless peer; command fixture setup",
@@ -82,6 +81,8 @@ def run(args):
                       native_sources={m["id"]: (m["version"], m["sha256"]) for m in record["mods"]},
                       classification="Launcher server, offline loopback, two native test clients")
         expected = {"ironfurnaces_foundry", "jei_hzn"} if args.jei else {"ironfurnaces_foundry"}
+        if args.jei_world_fuels:
+            expected = set(pair)
         require(set(result["native_sources"]) == expected, "Unexpected launcher mod set")
     else:
         result["server_sha256"] = sha256(args.engine)
@@ -93,7 +94,8 @@ def run(args):
         require(sources(records[0]) == sources(records[1]), "Client/server source mismatch")
         result["native_sources"] = sources(records[0])
         if args.jei:
-            require(set(result["native_sources"]) == {"ironfurnaces_foundry", "jei_hzn"},
+            expected = set(pair) if args.jei_world_fuels else {"ironfurnaces_foundry", "jei_hzn"}
+            require(set(result["native_sources"]) == expected,
                     "Expected the paired JEI and Foundry builds")
         result["classification"] = "Windows rendered actor and headless peer, offline Linux WSL loopback"
 
@@ -638,8 +640,14 @@ def run(args):
 
     try:
         if args.jei_world_fuels:
+            (actor.directory / "options.txt").write_text("tutorialStep:none\nchatVisibility:2\n", encoding="ascii")
             result.update(native_sources=pair, jei_observer=False)
             write_pack(fixture.world / "world")
+            if args.stack_partners:
+                from hosted_silver import install, race, verify_sessions
+                (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
+                result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
+                result["classification"] = "Offline dedicated server and two rendered survival clients"
         fixture.start()
         fixture.seed("iron", count=1)
         # Reset the seeded ingredients before either player connects.
@@ -709,6 +717,8 @@ def run(args):
                 inventory_count(client, ingredient, int(client is actor))
                 inventory_count(client, "coal", int(client is actor))
             mark("both_clients_online_after_reload_and_inventories_intact")
+            if args.stack_partners:
+                result["silver"] = race(fixture, actor, peer, mark, eventually)
             check_gui_atlas()
             result.update(status="passed", simultaneous_clients=2)
             return
@@ -1229,6 +1239,11 @@ def run(args):
         finally:
             try:
                 fixture.stop()
+                if args.stack_partners and result.get("status") == "passed":
+                    verify_sessions(fixture, (actor, peer))
+            except Exception as error:
+                result.update(status="failed", error=str(error))
+                raise
             finally:
                 if args.jei:
                     for name in ("categories.txt", "tabs.txt", "station-screen.txt",
@@ -1266,6 +1281,8 @@ if __name__ == "__main__":
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
     ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
+    ap.add_argument("--stack-partners", type=Path,
+                    help="add Jade and Vast Ores to the native trio and race two rendered clients for silver")
     ap.add_argument("--jei-world-fuels", action="store_true", help="test a server-only fuel data pack")
     ap.add_argument("--viewer-replay", type=Path, help="replay recorded coordinates on the uninstrumented viewer")
     ap.add_argument("--jei", action="store_true",
@@ -1280,6 +1297,8 @@ if __name__ == "__main__":
         ap.error("--jei-world-fuels requires --jei alone with the default scenario")
     if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
         ap.error("--rainbow-owners runs independently of menu and viewer checks")
+    if args.stack_partners and (not args.jei_world_fuels or not args.engine or args.wsl_distro):
+        ap.error("--stack-partners needs --jei --jei-world-fuels and a local --engine")
     if args.viewer_replay and not args.jei_generator:
         ap.error("--viewer-replay requires --jei-generator")
     if args.launcher and args.wsl_distro:

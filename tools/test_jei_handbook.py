@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from jei_handbook import pages
+from package_ae2_timing import SOURCE_SHA, VERSION
 from smoke import CASES, main, require
 
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
@@ -17,11 +18,15 @@ DISPLAY = dict(EXPECTED, jei_hzn=("0.10.12+foundry.6",
     "250d1b5990b3b83ff837ea8cb4b3fe230ccae1d9dc25884bb24728537571cd2b"))
 
 
-def paired_sources(manifest):
+TIMING = dict(DISPLAY, ae2_horizon=(VERSION, SOURCE_SHA))
+
+
+def paired_sources(manifest, *, allow_timing=False):
+    allowed = (EXPECTED, DISPLAY, TIMING) if allow_timing else (EXPECTED, DISPLAY)
     pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
     require(manifest["target"] == "client" and not manifest["left_out"]
             and manifest["horizon"] == PIN
-            and len(manifest["mods"]) == 2 and pair in (EXPECTED, DISPLAY),
+            and len(manifest["mods"]) == len(pair) and pair in allowed,
             "Use dev.10 with the exact .5.2 or .6 JEI preview")
     return pair
 

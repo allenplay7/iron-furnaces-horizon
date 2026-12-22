@@ -7,6 +7,7 @@ from test_jei_handbook import paired_sources, prepare
 
 POS = (4, 200, 2)
 BLOCK = "block 4 200 2"
+TRANSFER_COUNT = 15
 # Rendered Uses result, then the Foundry category, at 1280x720 and scale 3.
 MODES = {
     "smelting": ("raw_iron", "raw iron", 394, 222),
@@ -17,7 +18,7 @@ MODES = {
 
 def transfer(s, mode):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
-    sources = paired_sources(manifest)
+    sources = paired_sources(manifest, allow_timing=True)
     require(s.args.windowed, "Use --windowed")
     ingredient, query, x, tab = MODES[mode]
     item = "minecraft:" + ingredient
@@ -48,6 +49,7 @@ def transfer(s, mode):
     checks = {}
 
     caps = {}
+    filler = {}
 
     def seed(slot, count, batch=1, cap=16):
         location = f"entity @s hotbar.{slot}" if slot >= 0 else f"{BLOCK} container.0"
@@ -61,7 +63,11 @@ def transfer(s, mode):
         menu = s.call("menu")
         require(menu["carried"] is None, menu)
         actual = {p["slot"]: p["stack"]["count"] for p in menu["slots"]}
-        visible = expected.copy()
+        visible = {**expected, **filler}
+        if filler:
+            inventory = s.call("inventory")["counts"]
+            require(inventory.get("minecraft:cobblestone") == sum(filler.values()), inventory)
+            require(inventory.get(item, 0) == sum(expected.values()), inventory)
         if lane:
             visible[300] = lane
         # With the augment panel collapsed its slot is hidden. Check the
@@ -142,6 +148,31 @@ def transfer(s, mode):
     state(0, [6, 7, 6])
     click("short_stack_into_empty", 8, [0, 7, 4])
     click("short_stack_full_retry", 8, [0, 7, 4])
+
+    # One non-stackable ingredient in a completely occupied inventory.
+    # A full lane and a later mismatch must not evict, relabel or drop items.
+    seed(-1, 0, cap=1)
+    seed(0, 1, cap=1)
+    seed(1, 0)
+    seed(2, 0)
+    s.command("give @s minecraft:cobblestone 2240")
+    filler.update({i: 64 for i in range(1, 36)})
+    s.call("wait", 6)
+    state(0, [1])
+    click("cap_one_full_inventory", 1, [0])
+    seed(0, 1, cap=1)
+    s.call("wait", 6)
+    state(1, [1])
+    click("cap_one_full_retry", 1, [1])
+    seed(-1, 3, cap=8)
+    s.call("wait", 6)
+    state(3, [1])
+    click("full_inventory_wrong_limit", 3, [1])
+    seed(0, 8, cap=8)
+    s.call("wait", 6)
+    state(3, [8])
+    click("full_inventory_partial_debit", 8, [3])
+    require(len(checks) == TRANSFER_COUNT, checks)
     s.call("key", "escape", "tap")
     s.call("wait", 5)
     s.call("click-at", 384, 224)
