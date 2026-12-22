@@ -1114,6 +1114,7 @@ jobs:
             test -s "$TEST_ROOT/resources/$file"
           done
       - name: Build the native dedicated server export
+        id: candidate_export
         run: |
           set -euo pipefail
           python3 tools/package_v3.py
@@ -1127,10 +1128,13 @@ jobs:
             expected=9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c
           fi
           printf '%s  %s\n' "$expected" "dist/$FOUNDRY_PACKAGE" | sha256sum -c -
+          version="${FOUNDRY_PACKAGE#ironfurnaces_foundry-}"
+          echo "version=${version%.hmod}" >> "$GITHUB_OUTPUT"
           python3 -m zipfile -e "dist/$FOUNDRY_PACKAGE" "$TEST_ROOT/exact-package"
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/exact-package" \
             --server-output "$TEST_ROOT/export" --version "$HORIZON_TAG" --trust-native-code
-          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/export/native-mods.json"
+          python3 tools/check_native_build.py server "$TEST_ROOT/export" "dist/$FOUNDRY_PACKAGE" \
+            "$HORIZON_PIN" "${version%.hmod}"
       - name: Play disposable furnace tier, restart and hopper scenarios
         # The repository owner accepted the EULA for this disposable run.
         run: |
@@ -1154,7 +1158,8 @@ jobs:
           mapfile -t records < <(find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json)
           test "${#records[@]}" -eq 1
           record="${records[0]}"
-          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
+          python3 tools/check_native_build.py client "$(dirname "$record")" "dist/$FOUNDRY_PACKAGE" \
+            "$HORIZON_PIN" "${{ steps.candidate_export.outputs.version }}"
           python3 -u tools/test_hosted_client.py --accept-eula \
             --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
@@ -1186,7 +1191,7 @@ jobs:
       - name: Upload exact gameplay-tested deterministic candidate
         uses: actions/upload-artifact@v4
         with:
-          name: foundry-${{ github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' && '0.3.5-dev.5' || '0.3.5-dev.2' }}-c666da0-linux-gameplay-tested-package
+          name: foundry-${{ steps.candidate_export.outputs.version }}-c666da0-linux-gameplay-tested-package
           path: |
             dist/${{ env.FOUNDRY_PACKAGE }}
             dist/${{ env.FOUNDRY_PACKAGE }}.sha256

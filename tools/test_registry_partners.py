@@ -12,6 +12,11 @@ PARTNERS = {
     "silver": ("vastores", "0.4.1", "d50a6839ce8f52d0961ba5887431e194a6f7e9756c7958562e2e6d615af36af4"),
     "jade": ("jade_horizon", "0.1.3", "5f845a73d672479d703c5b042b153403b8f97bff01c5afa103ad25c4db508fe0"),
     "jade-preview": ("jade_horizon", "0.1.3", "36b48f3ac7733cc9c5646b2033d57e3ed9dd6a95be1fbef3f48da889d3e383b9"),
+    "jade-factory": ("jade_horizon", "0.1.3+foundry.6", "38b9db2fd6b120b09cd1dc7b0c583e4bcbb203369a05c689ec1f6c49f1fd6593"),
+}
+JADE_WASM = {
+    "jade-preview": "55dd89f4541e3e87ed2edb2b959c69653f179d52a0e6b42e88e540b085f7c5be",
+    "jade-factory": "84b4344df90915abbd7b7e7ccecce8114df3d64b2193f3b03c5471b5cf6951b6",
 }
 
 
@@ -28,14 +33,14 @@ def prepare(s):
             require(tag["values"] == ["vastores:silver_ingot"], tag)
         else:
             require(hashlib.sha512(z.read("mod.wasm")).hexdigest() == info["wasm"]["sha512"], "WASM checksum")
-            if s.args.only == "jade-preview":
+            if s.args.only in JADE_WASM:
                 sdk = tomllib.loads(z.read("Cargo.toml").decode())["package"]["metadata"]["horizon"]["sdk"]
                 require(sdk == "c666da0ce8ba97d5542e9d321d40f9df10455e29", "Wrong preview SDK")
                 require(hashlib.sha256(z.read("mod.wasm")).hexdigest() ==
-                        "55dd89f4541e3e87ed2edb2b959c69653f179d52a0e6b42e88e540b085f7c5be", "Wrong preview WASM")
+                        JADE_WASM[s.args.only], "Wrong preview WASM")
     mods = json.loads((s.args.game.parent / "native-mods.json").read_text())["mods"]
     require([(m["id"], m["version"], m["sha256"]) for m in mods] == [
-        ("ironfurnaces_foundry", "0.3.5-dev.5", "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd")],
+        ("ironfurnaces_foundry", "0.3.5-dev.6", "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b")],
         "Expected the tested standalone Foundry client")
     directory = s.game_dir / "horizon-mods"
     directory.mkdir()
@@ -124,11 +129,53 @@ def jade(s):
     s.call("screenshot", str(s.run / "jade-output.png"))
     s.command("tick freeze")
     s.expect_slot(pos, 2, "minecraft:iron_ingot", 2)
+    # The iron factory uses the middle two lanes. Give each a different input
+    # so a single-slot overlay cannot be mistaken for a complete inventory.
+    s.command("gamemode creative")
+    s.setblock(pos, "minecraft:air")
+    s.setblock(pos, "ironfurnaces:iron_furnace")
+    s.interact(pos, "ironfurnaces:augment_factory")
+    s.expect_slot(pos, 5, "ironfurnaces:augment_factory", 1)
+    s.held(None)
+    s.sprint(1)
+    s.command("data merge block 4 200 2 {energy:8000}")
+    stagger = 40 if s.args.only == "jade-factory" else 0
+    for slot, material in ((9, "iron"), (10, "gold")):
+        s.command(f"item replace block 4 200 2 container.{slot} with minecraft:raw_{material} 1")
+        if stagger and slot == 9:
+            s.sprint(stagger)
+    s.command("gamemode survival")
+    s.call("look-at-block", *pos, "north")
+    s.sprint(40)
+    s.command("tick unfreeze")
+    time.sleep(2)
+    s.command("tick freeze")
+    s.call("wait", 10)
+    progress = [s.integer(pos, f"LaneProgress{i}") for i in (2, 3)]
+    require(0 < progress[1] and progress[1] + stagger == progress[0] < 160, progress)
+    require("ironfurnaces:iron_furnace" in json.dumps(s.call("looking-at")), "Lost the factory")
+    s.call("screenshot", str(s.run / "jade-factory.png"))
+    s.sprint(160 - progress[0])
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    if stagger:
+        s.expect_slot(pos, 16, "minecraft:gold_ingot", 0)
+        require(s.integer(pos, "LaneProgress3") == 160 - stagger, "Gold progress changed")
+        s.sprint(stagger)
+    require(s.integer(pos, "energy") == 0, "Incorrect factory debit")
+    s.command("tick unfreeze")
+    time.sleep(2)
+    s.command("tick freeze")
+    s.expect_slot(pos, 15, "minecraft:iron_ingot", 1)
+    s.expect_slot(pos, 16, "minecraft:gold_ingot", 1)
+    require("ironfurnaces:iron_furnace" in json.dumps(s.call("looking-at")), "Lost the factory")
+    s.call("screenshot", str(s.run / "jade-factory-output.png"))
     check_load(s)
     frames = {name: hashlib.sha256((s.run / name).read_bytes()).hexdigest()
-              for name in ("jade-cooking.png", "jade-output.png")}
-    require(len(set(frames.values())) == 2, "Duplicate screenshots")
+              for name in ("jade-cooking.png", "jade-output.png",
+                           "jade-factory.png", "jade-factory-output.png")}
+    require(len(set(frames.values())) == len(frames), "Duplicate screenshots")
     return dict(partner=PARTNERS[s.args.only], cook_ticks=paid, output=2, screenshots=frames,
+                factory_progress=progress, factory_energy=8000, factory_outputs=["iron", "gold"],
                 screenshot_review_required=True)
 
 
@@ -137,4 +184,5 @@ if __name__ == "__main__":
     CASES["silver"] = silver
     CASES["jade"] = jade
     CASES["jade-preview"] = jade
+    CASES["jade-factory"] = jade
     main(prepare=prepare, partner=True)

@@ -1,4 +1,4 @@
-"""Dedicated migration regression: published Iron Furnaces or Foundry -> Foundry dev.5.
+"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.6.
 
 Build each native server export from its corresponding verified archive using
 the official signed SDK and matching prepared Minecraft 26.3 resources before
@@ -12,15 +12,13 @@ No client, JEI or AE2 is exercised. Do not upload worlds or native exports.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
 import time
-import tomllib
-import zipfile
 from types import SimpleNamespace
 
+from check_native_build import check_source, digest
 from smoke import TIERS, require
 from test_dedicated import Dedicated, POS
 
@@ -32,9 +30,11 @@ BASELINES = {
               "b396d519fbdb179133b48d03af39038ffae31bb91588469bae9327ac75719ad0"),
     "0.3.4": ("ironfurnaces_foundry", "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
               "93f2a1abbf2695c84f9ddd043efd0ba15fd0bb7967b7398112502c8895d4a85c"),
+    "0.3.5-dev.5": ("ironfurnaces_foundry", "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+                    "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"),
 }
 NEW_PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
-NEW_PACKAGE = "32ce06a0108184e4ea88db43c037f71ca66fe23e33a19aa3da93847caf4581ce"
+NEW_PACKAGE = "9385cdb3405404e0a470375417122993633ab158c888f48224d2dec94487e25c"
 ORDINARY = "10 200 2"
 WET_SPONGE = "12 200 2"
 BLOCKED = "11 200 2"
@@ -46,50 +46,11 @@ RESOURCES = ("horizon-resources.json", "facts.json", "block-tags.json",
              "registries.json", "commands.json")
 
 
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def package_source_digest(package):
-    # The launcher records a digest of sorted flat package files, excluding
-    # uses.json (compatibility metadata). This is a different digest from the
-    # whole archive SHA-256. Format reference: native_mods.rs::source_digest
-    # at the source and target revisions. Implement the wire format independently.
-    with zipfile.ZipFile(package) as archive:
-        names = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
-        require(len(names) == len(set(names)), "duplicate archive members")
-        manifest = tomllib.loads(archive.read("horizon-mod.toml").decode("utf-8"))
-        checksum = hashlib.sha256()
-        for name in sorted(names):
-            if name == "uses.json":
-                continue
-            data = archive.read(name)
-            checksum.update(name.encode("utf-8"))
-            checksum.update(len(data).to_bytes(8, "little"))
-            checksum.update(data)
-    return manifest, checksum.hexdigest()
-
-
 def provenance(engine, resources, package, pin, expected, version, project="ironfurnaces_foundry"):
     manifest = engine.parent / "native-mods.json"
     record = json.loads(manifest.read_text(encoding="utf-8"))
-    require(record.get("horizon") == pin and record.get("target") == "server",
-            ("wrong native server export", pin))
     require(digest(package) == expected, ("wrong package archive", package.name))
-    metadata, source_digest = package_source_digest(package)
-    require(metadata.get("id") == project
-            and metadata.get("version") == version
-            and metadata.get("native", {}).get("horizon") == pin
-            and metadata.get("native", {}).get("game") == "26.3",
-            ("wrong package manifest", version, pin))
-    mods = record.get("mods", [])
-    require(isinstance(mods, list) and len(mods) == 1,
-            "expected an export containing only the specified furnace mod")
-    mod = mods[0]
-    require(mod.get("id") == metadata["id"] and mod.get("version") == version
-            and mod.get("sha256") == source_digest,
-            ("export record does not match package source", version))
+    source_digest = check_source(record, package, pin, "server", version, project)
     resource_digests = {}
     for name in RESOURCES:
         require((resources / name).is_file(), ("missing prepared input", name))
@@ -419,6 +380,20 @@ def completed(s, *, delivered=False):
         s.condition(f'unless data block {POS} Items[{{id:"minecraft:iron_ingot"}}]')
 
 
+def label_baseline(receipt):
+    """Keep the staging and restart descriptions accurate for non-release inputs."""
+    if receipt.get("exact_old_release") is False:
+        label = "retargeted source"
+    elif "-dev." in receipt["old"]["version"]:
+        label = "local preview"
+    else:
+        return
+    for key in ("classification", "failed_phase"):
+        if key in receipt:
+            receipt[key] = receipt[key].replace("old-release", label)
+    receipt["checkpoints"] = [c.replace("old-release", label) for c in receipt["checkpoints"]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("old-engine", "old-resources", "old-package",
@@ -454,7 +429,7 @@ def main():
     receipt = {
         "classification": "dedicated gameplay, copied disposable old-release save, no clients",
         "old": provenance(args.old_engine, args.old_resources, args.old_package, old_pin, old_package, args.from_version, project),
-        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.5"),
+        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.6"),
         "export_package_binding": "archive and launcher-recorded source digest checked; signed SDK build receipts required separately",
     }
     if args.legacy_rehearsal:
@@ -679,9 +654,7 @@ def main():
                        error_type=type(error).__name__, error=str(error))
         raise
     finally:
-        if args.legacy_rehearsal:
-            receipt["checkpoints"] = [c.replace("old-release", "retargeted source")
-                                      for c in receipt["checkpoints"]]
+        label_baseline(receipt)
         (root / "results.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
 
