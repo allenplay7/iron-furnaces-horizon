@@ -32,6 +32,8 @@ To try the build, select the exact Nightly above in a separate Horizon instance.
 | Windows integrated client | 45 named scenarios passed across the final runs, including crafting, all 13 tiers, 16 survival upgrade paths, power, automation, skin changes, config reload, heater item energy retention, and Rainbow Coal from an explosion. |
 | Generated wall | A separate rendered test lit 39 furnaces across all 13 tiers and three skins. After a restart at tick 57, every furnace held one ingot at tick 180 and still held one at tick 500. |
 | Machine screens | Seven additional scenarios passed. I inspected 12 frames including half progress on two, four and six lanes, the 40 FE/t generator, a receiver bound to a transmitter holding 640,000 FE, settings, installed augments, Rainbow Coal durability and four stages of an Emerald Furnace cook. Real placement recorded the acting player's ownership. |
+| GUI scales | At 1280 × 720 the factory, generator and heater passed at scales 1, 2 and 3. A check of 39 screenshots identified 24 labels and 36 tooltip lines in English. A separate run of the 31 settings clicks from draft #14 matched every earlier result. |
+| Simultaneous use of the output | Two additional integrated cases kept the menu open with a hopper ready before the player clicked. In each case the player gained one gold ingot and the hopper took one. The player received the two banked XP and one recipe unlock. |
 | Packaged recipe transfers | 21 clicks on the uninstrumented .5.2 preview across smelting, blasting and smoking. Same-item stacks with different custom data stayed separate. |
 | World fuel recipes | 12 energy measurements in a disposable world including a live reload, plus three measurements with a server-only pack. All seven captured views passed the Windows frame checker. |
 | Inventory guide | The optional JEI 0.10.12+foundry.5.2 displayed 43 distinct pages. Keyboard navigation, clicks, scrolling, hotbar lookup, search focus, wraparound, closing and GUI scales 1–3 passed. The inventory stayed unchanged. |
@@ -60,7 +62,13 @@ To reproduce on the pinned SDK with cached Cargo dependencies, run `python tools
 
 The AE2 server harness now checks WASM initialization and shutdown on every run, including restarts. The local WASM rebuild failed as expected and the native adapter repeated the shared-output case successfully. Four offline regression tests in `tools/test_partner_loading.py` passed on Windows and Linux. Only the native adaptations passed the AE2 gameplay matrix.
 
-The Windows launcher server test included the two augment tab states, toggling automatic input and output both ways, all five redstone modes, the value limits, six faces in both directions, reset with inventory intact and both Auto Split controls. The results apply to the tested GUI scale.
+The Windows launcher server test included the two augment tab states, toggling automatic input and output both ways, all five redstone modes, the value limits, six faces in both directions, reset with inventory intact and both Auto Split controls.
+
+### Machine menus at three scales
+
+The separate integrated test paused a six-lane Diamond Furnace halfway through a batch. At each scale the renderer exposed exactly 12 machine slots on the factory page and three on the augment page. Clicks changed pages, cycled a side in both directions, used both Auto Split buttons and changed the comparator subtraction value. The frozen machine held 28,000 FE throughout. Resuming for 40 ticks produced six ingots and left 18 raw iron and 16,000 FE. The full batch cost 24,000 FE. The generator showed 3,200 of 80,000 FE at 40 FE/t. The transmitter showed 640,000 of 1,000,000 FE.
+
+The checker matches text pixels to the local game font. It checks white tooltip text on hover and requires that text to be absent in the unhovered view. The first new profile displayed a movement tutorial over the two tab hints at scale 3. The checker rejected the obscured text. A fresh test profile with the tutorial disabled before launch passed. Tutorial overlap can still occur in normal play. Other languages, fonts and window sizes were outside this run.
 
 ### Rainbow ownership across two clients
 
@@ -71,6 +79,9 @@ When the owner left and the peer stayed connected, the transmitter received zero
 Use `tools/test_hosted_player_menu.py --rainbow-owners` with the launcher or dedicated loopback fixture described below. It runs separately from the menu and atlas checks.
 
 ## Reproducing the checks
+
+- For the scale test, run `python tools/test_menu_scales.py --game CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV5 --run-dir NEW_DIRECTORY` with the standalone dev.5 client. The test renders offscreen. From PowerShell 7 on Windows, run `./tools/check_menu_scales.ps1 -Run NEW_DIRECTORY -Resources RESOURCES` to verify the images. This also works on the extracted `menu-scales` evidence folder. Use the matching unmodified game font.
+- For the separate settings and hopper tests, use the same five arguments with `tools/test_rendered_settings.py` and `tools/test_hopper_claims.py`, adding `--windowed --offscreen` and specifying a fresh directory for each.
 
 To generate the 39-furnace wall, run `python tools/test_furnace_wall.py --game CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV5 --run-dir NEW_DIRECTORY --windowed --offscreen`. The test uses a new world. It applies both seasonal items manually. I inspected the unlit and lit frames. The top row shows the 13 tier designs, the middle row shows pumpkins and the bottom row shows the Christmas texture. All 39 fire openings changed, including the blue flame on netherite. The test checks the tier, skin and facing again after loading the save. It does not simulate changes to the system calendar.
 
@@ -99,7 +110,7 @@ The archive SHA-256 is `14d157958d26f1274f3d739b801bacc66bbdca804bc8e7ac8ca7d9ea
 
 To reproduce the package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei --guide --sync-fuels` on the pinned checkout described below. Run `python tools/test_guide_content.py` for coverage, tier values and upgrade routes. Use `python tools/test_jei_handbook.py --game PAIRED_CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV5 --run-dir NEW_DIRECTORY --windowed --offscreen` for real input and screenshots. The Windows frame checker `tools/check_guide_frames.ps1 -Run NEW_DIRECTORY` verifies distinct page content and repeated navigation targets. It excludes the counter and the animated item from comparisons. The test uses 1280 × 720.
 
-The downloadable `Foundry-screen-tests.zip` contains 82 game captures. These include 56 guide frames, four standard generator lookups, seven world fuel views, three transfer screens and 12 machine captures. The frame checker also accepts the extracted `item-guide` folder. For the separate machine test, run `tools/check_power_visual.py` with the standalone client, control, resources, extracted content and a new run directory.
+The downloadable `Foundry-screen-tests.zip` contains 121 game captures. These include 56 guide frames, four standard generator lookups, seven world fuel views, three transfer screens, 12 machine captures and 39 scale checks. The guide frame checker also accepts the extracted `item-guide` folder. For the separate machine test, run `tools/check_power_visual.py` with the standalone client, control, resources, extracted content and a new run directory.
 
 ### Recipe transfers and world fuel recipes
 
@@ -169,6 +180,16 @@ The published **Jade for Horizon 0.1.3** was refused by this Nightly because its
 A separate local rebuild of [Pierddev’s Jade for Horizon](https://playhorizon.dev/mods/jade_horizon) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)) targeted the December 20 SDK and accepted Foundry’s `CookTotal` field. Two rendered runs showed the Iron Furnace, the mod name, 50% progress with two raw iron and then two iron ingots without the progress line. The launcher evidence ZIP includes the second pair of frames. The preview was tested on an ordinary iron furnace. Factory progress and other overlays remain unverified. No Jade source archive or binary is included.
 
 For a private reproduction, run `python tools/stage_jade_preview.py JADE_HMOD NEW_DIRECTORY`, then run `cargo horizon-mod build --wasm` there with the pinned SDK and Rust 1.99.1 on Linux. Run the same client fixture with `--only jade-preview --partner NEW_DIRECTORY/target/horizon-mod/jade_horizon.hmod`. The script checks the exact tested hashes, a successful WASM load, the targeted block and server inventory. Inspect both images for the overlay before accepting a pass. A different build hash needs independent review.
+
+## Review of the Windows and recipe changes
+
+[Draft #14](https://github.com/allenplay7/iron-furnaces-horizon/pull/14) added a Windows client harness on the 0.3.4 line. Its last two commits came after the branch point of [draft #15](https://github.com/allenplay7/iron-furnaces-horizon/pull/15) at `6832d8e`. I compared the three files added or updated after that point. The historical 0.3.4 evidence and unmodified settings script from `c516795` are included in this checkout. Rerunning the script on dev.5 reproduced all 31 field values and the reset of all six faces. This comparison concerns controls only.
+
+Draft #15 at `fa95b7f` is already an ancestor of this checkout. Its original implementation associated a click with a player ahead of settlement and tried to teach the recipe on the next tick. Two risks were a failed click followed by a hopper pull and a successful player disconnect before settlement. Later changes confirm that the output count decreased, filter the recipe IDs against live cooking recipes and teach the player before the packet returns. The XP still settles on the machine tick. Keep the later changes when reviewing the stack. Applying the original patch over the current version would lose these checks.
+
+Two new tests cooked two gold ingots each. With all 36 player slots full, a rejected shift-click left the recipe bank intact through the hopper's first pull. Making room for one ingot and retrying in the same menu paid the full two XP. In the other case the first click filled a stack from 63 to 64, then the hopper took the remaining ingot on the first tick. Both cases yielded exactly one recipe unlock, with no repeat after 320 more ticks. The world stayed frozen from installing the hopper through the click. This establishes the order of events. It does not test arbitrary interleavings.
+
+In the separate two-client test the player who took the result disconnected before the next world tick. The server consumed the pending bank while that player was offline. On reconnect, only the recipient had the cooking recipe. The stale crafting ID had not unlocked. The test verified recipe ownership and removal of pending markers. It did not measure pickup of XP orbs by the absent player.
 
 ## Release status
 

@@ -106,6 +106,7 @@ jobs:
             tools/test_registry_partners.py tools/stage_jade_preview.py tools/test_furnace_wall.py \
             tools/jei_handbook.py tools/test_jei_handbook.py tools/test_rainbow_owners.py \
             tools/check_discovery.py tools/test_ae2_contention.py tools/test_spectator_menu.py \
+            tools/test_menu_scales.py tools/test_rendered_settings.py tools/test_hopper_claims.py \
             tools/test_jei_packaged_transfer.py tools/test_jei_custom_fuels.py \
             tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py
       - name: Check original art, recipes and registrations

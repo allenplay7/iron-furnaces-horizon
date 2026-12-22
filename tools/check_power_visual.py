@@ -215,7 +215,7 @@ CASES={"factories":factory_screens,"generator":generator_screen,
        "emerald":emerald_progress,"owner":placed_owner}
 
 
-def main():
+def main(prepare=None):
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("game","ctl","resources","run-dir"):
         parser.add_argument(f"--{name}",type=Path,required=True)
@@ -232,6 +232,8 @@ def main():
     if not all(name in CASES for name in cases):parser.error("unknown --only case")
     s=PowerSession(args)
     try:
+        if prepare is not None:
+            prepare(s)
         s.start();s.call("options-set","chatVisibility","2")
         s.call("options-set","tutorialStep","none")
         for name in cases:s.run_case(name,CASES[name])

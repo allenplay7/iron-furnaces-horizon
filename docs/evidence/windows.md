@@ -29,3 +29,9 @@ One rendered player took a cooked ingot and shift-clicked it into a terminal pow
 ## Survival upgrades
 
 [All 16 routes](windows-upgrades.json) passed in one separate integrated Windows offscreen session at 0928c94037d43af2bd314abff8b1f221c1e64376. Use the Foundry-only client above with python tools/test_survival_upgrades.py --windowed --offscreen and the same --game, --ctl, --resources, --content and fresh --run-dir arguments used for the Windows smoke job. Each case seeds seven raw iron without fuel, interacts with one upgrade in survival, checks its consumption and target identity, then tries the same upgrade against the new tier. The invalid repeat must leave the upgrade in the player's inventory, the block unchanged and all seven inputs in the machine. This checks use, independently of crafting.
+
+## Rendered settings follow-up
+
+This later run updates the control rows marked U in the earlier matrix. [31 clicks and returned values](windows-settings.json) at d0e924ab1087c09ec95a4cc0f61063c84414e9c1 passed on the released 0.3.4 Windows client. Run tools/test_rendered_settings.py with the same integrated smoke arguments as the survival upgrades, including --windowed --offscreen. The local run invoked its controls case in an already started disposable Session after inspecting the initial furnace UI. The case replaces that test block before starting. The GUI hotbar widget anchors the clicks. Each action must change or retain the expected server-side block field after a tick.
+
+The checks cover the augment tab both ways, forward and reverse cycling for all six faces, both automatic I/O switches, all five redstone modes, both subtraction buttons and bounds, a six-face reset and both factory Auto Split controls. A separate controlled data merge sets subtraction to 14 before testing the upper bound. Persistence across reopening, localization, other scales and pixel matching remain distinct tests.
