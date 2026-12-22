@@ -317,10 +317,53 @@ def factory_safety(s):
     s.sprint(1)
     for slot in (9,10): s.expect_slot(pos,slot,"minecraft:raw_iron",32)
     s.sprint(159)
-    for slot in (9,10):
-        s.expect_slot(pos,slot,"minecraft:raw_iron",31)
-        s.expect_slot(pos,slot+6,"minecraft:iron_ingot",1)
-    require(s.integer(pos,"energy")==0,"Auto split duplicated available energy")
+    # Match the dedicated Java-parity fixture's lane-order completion.
+    def expect_completion(inputs, outputs):
+        for slot, count, output in zip((9, 10), inputs, outputs):
+            s.expect_slot(pos, slot, "minecraft:raw_iron", count)
+            s.expect_slot(pos, slot + 6, "minecraft:iron_ingot", output)
+        require(s.integer(pos, "energy") == 0, "Auto Split duplicated available energy")
+        for lane in (2, 3):
+            require(s.integer(pos, f"LaneReserved{lane}") == 0,
+                    "Auto Split left a stale reservation")
+
+    expect_completion((32, 30), (1, 1))
+    s.sprint(20)
+    expect_completion((32, 30), (1, 1))
+
+    # One funded lane balances only at completion.
+    s.machine(pos, mode="factory")
+    s.merge(pos, energy=4000, AutoSplit=1)
+    s.replace(pos, 9, "minecraft:raw_iron", 1)
+    s.replace(pos, 10, "minecraft:raw_iron", 6)
+    s.sprint(159)
+    for slot, count in ((9, 1), (10, 6)):
+        s.expect_slot(pos, slot, "minecraft:raw_iron", count)
+        s.expect_slot(pos, slot + 6, "minecraft:iron_ingot", 0)
+    s.sprint(1)
+    expect_completion((3, 3), (1, 0))
+    s.sprint(20)
+    expect_completion((3, 3), (1, 0))
+
+    # A singleton must stay in the later lane until its recipe completes.
+    s.machine(pos, mode="factory")
+    s.merge(pos, energy=4000, AutoSplit=1)
+    s.replace(pos, 10, "minecraft:raw_iron", 1)
+    s.sprint(159)
+    s.expect_slot(pos, 9, "minecraft:raw_iron", 0)
+    s.expect_slot(pos, 10, "minecraft:raw_iron", 1)
+    for slot in (15, 16):
+        s.expect_slot(pos, slot, "minecraft:iron_ingot", 0)
+    require(s.integer(pos, "energy") == 25
+            and s.integer(pos, "LaneProgress2") == 0
+            and s.integer(pos, "LaneReserved2") == 0
+            and s.integer(pos, "LaneProgress3") == 159
+            and s.integer(pos, "LaneReserved3") == 25,
+            "Singleton did not remain in the funded later lane")
+    s.sprint(1)
+    expect_completion((0, 0), (0, 1))
+    s.sprint(20)
+    expect_completion((0, 0), (0, 1))
     s.machine(pos,mode="factory")
     s.merge(pos,AutoSplit=1)
     for slot,count,marker in [(9,5,1),(10,3,2)]:
@@ -338,7 +381,7 @@ def factory_safety(s):
     require(s.integer(pos,"energy")==4000,"Blocked factory output consumed energy")
     s.expect_slot(pos,9,"minecraft:raw_iron",1)
     s.expect_slot(pos,15,"minecraft:iron_ingot",64)
-    return {"auto_split":"balanced without merging components","blocked_output":"input and energy retained"}
+    return {"auto_split":"32/30 lane-order completion; single and empty lane scheduling; component isolation", "duplicate_check_ticks":20,"blocked_output":"input and energy retained"}
 
 
 
