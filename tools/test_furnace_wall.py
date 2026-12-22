@@ -1,0 +1,70 @@
+"""Render a generated wall and verify all 39 furnaces through a save and reload."""
+import hashlib
+
+from smoke import CASES, TIERS, main, require
+
+
+def wall(s):
+    require(s.args.windowed, "Use --windowed for screenshots")
+    cells = [((12-i, 202-skin, 8), tier, skin) for skin in range(3)
+             for i, (tier, _, _) in enumerate(TIERS)]
+    s.command("time set noon")
+    s.call("fill", -5, 199, -5, 21, 199, 16, "minecraft:polished_deepslate")
+    s.call("fill", -4, 200, 9, 16, 206, 9, "minecraft:deepslate_tiles")
+    for x in (-1, 13):
+        s.call("fill", x, 200, 8, x, 203, 8, "minecraft:polished_basalt")
+        s.setblock((x, 203, 8), "minecraft:sea_lantern")
+    s.call("fill", 0, 203, 8, 12, 203, 8, "minecraft:polished_blackstone_bricks")
+    for pos, tier, skin in cells:
+        s.call("setblock", *pos, f"ironfurnaces:{tier}_furnace")
+    s.sprint(1)
+    for pos, tier, skin in cells:
+        if skin:
+            s.interact(pos, ("", "ironfurnaces:item_spooky", "ironfurnaces:item_xmas")[skin])
+    s.held(None)
+    s.sprint(1)
+    frames = {}
+
+    def render(label):
+        s.call("tp", 6.5, 200, 1.35)
+        s.call("look", 0, -3)
+        s.call("wait", 14)
+        image = s.run / f"wall-{label}.png"
+        s.call("screenshot", str(image))
+        frames[image.name] = hashlib.sha256(image.read_bytes()).hexdigest()
+
+    def verify(pos, tier, skin):
+        state = s.call("block", *pos)["state"]
+        require(f"ironfurnaces:{tier}_furnace" in state and f"jovial={skin}" in state
+                and "facing=north" in state, (pos, tier, skin, state))
+        return state
+
+    for pos, tier, skin in cells:
+        require("lit=false" in verify(pos, tier, skin), pos)
+        s.call("container", *pos, "minecraft:raw_iron", 1)
+        s.call("container", *pos, "minecraft:coal", 1)
+    s.call("key", "f1", "tap")
+    render("cold")
+    s.sprint(1)
+    for pos, tier, skin in cells:
+        require("lit=true" in verify(pos, tier, skin), pos)
+    render("hot")
+    s.sprint(56)
+    s.stop()
+    s.start()
+    s.sprint(123)
+    for pos, tier, skin in cells:
+        verify(pos, tier, skin)
+        s.expect_slot(pos, 0, "minecraft:raw_iron", 0)
+        s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+    s.sprint(320)
+    for pos, tier, skin in cells:
+        s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+    return dict(columns=[tier for tier, _, _ in TIERS], rows=["ordinary", "spooky", "xmas"],
+                saved_tick=57, ingots_at_180=39, ingots_at_500=39, screenshots=frames)
+
+
+if __name__ == "__main__":
+    CASES.clear()
+    CASES["wall"] = wall
+    main()

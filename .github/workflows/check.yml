@@ -93,6 +93,7 @@ jobs:
             tools/stage_legacy_rehearsal.py tools/stage_legacy_bridge.py tools/test_legacy_refusal.py \
             tools/test_pattern_encoding.py tools/test_ae2_dispatch.py tools/ae2_timing_consumer.py \
             tools/test_crafting_table.py tools/test_foundry_save_migration.py tools/stage_ae2_preview.py \
+              tools/test_registry_partners.py tools/stage_jade_preview.py tools/test_furnace_wall.py \
             tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py

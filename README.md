@@ -8,6 +8,8 @@ See [the master completion checklist (#6)](https://github.com/allenplay7/iron-fu
 
 ## Local Foundry 0.3.5-dev.5 candidate
 
+Search the launcher for **Iron Furnaces: Foundry Edition** by **allenplay7** (`ironfurnaces_foundry`). The December 20 build’s compatibility filter can hide the published 0.3.4 listing, which targets December 13. Clearing **Works with my build** shows the listing. It does not change the required Nightly. The local dev.5 package installs separately. See the [registry and partner checks](docs/FOUNDRY-DEV5.md#registry-and-partner-checks) for tested versions and limitations.
+
 This checkout targets the December 20 Nightly, Minecraft 26.3, and launcher 0.2.111. It corrects mixed factory Auto Split distribution and the extra item a player could see after opening a sparsely loaded furnace before its first tick. See [the test report and reproduction steps](docs/FOUNDRY-DEV5.md) for offline multiplayer, crafting, save migration and integration results. This build is experimental. Use a separate instance and a disposable world or a copy of a stopped save.
 
 An optional [generator viewer](docs/FOUNDRY-DEV5.md#optional-generator-recipe-viewer) adds per-use energy values for ordinary fuels, blasting fuels and food in a local JEI build. The offline test report also covers rendered AE2 pattern encoding, delivery after restart and a comparison between ordinary and timing-aware dispatch in separate test builds.

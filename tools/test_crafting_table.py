@@ -51,9 +51,9 @@ def ingredients(recipe):
     return dict(enumerate(recipe["ingredients"]))
 
 
-def exercise(session, optional=False):
+def exercise(session, optional=False, silver=False):
     require(session.args.windowed, "Use --windowed for crafting table clicks")
-    data = (ROOT / "content/ironfurnaces" if optional else session.args.content) / "data"
+    data = (ROOT / "content/ironfurnaces" if optional and not silver else session.args.content) / "data"
     root = data / "ironfurnaces/recipe"
     recipes = {}
     for path in sorted(root.rglob("*.json")):
@@ -61,15 +61,23 @@ def exercise(session, optional=False):
         if recipe["type"] not in ("minecraft:crafting_shaped", "minecraft:crafting_shapeless"):
             continue
         grid = ingredients(recipe)
+        if silver and "#c:ingots/silver" not in grid.values():
+            continue
         if bool(set(grid.values()) & OPTIONAL) == optional:
             recipes[path.stem] = (grid, recipe["result"])
-    require(len(recipes) == (11 if optional else 35), ("Unexpected recipe matrix", sorted(recipes)))
+    if silver:
+        require(set(recipes) == {"silver_furnace", "silver_furnace2", "upgrade_silver",
+                                 "upgrade_silver2", "upgrade_gold2"}, sorted(recipes))
+    else:
+        require(len(recipes) == (11 if optional else 35), ("Unexpected recipe matrix", sorted(recipes)))
 
     def resolve(item):
         if not item.startswith("#"):
             return item
         if item in VANILLA:
             return VANILLA[item]
+        if silver and item == "#c:ingots/silver":
+            return "vastores:silver_ingot"
         namespace, tag = item[1:].split(":")
         base = session.args.content / "data" if item in OPTIONAL else data
         file = base / namespace / "tags/item" / (tag + ".json")

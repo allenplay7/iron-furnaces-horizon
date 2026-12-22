@@ -592,7 +592,7 @@ CASES={"timings":timings,"economics":economics,"augments":augments,"upgrades":up
        "menu":menu,"hoppers":hoppers,"blocked":blocked,"batch_capacity":batch_capacity,
        "remainders":remainders,"augment_swap":augment_swap,"persistence":persistence}
 
-def main():
+def main(prepare=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--game",type=Path,required=True)
     p.add_argument("--ctl",type=Path,required=True)
@@ -603,6 +603,8 @@ def main():
     p.add_argument("--offscreen",action="store_true",help="Render without a visible window (requires --windowed)")
     p.add_argument("--keep-going",action="store_true",help="Record failures and try the remaining independent cases")
     p.add_argument("--only",default=",".join(CASES))
+    if prepare:
+        p.add_argument("--partner", type=Path, required=True)
     args=p.parse_args()
     if args.offscreen and not args.windowed:
         p.error("--offscreen requires --windowed")
@@ -614,6 +616,8 @@ def main():
     if not all(name in CASES for name in selected): p.error("unknown case in --only")
     session=Session(args)
     try:
+        if prepare:
+            prepare(session)
         session.start()
         for name in selected:
             if name=="menu" and not args.windowed:
