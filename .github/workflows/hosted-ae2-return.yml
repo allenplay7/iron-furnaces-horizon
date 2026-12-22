@@ -231,7 +231,12 @@ jobs:
           PY
           (
             cd "$TEST_ROOT/ae2-rebuilt"
+            # The CLI uses a different signed-list cache than the launcher. A mirror
+            # override reads only cached trust records; a fresh hosted job has none.
+            # Use the normal authenticated distribution route for this exact SDK pin.
+            unset HORIZON_SDK_BASE
             cargo horizon-mod build --wasm
+            cmp .horizon/sdk/sdk.json "$TEST_ROOT/sdk-mirror/sdk-$HORIZON_PIN/sdk.json"
             cargo horizon-mod check target/horizon-mod/ae2_horizon.hmod
           )
           python3 - "$TEST_ROOT" "$HORIZON_PIN" <<'PY'
