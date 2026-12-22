@@ -43,8 +43,8 @@ def run(args):
         provenance(binary, target)
         record = json.loads(binary.with_name("native-mods.json").read_bytes())
         require(not record["left_out"] and [(m["id"], m["version"], m["sha256"]) for m in record["mods"]] == [
-            ("ironfurnaces_foundry", "0.3.5-dev.8", "e28d4a894601ebba9bb1d4b6bcf208b3a00ea32fb1ac08f38bce907eb6ae37b8")
-        ], "Expected standalone Foundry dev.8")
+            ("ironfurnaces_foundry", "0.3.5-dev.9", "cbf8c6e9b01f0ba079b3c24534652fa2b0af3f241d7037ee926b0e4d825bc491")
+        ], "Expected standalone Foundry dev.9")
     archive = args.partner.read_bytes()
     digest = hashlib.sha256(archive).hexdigest()
     require(digest == PARTNERS["jade-factory"][2], "Wrong Jade archive")

@@ -31,3 +31,5 @@ Draw the two localized page hints below the furnace tab to avoid the movement tu
 Clear stale generator output, Rainbow activity and factory activity after a machine changes mode. Repair stale indicators in loaded worlds on the next machine tick. Preserve stored energy.
 
 - Added the Crystal Furnace waterlogged state for source water, bucket use and water retention when mined.
+
+- Reconcile saved furnace ownership with loaded blocks and release obsolete Rainbow chunk tickets without dropping live or unloaded locations.

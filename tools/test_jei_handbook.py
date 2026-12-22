@@ -8,7 +8,7 @@ from smoke import CASES, main, require
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
 
 EXPECTED = {
-    "ironfurnaces_foundry": ("0.3.5-dev.8", "e28d4a894601ebba9bb1d4b6bcf208b3a00ea32fb1ac08f38bce907eb6ae37b8"),
+    "ironfurnaces_foundry": ("0.3.5-dev.9", "cbf8c6e9b01f0ba079b3c24534652fa2b0af3f241d7037ee926b0e4d825bc491"),
     "jei_hzn": ("0.10.12+foundry.5.2", "360e3fc5c9b81337c5bca1548b088ad52e98d2b359473344565a2fe3a52b65c0"),
 }
 
@@ -22,7 +22,7 @@ def paired_sources(manifest):
     require(manifest["target"] == "client" and not manifest["left_out"]
             and manifest["horizon"] == PIN
             and len(manifest["mods"]) == 2 and pair in (EXPECTED, DISPLAY),
-            "Use dev.8 with the exact .5.2 or .6 JEI preview")
+            "Use dev.9 with the exact .5.2 or .6 JEI preview")
     return pair
 
 

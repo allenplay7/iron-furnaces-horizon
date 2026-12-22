@@ -1,6 +1,6 @@
 # Foundry 0.3.4 parity and evidence
 
-This page records the published 0.3.4 baseline. See [dev.8 Crystal Furnace waterlogging](FOUNDRY-DEV8.md), [dev.7 gameplay and migration results](FOUNDRY-DEV7.md), [dev.6 gameplay checks](FOUNDRY-DEV6.md#offline-evidence) and [compatible test packages](FOUNDRY-DEV6.md#optional-mods-in-the-same-world) for subsequent work. Results on the December 20 Nightly apply to that exact build.
+This page records the published 0.3.4 baseline. See [dev.9 Rainbow chunk loading](FOUNDRY-DEV9.md), [dev.8 Crystal Furnace waterlogging](FOUNDRY-DEV8.md), [dev.7 gameplay and migration results](FOUNDRY-DEV7.md), [dev.6 gameplay checks](FOUNDRY-DEV6.md#offline-evidence) and [compatible test packages](FOUNDRY-DEV6.md#optional-mods-in-the-same-world) for subsequent work. Results on the December 20 Nightly apply to that exact build.
 
 This audit covers the experimental [published archive](https://github.com/allenplay7/iron-furnaces-horizon/releases/tag/foundry-v0.3.4) at [995647e](https://github.com/allenplay7/iron-furnaces-horizon/tree/995647e75309a120018efa79efe939460aa51c56). The [content tables](FOUNDRY-CONTENT.md) enumerate the 14 blocks, 29 other items, 58 shipped recipes and configuration options. A successful fixture covers only the behavior named. No completion percentage or approved exclusions are implied.
 

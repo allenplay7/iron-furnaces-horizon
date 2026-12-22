@@ -11,6 +11,7 @@ use mod_api::{
     BlockSide, Compound, Host, LevelRef, ModBlockEntityView, ServerHost, Tag, TicketController,
     TicketOwner,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 pub static RAINBOW: OnceLock<TicketController> = OnceLock::new();
 pub static WIRELESS: OnceLock<TicketController> = OnceLock::new();
@@ -49,7 +50,7 @@ pub fn track(host: &mut dyn ServerHost, pos: [i32; 3], owner: u128) {
     positions.extend_from_slice(&pos);
     let _ = player.set_persistent_data(host, data);
 }
-fn positions(host: &dyn Host, owner: u128) -> Vec<[i32; 3]> {
+fn positions(host: &dyn Host, dimension: &str, owner: u128) -> Vec<[i32; 3]> {
     let Some(player) = host.player(owner) else {
         return Vec::new();
     };
@@ -59,11 +60,60 @@ fn positions(host: &dyn Host, owner: u128) -> Vec<[i32; 3]> {
     let Some(Tag::Compound(levels)) = data.get(&(INDEX).into()) else {
         return Vec::new();
     };
-    let Some(Tag::IntArray(points)) = levels.get(&(host.dimension()).into()) else {
+    let Some(Tag::IntArray(points)) = levels.get(&dimension.into()) else {
         return Vec::new();
     };
     points.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect()
 }
+// Never load an unknown location just to validate the index. A saved
+// furnace outside the simulation distance can still be needed on restart.
+fn still_owned(host: &dyn Host, level: LevelRef, uuid: u128, pos: [i32; 3]) -> bool {
+    if !level.is_loaded(host, pos) {
+        return true;
+    }
+    let Some(block) = level.block(host, pos) else {
+        return true;
+    };
+    if Tier::from_block(&block.id(host)).is_none() {
+        return false;
+    }
+    // A block entity can be temporarily unavailable while its chunk loads.
+    host.block_entity(level, pos)
+        .and_then(|entity| entity.data(host))
+        .is_none_or(|data| owner(&data) == Some(uuid))
+}
+
+fn prune(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, uuid: u128) {
+    let Some(player) = host.player(uuid) else {
+        return;
+    };
+    let Some(mut data) = player.persistent_data(host) else {
+        return;
+    };
+    let Some(Tag::Compound(levels)) = data.get_mut(&INDEX.into()) else {
+        return;
+    };
+    let Some(Tag::IntArray(points)) = levels.get_mut(&dimension.into()) else {
+        return;
+    };
+    // Keep the original order, other dimensions and unrelated player data.
+    if !points.len().is_multiple_of(3) {
+        return;
+    }
+    let mut write = 0;
+    for read in (0..points.len()).step_by(3) {
+        let pos = [points[read], points[read + 1], points[read + 2]];
+        if still_owned(host, level, uuid, pos) {
+            points[write..write + 3].copy_from_slice(&pos);
+            write += 3;
+        }
+    }
+    if write != points.len() {
+        points.truncate(write);
+        let _ = player.set_persistent_data(host, data);
+    }
+}
+
 pub fn release(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -125,7 +175,7 @@ pub fn ready(host: &mut dyn ServerHost, pos: [i32; 3], e: &ModBlockEntityView<'_
     let now = level.game_time(host).unwrap_or(0);
     let mut count = 1;
     let mut generators = Vec::new();
-    for point in positions(host, who) {
+    for point in positions(host, host.dimension(), who) {
         if let Some(&controller) = RAINBOW.get() {
             if let Some(c) = level.chunk_ref(host, [point[0] >> 4, point[2] >> 4]) {
                 c.set_mod_forced(host, controller, TicketOwner::Entity(who), true, false);
@@ -185,40 +235,52 @@ pub fn maintenance(host: &mut dyn ServerHost, level: LevelRef) {
         }
     }
     if let Some(&controller) = RAINBOW.get() {
-        let owners: std::collections::BTreeSet<_> = level
-            .mod_forced_chunks(host, controller)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|v| v.0)
-            .collect();
-        for who in owners {
-            let valid = if let TicketOwner::Entity(uuid) = who {
-                level
-                    .online_players(host)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|p| p.uuid() == uuid)
-                    && positions(host, uuid).into_iter().any(|p| {
-                        inventory::snapshot(
-                            host,
-                            BlockSide {
-                                level,
-                                pos: p,
-                                side: None,
-                            },
-                        )
-                        .is_some_and(|(_, mut e)| {
-                            let e = ModBlockEntityView::new(&mut e);
-                            e.id() == Tier::Rainbow.block_id()
-                                && owner(&e.nbt) == Some(uuid)
-                                && mode(host, &e) == MachineMode::Generator
-                        })
-                    })
-            } else {
-                false
-            };
-            if !valid {
-                release(host, level, controller, who);
+        let mut tickets = BTreeMap::<_, Vec<_>>::new();
+        for (who, chunk, natural) in level.mod_forced_chunks(host, controller).unwrap_or_default() {
+            tickets.entry(who).or_default().push((chunk, natural));
+        }
+        // Sweep online owners once a second, even without a Rainbow. This
+        // also repairs saves made before removed furnaces were untracked.
+        let sweep = level.game_time(host).is_some_and(|t| t % 20 == 0);
+        if !sweep && tickets.is_empty() {
+            return;
+        }
+        let Some(dimension) = level.dimension().id(host) else {
+            return;
+        };
+        let online: BTreeSet<_> = level.online_players(host).unwrap_or_default()
+            .into_iter().map(|player| player.uuid()).collect();
+        if sweep {
+            for &uuid in &online {
+                prune(host, level, &dimension, uuid);
+            }
+        }
+        for (who, held) in tickets {
+            let mut wanted = BTreeSet::new();
+            let mut active = false;
+            if let TicketOwner::Entity(uuid) = who
+                && online.contains(&uuid)
+            {
+                for p in positions(host, &dimension, uuid) {
+                    wanted.insert([p[0] >> 4, p[2] >> 4]);
+                    if !active && level.block(host, p)
+                        .is_some_and(|block| block.id(host) == Tier::Rainbow.block_id())
+                    {
+                        active = inventory::snapshot(host, BlockSide { level, pos: p, side: None })
+                            .is_some_and(|(_, mut e)| {
+                                let e = ModBlockEntityView::new(&mut e);
+                                owner(&e.nbt) == Some(uuid) && mode(host, &e) == MachineMode::Generator
+                            });
+                    }
+                }
+            }
+            for (chunk, natural) in held {
+                // One ticket covers every owned furnace in this chunk.
+                if (!active || !wanted.contains(&chunk))
+                    && let Some(c) = level.chunk_ref(host, chunk)
+                {
+                    c.set_mod_forced(host, controller, who, false, natural);
+                }
             }
         }
     }

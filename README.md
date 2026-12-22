@@ -4,7 +4,7 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
-This source builds **0.3.5-dev.8** for the December 20 Nightly (`c666da0`). Crystal Furnaces now retain source water through cooking and reload. Read the [dev.8 installation and migration notes](docs/FOUNDRY-DEV8.md) before opening a disposable copy. The [dev.7 generator fix and fuel checks](docs/FOUNDRY-DEV7.md) and [dev.6 gameplay checks](docs/FOUNDRY-DEV6.md) document the earlier builds.
+This source builds **0.3.5-dev.9** for the December 20 Nightly (`c666da0`). Rainbow generators release obsolete chunk tickets after furnaces are removed or change owners. Read the [dev.9 installation and migration notes](docs/FOUNDRY-DEV9.md) before opening a disposable copy. See [dev.8 Crystal Furnace waterlogging](docs/FOUNDRY-DEV8.md) and [dev.7 generator and fuel checks](docs/FOUNDRY-DEV7.md) for the earlier changes.
 
 The [optional mod setup](docs/FOUNDRY-DEV6.md#optional-mods-in-the-same-world) lists the exact JEI, Jade, AE2 and Vast Ores versions and installation folders for dev.6. The separate JEI .6 preview labels base recipe time and keeps its controls clear of the ME terminal at scale 3. Install only one JEI version. The [AE2 preview](docs/FOUNDRY-DEV6.md#optional-ae2-storage-and-processing) uses a separate WebAssembly mod. The published AE2 preview.8 package fails to load on this Nightly. Use a fresh test instance and keep your regular saves closed.
 

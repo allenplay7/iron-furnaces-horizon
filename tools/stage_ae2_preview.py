@@ -16,6 +16,7 @@ REV = "94a3b27debcfff2460dd68ed9f307c0c34e22d79"
 EXPECTED = "440f85bc8781914595ba45b9d3b3e6f66a8ed3a57da48f00e9c73d8b62d66d19"
 TIMING = "e69fe7fd9c2403860d522d7a96610c2683764f7845288f18cabf6f49acd9e58e"
 TIMING6 = "c6e9c1ca36e6ee1afd1b2e4139621dc23f04b3bc6abd3df3686b2a6f7d3e9bc9"
+TIMING9 = "616ee4c68d95f14e3d14fe0798e5e4fc8453bfeeaa32292d175c51dd8a803675"
 TIMING8 = "b76aa32d887ab1b428eaefbb98dfa35f33b8c6c273e115ea072ff4e1a75cab8c"
 TIMING7 = "522a25eae7ace54befb17ee324fba80f6f9ffd318c3dc2fac002d3273f7d282a"
 
@@ -57,7 +58,7 @@ mixins = "4b21053b491513f3991272cca1898e39889de06c"
     if timing:
         from ae2_timing_consumer import add_timing_consumer
         add_timing_consumer(dest, version)
-        verify(dest, {"0.3.5-dev.5": TIMING, "0.3.5-dev.6": TIMING6, "0.3.5-dev.7": TIMING7, "0.3.5-dev.8": TIMING8}[version])
+        verify(dest, {"0.3.5-dev.5": TIMING, "0.3.5-dev.6": TIMING6, "0.3.5-dev.7": TIMING7, "0.3.5-dev.8": TIMING8, "0.3.5-dev.9": TIMING9}[version])
 
 
 def verify(dest, expected):
@@ -79,6 +80,6 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--foundry-timing", action="store_true",
                         help="add a QA-only consumer of the Foundry timing API")
-    parser.add_argument("--foundry-version", choices=("0.3.5-dev.5", "0.3.5-dev.6", "0.3.5-dev.7", "0.3.5-dev.8"), default="0.3.5-dev.5")
+    parser.add_argument("--foundry-version", choices=("0.3.5-dev.5", "0.3.5-dev.6", "0.3.5-dev.7", "0.3.5-dev.8", "0.3.5-dev.9"), default="0.3.5-dev.5")
     args = parser.parse_args()
     stage(args.source.resolve(), args.destination.resolve(), args.foundry_timing, args.foundry_version)
