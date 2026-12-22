@@ -232,6 +232,15 @@ def run(args):
     try:
         s.start()
         require(not any("stopped its group" in line for line in s.lines), "WASM load failed")
+        if args.timing_only:
+            from stage_ae2_preview import EXPECTED, TIMING
+            from test_ae2_dispatch import compare_machines
+            require(native in (EXPECTED, TIMING), "Expected pinned control or timing build")
+            result["fixture"] = ("Foundry timing consumer" if native == TIMING
+                                 else "AE2 direction order control")
+            compare_machines(s, mark, native == TIMING)
+            result["status"] = "passed"
+            return
         if args.same_product_only:
             result["fixture"] = "two export requests for iron ingots on the same network and furnace"
             same_product(s, mark)
@@ -801,5 +810,6 @@ if __name__ == "__main__":
     ap.add_argument("--accept-eula", action="store_true", required=True)
     scenario = ap.add_mutually_exclusive_group()
     scenario.add_argument("--same-product-only", action="store_true", help="two requests for the same product")
+    scenario.add_argument("--timing-only", action="store_true", help="compare dispatch to two adjacent furnaces")
     scenario.add_argument("--factory-only", action="store_true", help="exercise electric factory bus transfers separately")
     run(ap.parse_args())

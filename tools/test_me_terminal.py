@@ -102,6 +102,11 @@ def run(args):
     c = LoopbackClient(args, s, NAME, "-deposit", rendered=True)
     try:
         s.start()
+        if args.encode_pattern:
+            from test_pattern_encoding import encode_and_process
+            encode_and_process(s, c, connect, open_at, mark)
+            result["status"] = "passed"
+            return
         s.seed("iron", 1)
         s.command("fill 1 199 -2 10 199 5 minecraft:stone")
         for x, block in enumerate(("ironfurnaces:iron_furnace", "ae2:energy_acceptor", "ae2:drive", "ae2:terminal"), 5):
@@ -205,4 +210,8 @@ if __name__ == "__main__":
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     ap.add_argument("--wsl-distro", required=True)
     ap.add_argument("--accept-eula", action="store_true", required=True)
-    run(ap.parse_args())
+    ap.add_argument("--encode-pattern", action="store_true")
+    args = ap.parse_args()
+    if args.encode_pattern and not args.native_pair:
+        ap.error("--encode-pattern requires --native-pair")
+    run(args)

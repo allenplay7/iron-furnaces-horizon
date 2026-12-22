@@ -6,4 +6,7 @@ They adapt the Rust source to Horizon c666da0 on December 22, 2026. The patch
 is provided under LGPL-3.0-or-later, with the upstream notice and license texts
 in this directory. It changes API bindings and UI slot representation in a
 separate test build. The partner's artwork is obtained from that checkout only.
-The Foundry package includes neither the patch nor the partner's assets.
+The optional [timing consumer](../ae2_timing_consumer.py) adds a dependency
+on Foundry in a second local test variant. It changes the search order for
+processing targets on December 22, 2026 under the same LGPL-3.0-or-later
+terms. The Foundry package contains no adapter code or partner artwork.

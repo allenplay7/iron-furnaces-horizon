@@ -14,9 +14,10 @@ import zipfile
 
 REV = "94a3b27debcfff2460dd68ed9f307c0c34e22d79"
 EXPECTED = "440f85bc8781914595ba45b9d3b3e6f66a8ed3a57da48f00e9c73d8b62d66d19"
+TIMING = "e69fe7fd9c2403860d522d7a96610c2683764f7845288f18cabf6f49acd9e58e"
 
 
-def stage(source, dest):
+def stage(source, dest, timing=False):
     dest.mkdir(parents=True, exist_ok=False)
     patch = Path(__file__).with_name("ae2-preview8.patch").resolve()
     # Reproduce the Windows checkout used by the Linux server test. The
@@ -45,6 +46,14 @@ horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
 mixins = "4b21053b491513f3991272cca1898e39889de06c"
 """, newline="\n", encoding="utf-8")
 
+    verify(dest, EXPECTED)
+    if timing:
+        from ae2_timing_consumer import add_timing_consumer
+        add_timing_consumer(dest)
+        verify(dest, TIMING)
+
+
+def verify(dest, expected):
     digest = hashlib.sha256()
     paths = {p.relative_to(dest).as_posix(): p for p in dest.rglob("*") if p.is_file()}
     for name, path in sorted(paths.items()):
@@ -52,14 +61,16 @@ mixins = "4b21053b491513f3991272cca1898e39889de06c"
         digest.update(name.encode())
         digest.update(len(data).to_bytes(8, "little"))
         digest.update(data)
-    if digest.hexdigest() != EXPECTED:
+    if digest.hexdigest() != expected:
         raise ValueError(f"Unexpected partner source digest {digest.hexdigest()}")
-    print(f"Verified {len(paths)} AE2 files, launcher source digest {EXPECTED}")
+    print(f"Verified {len(paths)} AE2 files, launcher source digest {expected}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--foundry-timing", action="store_true",
+                        help="add a QA-only consumer of the Foundry timing API")
     args = parser.parse_args()
-    stage(args.source.resolve(), args.destination.resolve())
+    stage(args.source.resolve(), args.destination.resolve(), args.foundry_timing)
