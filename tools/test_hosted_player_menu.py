@@ -650,6 +650,12 @@ def run(args):
                 result["classification"] = ("Offline launcher server and two rendered survival clients"
                                             if args.launcher else
                                             "Offline dedicated server and two rendered survival clients")
+        if args.server_hints:
+            config = fixture.world / "config/ironfurnaces_foundry.json"
+            config.parent.mkdir(exist_ok=True)
+            with config.open("x", encoding="utf-8") as stream:
+                json.dump({"furnaces": {"gold_furnace": {"speed": 41}},
+                           "misc": {"lightupdates": False}}, stream)
         fixture.start()
         fixture.seed("iron", count=1)
         # Reset the seeded ingredients before either player connects.
@@ -674,7 +680,7 @@ def run(args):
         mark("two_clients_joined")
         if args.furnace_light:
             from test_furnace_light import multiplayer
-            result["light"] = multiplayer(fixture, actor, peer)
+            result["light"] = multiplayer(fixture, actor, peer, args.run_dir if args.server_hints else None)
             mark("server_light_setting_reaches_both_clients")
             result.update(status="passed", simultaneous_clients=2,
                           classification="Offline server lighting, rendered actor and headless peer")
@@ -1271,6 +1277,8 @@ if __name__ == "__main__":
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--verify-recipe-awards", action="store_true",
                     help="check recipe discovery for the winner and absence for the peer")
+    ap.add_argument("--server-hints", action="store_true",
+                    help="capture a gold furnace hint before and after server-only config reloads")
     ap.add_argument("--furnace-light", action="store_true",
                     help="measure the effect of a server light setting on both clients")
     ap.add_argument("--factory-auto-split", action="store_true",
@@ -1312,6 +1320,8 @@ if __name__ == "__main__":
         ap.error("--wsl-distro requires a dedicated --engine export")
     if args.jei_generator and (not args.jei or args.jei_mode != "smelting" or args.contested_restart):
         ap.error("--jei-generator requires --jei with the default scenario")
+    if args.server_hints and not args.furnace_light:
+        ap.error("--server-hints requires the furnace light reload scenario")
     if args.furnace_light and (args.jei or args.contested_restart or args.factory_auto_split
                                or args.rainbow_owners or args.spectator_menu or args.require_gui_atlas):
         ap.error("--furnace-light requires a standalone Foundry fixture without menu checks")

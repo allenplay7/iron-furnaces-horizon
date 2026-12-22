@@ -7,7 +7,7 @@ from smoke import require
 from test_rendered_settings import controls
 
 POS = (4, 200, 2)
-SOURCE = "d3ae13497d63c364698c06cb61abfc310512857bbaadeb6dbeb4942881687819"
+SOURCE = "5815c0d457b3e2fc9c37bd64f4a40d4fc5afe43da75803441967b0986b0544f2"
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
 
 
@@ -15,7 +15,7 @@ def menus(s):
     record = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require(record["horizon"] == PIN and record["target"] == "client" and
             [(m["id"], m["sha256"]) for m in record["mods"]] ==
-            [("ironfurnaces_foundry", SOURCE)], "Use the standalone dev.10 client")
+            [("ironfurnaces_foundry", SOURCE)], "Use the standalone dev.11 client")
     frames, scales = {}, {}
     s.command("tick freeze")
     s.call("close")

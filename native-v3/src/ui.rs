@@ -680,7 +680,7 @@ pub fn tooltip(
         (
             [184.0, 109.0, 88.0, 15.0],
             "gui.ironfurnaces.redstone_value",
-            "Comparator subtraction: 0–15",
+            "Comparator subtraction: 0ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“15",
         ),
         (
             [184.0, 129.0, 88.0, 15.0],
@@ -773,14 +773,251 @@ pub fn button(entity: &mut ModBlockEntityView<'_>, id: i32) {
     }
 }
 
+// The server owns the settings. Only the inventory hints read this client
+// cache. Nothing received over the network is applied to the running machines.
+pub(crate) mod display {
+    use crate::rules::{EfficiencyAugment, TIERS};
+    use mod_api::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{OnceLock, RwLock};
+
+    // Protocol v1 uses pairs of (base ticks, batch limit) in TIERS order,
+    // followed by the Rainbow generator bonus. Never transmit the config file.
+    const FIELDS: usize = 2 * TIERS.len() + 1;
+    static CHANNEL: OnceLock<ToClient<Vec<i32>>> = OnceLock::new();
+    static REMOTE: RwLock<Option<[i32; FIELDS]>> = RwLock::new(None);
+    static CHANGED: AtomicBool = AtomicBool::new(false);
+
+    fn snapshot() -> Vec<i32> {
+        let mut values = Vec::with_capacity(FIELDS);
+        for tier in TIERS {
+            values.push(crate::config::cook_ticks(tier, 200, EfficiencyAugment::None) as i32);
+            values.push(crate::config::batch_limit(tier) as i32);
+        }
+        values.push(crate::config::rainbow_output() as i32);
+        values
+    }
+
+    fn validate(values: Vec<i32>) -> Result<[i32; FIELDS], String> {
+        let values: [i32; FIELDS] = values.try_into().map_err(|_| "Wrong furnace hint count")?;
+        for pair in values[..FIELDS - 1].chunks_exact(2) {
+            if !(1..=72_000).contains(&pair[0]) || !(1..=64).contains(&pair[1]) {
+                return Err("Invalid furnace timing or batch limit".into());
+            }
+        }
+        if !(1..=100_000_000).contains(&values[FIELDS - 1]) {
+            return Err("Invalid Rainbow generator bonus".into());
+        }
+        Ok(values)
+    }
+
+    pub(crate) fn register(registrar: &mut dyn Registrar) {
+        let channel = registrar.payload_handlers().registrar("1").optional()
+            .play_to_client_typed::<Vec<i32>>(
+                PayloadId("ironfurnaces_foundry:inventory_hints".into()),
+                |values, _| {
+                    let checked = validate(values)?;
+                    *REMOTE.write().map_err(|_| "Furnace hint lock unavailable")? = Some(checked);
+                    Ok(())
+                },
+            );
+        let _ = CHANNEL.set(channel);
+    }
+
+    pub(crate) fn joined(host: &mut dyn ServerHost, event: &PlayerLoggedInEvent<'_>) {
+        if let (Some(channel), Some(player)) = (CHANNEL.get(), host.player(event.player)) {
+            let _ = channel.send(host, player, &snapshot());
+        }
+    }
+
+    pub(crate) fn changed() {
+        CHANGED.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn flush(host: &mut dyn ServerHost) {
+        // Config callbacks cannot access the player list. Wait for the next tick.
+        if CHANGED.swap(false, Ordering::AcqRel) {
+            if let Some(channel) = CHANNEL.get() {
+                let _ = channel.send_to_all(host, &snapshot());
+            }
+        }
+    }
+
+    pub(crate) fn clear() {
+        if let Ok(mut remote) = REMOTE.write() {
+            *remote = None;
+        }
+    }
+
+    pub(crate) fn get(tier: super::Tier) -> (u32, u32, u32) {
+        if let Ok(remote) = REMOTE.read() {
+            if let Some(values) = remote.as_ref() {
+                if let Some(i) = TIERS.iter().position(|t| *t == tier) {
+                    return (values[2 * i] as u32, values[2 * i + 1] as u32, values[FIELDS - 1] as u32);
+                }
+            }
+        }
+        (
+            crate::config::cook_ticks(tier, 200, EfficiencyAugment::None),
+            crate::config::batch_limit(tier),
+            crate::config::rainbow_output(),
+        )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn disconnect_discards_server_values_without_changing_the_local_config() {
+            let local = snapshot();
+            let mut incoming = local.clone();
+            incoming[0] = 37;
+            incoming[1] = 4;
+            incoming[FIELDS - 1] = 56_789;
+            *REMOTE.write().unwrap() = Some(validate(incoming).unwrap());
+            let displayed = get(TIERS[0]);
+            clear();
+            assert_eq!(displayed, (37, 4, 56_789));
+            assert_eq!(snapshot(), local);
+            assert_eq!(get(TIERS[0]), (local[0] as u32, local[1] as u32, local[FIELDS - 1] as u32));
+        }
+
+        #[test]
+        fn accept_only_complete_bounded_display_values() {
+            let valid = snapshot();
+            assert!(validate(valid.clone()).is_ok());
+            assert!(validate(valid[1..].to_vec()).is_err());
+            let mut longer = valid.clone();
+            longer.push(42);
+            assert!(validate(longer).is_err());
+            for (i, value) in [(0, 0), (2, 72_001), (1, 65), (3, -1),
+                               (FIELDS - 1, 0), (FIELDS - 1, 100_000_001)] {
+                let mut bad = valid.clone();
+                bad[i] = value;
+                assert!(validate(bad).is_err());
+            }
+        }
+    }
+}
+
 pub fn item_tooltip(
     game: &dyn ClientHost,
     stack: &mod_api::ItemStack,
     lines: &mut Vec<(mod_api::Text, u32)>,
 ) {
+    let id = stack.item().id(game);
+    if !id.starts_with("ironfurnaces:") {
+        return;
+    }
+    let mut add = |text: String, color| lines.push((mod_api::Text::literal(text), color));
+    let hint = |name: &str, fallback: &str| {
+        tr(game, &format!("gui.ironfurnaces.hint_{name}"), fallback)
+    };
+    const INFO: u32 = 0xff55ffff;
+    const HELP: u32 = 0xffaaaaaa;
+    const BENEFIT: u32 = 0xff55ff55;
+    const COST: u32 = 0xffffaa55;
+    if let Some(tier) = Tier::from_block(&id) {
+        // Same reference recipe length used by Fabric. Actual recipes can be shorter.
+        let (ticks, limit, bonus) = display::get(tier);
+        let time = if ticks == 1 {
+            hint("one_tick", "Base cook time  1 tick")
+        } else {
+            hint("cook", "Base cook time  {ticks} ticks").replace("{ticks}", &ticks.to_string())
+        };
+        add(time, INFO);
+        if limit > 1 {
+            add(
+                hint("batch", "Up to {count} items per batch").replace("{count}", &limit.to_string()),
+                BENEFIT,
+            );
+        }
+        if tier == Tier::Rainbow {
+            add(
+                hint("bonus", "Generator bonus  {rate} FE/t").replace("{rate}", &bonus.to_string()),
+                COST,
+            );
+            add(hint("tiers", "Run all nine base generators."), HELP);
+            add(hint("buffers", "Leave room in their buffers."), HELP);
+            add(hint("owner", "One Rainbow generator per owner."), HELP);
+        }
+        return;
+    }
+    if let Some(path) = crate::rules::upgrade(&id) {
+        let block_name = |block: &str| {
+            tr(game, &format!("block.{}", block.replace(':', ".")), block)
+        };
+        add(hint("upgrade", "Right-click to upgrade"), HELP);
+        add(
+            hint("from", "From  {block}").replace("{block}", &block_name(path.source_block)),
+            INFO,
+        );
+        add(
+            hint("to", "To  {block}").replace("{block}", &block_name(path.target.block_id())),
+            BENEFIT,
+        );
+        return;
+    }
+    if crate::energy_rules::augment_channel(&id).is_some() {
+        add(hint("install", "Right-click a furnace to install"), HELP);
+        match id.as_str() {
+            "ironfurnaces:augment_speed" => {
+                add(hint("faster", "Halves cooking time"), BENEFIT);
+                add(hint("speed_cost", "Doubles fuel use per batch"), COST);
+            }
+            "ironfurnaces:augment_fuel" => {
+                add(hint("efficient", "Doubles batches per fuel item"), BENEFIT);
+                add(hint("slower", "Adds 25% to cooking time"), COST);
+            }
+            "ironfurnaces:augment_factory" => {
+                add(hint("parallel", "Cooks in parallel lanes"), BENEFIT);
+                add(hint("powered", "Requires FE instead of fuel"), COST);
+            }
+            "ironfurnaces:augment_generator" => {
+                add(hint("generate", "Turns fuel into FE"), BENEFIT);
+                add(hint("no_cooking", "Disables cooking"), COST);
+            }
+            "ironfurnaces:augment_smoking" => {
+                add(hint("smoke", "Uses smoking recipes only"), INFO);
+            }
+            "ironfurnaces:augment_blasting" => {
+                add(hint("blast", "Uses blasting recipes only"), INFO);
+            }
+            _ => {}
+        }
+        return;
+    }
+    match id.as_str() {
+        "ironfurnaces:item_spooky" | "ironfurnaces:item_xmas" => {
+            if id == "ironfurnaces:item_spooky" {
+                add(hint("pumpkin", "Right-click for a pumpkin skin"), COST);
+            } else {
+                add(hint("gift", "Right-click for a gift wrap skin"), BENEFIT);
+            }
+            add(hint("remove", "To remove, sneak and right-click"), HELP);
+            add(hint("empty", "with an empty hand."), HELP);
+            return;
+        }
+        "ironfurnaces:rainbow_coal" => {
+            let left = crate::energy_rules::RAINBOW_COAL_USES.saturating_sub(stack.damage());
+            add(
+                hint("fuel_left", "Fuel uses left  {count}").replace("{count}", &left.to_string()),
+                INFO,
+            );
+            return;
+        }
+        "ironfurnaces:rainbow_core" | "ironfurnaces:rainbow_plating" => {
+            add(hint("rainbow", "Craft a Rainbow Furnace"), INFO);
+            add(hint("core", "Surround one Rainbow Core"), HELP);
+            add(hint("plates", "with eight pieces of plating."), HELP);
+            return;
+        }
+        _ => {}
+    }
     let mut extra = Vec::new();
     let custom_data = crate::tools::custom(stack);
-    match stack.item().id(game).as_str() {
+    match id.as_str() {
         "ironfurnaces:heater" => {
             let energy = number(&custom_data, "ironfurnaces:energy").max(0);
             extra.push(format!(
@@ -875,6 +1112,13 @@ pub fn item_tooltip(
                         tr(game, "gui.ironfurnaces.redstone", "Redstone"),
                         settings[8],
                         settings[9]
+                    ));
+                }
+                if let Some(value) = settings.get(11) {
+                    extra.push(format!(
+                        "{}: {}",
+                        tr(game, "gui.ironfurnaces.auto_split", "Auto split"),
+                        *value != 0
                     ));
                 }
                 if let Some(Tag::String(facing)) = copied.and_then(|tag| tag.get(&"Facing".into()))

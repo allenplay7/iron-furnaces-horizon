@@ -154,7 +154,12 @@ jobs:
           python3 .build/dev9-source/tools/package_v3.py
           tickets=.build/dev9-source/dist/ironfurnaces_foundry-0.3.5-dev.9.hmod
           python3 tools/check_ui_delta.py --tickets "$wet" "$tickets"
-          python3 tools/check_ui_delta.py --light "$tickets" dist/ironfurnaces_foundry-0.3.5-dev.10.hmod
+          mkdir -p .build/dev10-source
+          git archive b4f20994f09691596f0664c419ad2843e65b9ff9 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev10-source
+          python3 .build/dev10-source/tools/package_v3.py
+          light=.build/dev10-source/dist/ironfurnaces_foundry-0.3.5-dev.10.hmod
+          python3 tools/check_ui_delta.py --light "$tickets" "$light"
+          python3 tools/check_ui_delta.py --hints "$light" dist/ironfurnaces_foundry-0.3.5-dev.11.hmod
           python3 tools/stage_legacy_bridge.py "$prior" .build/legacy-bridge
           echo '08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017  .build/legacy-bridge/legacy-bridge.hmod' | sha256sum -c -
       - name: Verify packaged registry dependency graph against the pinned Horizon source
@@ -171,7 +176,7 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.10.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.11.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
@@ -216,7 +221,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.5-dev.10.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.11.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -236,14 +241,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.10.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.10.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.11.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.11.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.5-dev.10.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.11.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.10.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.11.hmod.sha256
       - name: Record direct native linking status
         env:
           DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
@@ -253,14 +258,14 @@ jobs:
         if: steps.direct_native.outputs.result == 'passed'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.10-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.11-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
       - name: Save diagnostic source archive (not release-ready)
         if: steps.direct_native.outputs.result == 'unsupported'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.10-diagnostic-source-only
+          name: iron-furnaces-foundry-0.3.5-dev.11-diagnostic-source-only
           path: release-candidate/
           if-no-files-found: error
       - name: Enforce direct native build gate

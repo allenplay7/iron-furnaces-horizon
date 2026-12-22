@@ -4,7 +4,9 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
-This source builds **0.3.5-dev.10** for the December 20 Nightly (`c666da0`). Burning furnaces emit level 14 light. The server can disable that light while keeping the flames visible. Read the [dev.10 settings and migration notes](docs/FOUNDRY-DEV10.md) before opening a disposable copy. See [dev.9 Rainbow ticket cleanup](docs/FOUNDRY-DEV9.md), [dev.8 Crystal Furnace waterlogging](docs/FOUNDRY-DEV8.md) and [dev.7 generator and fuel checks](docs/FOUNDRY-DEV7.md) for the earlier changes.
+This source builds **0.3.5-dev.11** for the December 20 Nightly. The [standalone inventory update](docs/FOUNDRY-DEV11.md) shows furnace timings, batch sizes, upgrade routes, augment costs and remaining Rainbow Coal uses. It uses a clientbound message for server settings. Keep the separate five-mod preview on its pinned dev.10 archive.
+
+The previous standalone build is **0.3.5-dev.10** for the December 20 Nightly (`c666da0`). Burning furnaces emit level 14 light. The server can disable that light while keeping the flames visible. Read the [dev.10 settings and migration notes](docs/FOUNDRY-DEV10.md) before opening a disposable copy. See [dev.9 Rainbow ticket cleanup](docs/FOUNDRY-DEV9.md), [dev.8 Crystal Furnace waterlogging](docs/FOUNDRY-DEV8.md) and [dev.7 generator and fuel checks](docs/FOUNDRY-DEV7.md) for the earlier changes.
 
 The [storage terminal update](docs/FOUNDRY-STOCK-MENU.md) pairs AE2 and JEI +foundry.10.1 with the unchanged dev.10 furnace archive. It prevents premature local inventory changes when two players try to take stock from one ME cell. Use matching client and server builds.
 

@@ -32,6 +32,7 @@ impl Hooks for IronFurnaces {
         ui::item_tooltip(h, e.stack, e.lines);
     }
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        ui::display::register(r);
         r.register_recipe_type("ironfurnaces:generator_blasting");
         r.register_raw_recipe_serializer(
             "ironfurnaces:generator_blasting",
@@ -151,13 +152,23 @@ impl Hooks for IronFurnaces {
             let _ = config::load_text(&e.config.text);
         }
     }
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        ui::display::joined(host, event);
+    }
+    fn client_player_logging_out(&self, _: &mut dyn ClientHost, _: &mut ClientPlayerLoggingOutEvent) {
+        ui::display::clear();
+    }
+    fn server_tick(&self, host: &mut dyn ServerHost, _: &mut ServerTickEvent<'_>) {
+        ui::display::flush(host);
+    }
     fn config_reloading(&self, _: HostSide, e: &mut ConfigReloadingEvent<'_>) {
-        if e.config.mod_id == MOD_ID {
-            let _ = config::load_text(&e.config.text);
+        if e.config.mod_id == MOD_ID && config::load_text(&e.config.text).is_ok() {
+            ui::display::changed();
         }
     }
     fn config_unloading(&self, _: &mut dyn ServerHost, e: &mut ConfigUnloadingEvent<'_>) {
         if e.config.mod_id == MOD_ID {
+            ui::display::clear();
             config::reset();
         }
     }

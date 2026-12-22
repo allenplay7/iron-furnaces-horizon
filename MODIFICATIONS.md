@@ -35,3 +35,5 @@ Clear stale generator output, Rainbow activity and factory activity after a mach
 - Reconcile saved furnace ownership with loaded blocks and release obsolete Rainbow chunk tickets without dropping live or unloaded locations.
 
 - Match Fabric furnace light level 14 and honor the server lightupdates setting independently of flame models.
+
+- Add localized inventory hints for furnace timing, batch capacity, upgrade paths, augments, decoration and Rainbow materials. Show saved Auto Split on the settings linker. Synchronize bounded display values on join and config reload.

@@ -61,7 +61,7 @@ def lighting(s):
     return history
 
 
-def multiplayer(fixture, actor, peer):
+def multiplayer(fixture, actor, peer, captures=None):
     """Exercise the server config while two offline players watch the same machine."""
     from test_dedicated import POS
     path = fixture.world / "config/ironfurnaces_foundry.json"
@@ -91,17 +91,58 @@ def multiplayer(fixture, actor, peer):
             fixture.sprint(1)
             time.sleep(0.25)
 
+    frames, timings = {}, {}
+
+    def capture(name, ticks):
+        if captures is None:
+            return
+        from check_native_build import digest
+        probe = "6 200 2"
+        fixture.command(f"setblock {probe} minecraft:air")
+        fixture.command(f"setblock {probe} ironfurnaces:gold_furnace")
+        fixture.sprint(1)
+        fixture.command(f"item replace block {probe} container.0 with minecraft:raw_iron 1")
+        fixture.command(f"item replace block {probe} container.1 with minecraft:coal 1")
+        fixture.sprint(ticks - 1)
+        fixture.condition(f"if data block {probe} {{CookTime:{ticks - 1},CookTotal:{ticks}}}")
+        fixture.slot(2, "iron_ingot", 0, probe)
+        fixture.sprint(1)
+        fixture.slot(2, "iron_ingot", 1, probe)
+        timings[name] = ticks
+        if not frames:
+            fixture.command(f"item replace entity {actor.name} hotbar.0 with ironfurnaces:gold_furnace 1")
+            actor.ctl("select", "9")
+            actor.ctl("wait", "10")
+            actor.ctl("interact", *POS.split(), "north")
+            actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
+        actor.ctl("wait", "20")
+        slot = next(item for item in actor.ctl("menu")["slots"] if item["slot"] == 0)
+        require(slot["stack"]["item"] == "ironfurnaces:gold_furnace", slot)
+        ui = actor.ctl("ui")
+        x, y, w, h = next(w["bounds"] for w in ui["widgets"] if w["id"] == "slot-0")
+        require(w == h == 16 and ui["gui_size"][1] == 240, ui["gui_size"])
+        actor.ctl("scroll-at", str(x + 8), str(y + 8), "0")
+        actor.ctl("wait", "8")
+        frame = captures / (name + ".png")
+        actor.ctl("screenshot", str(frame))
+        frames[name] = digest(frame)
+
     try:
         first = observe(False)
+        capture("server-initial", 41)
+        if captures:
+            settings["furnaces"]["gold_furnace"]["speed"] = 23
         settings["misc"]["lightupdates"] = True
         path.write_text(json.dumps(settings), encoding="utf-8")
         disabled = observe(True)
+        capture("server-custom", 23)
     finally:
         path.write_bytes(original)
     restored = observe(False)
+    capture("server-restored", 41)
     fixture.sprint(160)
     fixture.slot(2, "iron_ingot", 1)
-    return dict(initial=first, disabled=disabled, restored=restored, ingots=1)
+    return dict(initial=first, disabled=disabled, restored=restored, ingots=1, frames=frames, gold_ticks=timings)
 
 
 if __name__ == "__main__":

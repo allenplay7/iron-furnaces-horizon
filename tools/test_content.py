@@ -1,5 +1,6 @@
 """Content integrity tests against the actual upstream source and art."""
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -177,6 +178,21 @@ class ContentTests(unittest.TestCase):
         broken["assets/ironfurnaces/blockstates/iron_furnace.json"] = b.encoded({"variants": {"type=0": {}}})
         with self.assertRaisesRegex(ValueError, "Missing or unsupported block states"):
             b.validate_content(broken)
+
+    def test_inventory_hint_translations_and_arguments(self):
+        language = "assets/ironfurnaces/lang/en_us.json"
+        english = self.value(language)
+        self.assertEqual(english, json.loads((b.DEFAULT_OUTPUT / language).read_bytes()))
+        ui = (b.ROOT / "native-v3/src/ui.rs").read_text(encoding="utf-8")
+        calls = re.findall(r'hint\(\s*"(\w+)",\s*"([^"]+)"', ui)
+        labels = {f"gui.ironfurnaces.hint_{key}": fallback for key, fallback in calls}
+        self.assertEqual(len(labels), 29)
+        self.assertEqual(labels, {k: v for k, v in english.items() if k.startswith("gui.ironfurnaces.hint_")})
+        placeholders = {"cook": "ticks", "bonus": "rate", "batch": "count",
+                        "from": "block", "to": "block", "fuel_left": "count"}
+        for key, fallback in calls:
+            expected = [placeholders[key]] if key in placeholders else []
+            self.assertEqual(re.findall(r"{(\w+)}", fallback), expected, key)
 
     def test_menu_output_is_result_only(self):
         menu = self.value("data/ironfurnaces/horizon/menu/furnace.json")
