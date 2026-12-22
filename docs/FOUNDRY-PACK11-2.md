@@ -62,3 +62,9 @@ python tools/test_hosted_player_menu.py --accept-eula --engine WSL_ENGINE --wsl-
 ```
 
 RUN and GAMES must be separate new directories outside the prepared resources. The test puts logs and Windows control endpoints in RUN and creates a private Linux world next to the server export. You can omit `--client-games GAMES` for local client files under RUN. The extended timeout applies only to the initial connection of each player.
+
+After the server changes the echo shard recipe, each rendered client has up to 180 seconds to reply to a single wait command. Other control calls still have eight seconds. The recorded `post_reload_wait_seconds` includes 30 game ticks on the first client and one on the second. It measures the test driver's wait, so use the separate [reload timing procedure](FOUNDRY-RELOADS-DEV11.md) to measure the server. Run this additional check on the four captured fuel views.
+
+```powershell
+./tools/check_world_fuel_frames.ps1 -Run RUN -Hosted
+```

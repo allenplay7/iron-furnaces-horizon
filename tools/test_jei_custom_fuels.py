@@ -1,6 +1,7 @@
 """Check custom blasting fuels in a world data pack with the packaged JEI viewer."""
 import hashlib
 import json
+import time
 
 from smoke import CASES, WORLD, main, require
 from test_jei_handbook import paired_sources, prepare
@@ -63,7 +64,7 @@ def change_echo_recipe(world):
     file.write_text(json.dumps(updated), encoding="ascii")
 
 
-def hosted(s, actor, mark):
+def hosted(s, actor, mark, peer=None):
     packs = s.command("datapack list enabled")
     require(any("file/qa_fuels" in line for line in packs), packs)
     def call(*words):
@@ -96,7 +97,13 @@ def hosted(s, actor, mark):
     # Only the server has the data pack. Both clients stay connected.
     change_echo_recipe(s.world / "world")
     s.command("reload")
-    call("wait", 30)
+    # Reloading the client's resource tables can block control replies.
+    # Keep both original connections and don't retry a click or the reload.
+    started = time.monotonic()
+    actor.ctl("wait", "30", timeout=180)
+    if peer is not None:
+        peer.ctl("wait", "1", timeout=180)
+    ready_seconds = round(time.monotonic() - started, 3)
     call("interact", 4, 200, 2, "north")
     call("wait", 18)
     frames["echo_shard-reloaded"] = inspect(call, s.root, "echo_shard", 150, "-reloaded")
@@ -106,6 +113,7 @@ def hosted(s, actor, mark):
         consume(f"{8 + i * 2} 200 2", "echo_shard", total, budgets["echo_shard"][i])
         mark(f"server_world_fuel_reloaded_{('base', 'speed', 'fuel')[i]}")
     return dict(visual_review_required=True, frames=frames, budgets=budgets,
+                post_reload_wait_seconds=ready_seconds,
                 base_fe={k: budgets[k][0] for k in ("echo_shard", "iron_ingot", "quartz")})
 
 

@@ -59,10 +59,10 @@ class LoopbackClient:
                 stderr=subprocess.STDOUT,
             )
 
-    def ctl(self, *words):
+    def ctl(self, *words, timeout=8):
         proc = subprocess.run(
-            [str(self.args.ctl), "--socket", str(self.sock), "--timeout", "8", *words],
-            timeout=12, text=True, capture_output=True)
+            [str(self.args.ctl), "--socket", str(self.sock), "--timeout", str(timeout), *words],
+            timeout=timeout + 4, text=True, capture_output=True)
         require(proc.returncode == 0, (self.name, words, proc.stdout, proc.stderr))
         answer = json.loads(proc.stdout)
         require(not answer.get("error"), answer)

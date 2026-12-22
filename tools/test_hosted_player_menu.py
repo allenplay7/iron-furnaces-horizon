@@ -723,7 +723,7 @@ def run(args):
         result["opened_menu"] = actor.ctl("menu")
         mark("player_opened_menu")
         if args.jei_world_fuels:
-            result["world_fuels"] = hosted(fixture, actor, mark)
+            result["world_fuels"] = hosted(fixture, actor, mark, peer if args.stack_partners else None)
             for client in (actor, peer):
                 require(client.process.poll() is None, "Client exited during reload")
                 fixture.condition(f"if entity @a[name={client.name}]")

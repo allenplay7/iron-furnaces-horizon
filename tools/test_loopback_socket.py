@@ -13,6 +13,24 @@ from smoke import create_scratch
 
 
 class ClientScratch(unittest.TestCase):
+    def test_reload_timeout_is_per_call(self):
+        with tempfile.TemporaryDirectory() as temp:
+            args = SimpleNamespace(run_dir=Path(temp), ctl="ctl")
+            client = LoopbackClient(args, None, "Player", "-actor")
+            with patch("rendered_loopback_client.subprocess.run") as run:
+                run.return_value = SimpleNamespace(returncode=0, stdout="{}", stderr="")
+                client.ctl("wait", "30", timeout=180)
+                client.ctl("inventory")
+                self.assertEqual(len(run.call_args_list), 2)
+                for command, seconds in zip(run.call_args_list, (180, 8)):
+                    argv = command.args[0]
+                    self.assertEqual(argv[argv.index("--timeout") + 1], str(seconds))
+                    self.assertEqual(command.kwargs["timeout"], seconds + 4)
+                run.return_value = SimpleNamespace(returncode=1, stdout="", stderr="timeout")
+                with self.assertRaises(AssertionError):
+                    client.ctl("wait", "30", timeout=180)
+                self.assertEqual(run.call_count, 3)
+
     def test_reject_overlap_or_reuse(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
