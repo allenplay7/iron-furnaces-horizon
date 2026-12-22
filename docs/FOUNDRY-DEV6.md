@@ -26,6 +26,7 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Controls and slots | At each scale, 12 factory slots switched to three augment slots and back. Clicking the widened area of Auto Out worked. A click in the gap changed neither switch. A separate 31-click sequence matched the earlier settings values and reset all six sides. |
 | Energy | Six iron ingots cost 24,000 FE. The generator stored 3,200 FE after 80 ticks. The transmitter retained 640,000 FE. |
 | Furnace wall | The ordinary, Halloween and Christmas rows each covered all 13 tiers. All 39 lit. After saving at tick 57 and reopening, every furnace kept its orientation and skin and held one iron ingot at both tick 180 and tick 500. |
+| Rendered furnace fronts | All 78 lit and unlit views matched the expected texture. Swapping the two screenshots made all 78 checks fail. The test covers north-facing fronts in standard cooking mode. |
 | Survival | Placement and drops passed for all 13 tiers. Each of 16 upgrade routes retained seven input items. Repeating the invalid upgrade consumed nothing. The standard crafting table produced all 35 expected recipes. |
 | Optional material tags | A disposable test provider supplied seven substitute tags. All 11 optional recipes crafted. This establishes recipe wiring only. The Allthemodium family still needs its actual material provider. |
 | Factory and power | All 23 scenarios passed, including mixed inputs, lane reservations, processing retries, directional hoppers and wireless transfer. The nine-tier Rainbow network produced 500,000 bonus FE and disabled the bonus when one tier stopped. |
@@ -39,6 +40,34 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, five partner-load checks, three guide checks and 11 hook targets passed. The suites overlap. |
 
 The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. These are local Windows results. The remote jobs and older packages have their own status.
+
+### Checking the wall screenshots
+
+With PowerShell 7 on Windows, run `./tools/check_wall_textures.ps1 -Run WALL_DIRECTORY -Archive FOUNDRY_ARCHIVE` on the original 1280 × 720 captures from `tools/test_furnace_wall.py`. The script projects the centre of each texel using the fixture camera. It compares RGB values with the 30 packaged front textures, including all animation frames of the rainbow tier. Transparent texels reveal the background and are excluded from the corresponding comparison. The expected texture must score at least 0.98 on cosine similarity and outrank every other texture. The lowest observed score was 0.986839.
+
+The holiday skins follow the [Fabric interaction rules](https://github.com/astryxion/Iron-Furnaces/blob/e1fabfe21abf5b11de1efb2b2f773d5561539d4c/Fabric%2026.3/src/main/java/ironfurnaces/blocks/furnaces/BlockIronFurnaceBase.java#L108-L124). Use the Halloween or Christmas item on the furnace. Crouch and interact with an empty hand to reset the skin. The reference uses a saved skin selection with no calendar check.
+
+## Optional mods in the same world
+
+For a fresh Minecraft 26.3 test instance on `c666da0`, enable the following five packages. Build the two native mods together with the launcher. Enable the remaining packages in the regular mod folder. Keep just one copy of each mod ID.
+
+| Folder | Mod | Tested version |
+| --- | --- | --- |
+| `horizon-native-mods` | Iron Furnaces Foundry | `0.3.5-dev.6` |
+| `horizon-native-mods` | JEI | `0.10.12+foundry.5.2` |
+| `horizon-mods` | Jade | `0.1.3+foundry.6` |
+| `horizon-mods` | AE2 | `0.8.6-preview.8+foundry.6` |
+| `horizon-mods` | [Vast Ores by voltzz900](https://playhorizon.dev/mods/vastores) | `0.4.1` |
+
+Install Vast Ores separately through the launcher. It supplies the raw silver and ingot for this test. The three `+foundry` packages are local previews. The Foundry archive also works on its own.
+
+The five packages ran together in one offline Windows world. All 11 JEI iron transfer checks passed. Selecting **Raw Silver** in JEI moved the one item from the player's inventory into the iron furnace. Selecting **Block of Raw Silver** instead opened a crafting recipe, which the input check rejected. Jade showed 50% while cooking and then displayed the ingot. The result slot was empty at tick 159 and held one ingot at tick 160.
+
+An AE2 import bus with an iron filter left the silver in the furnace. Switching to silver transferred exactly one ingot to the storage cell. The player withdrew it through the ME terminal. A second click and 320 more ticks left the cell and furnace empty with one ingot in the player's inventory. The screenshots show a small overlap between JEI's page controls and the terminal's upper-right corner at scale 3.
+
+JEI .5.2 displays the recipe's base duration of **10s**. This iron furnace took **8s** at 20 ticks per second. The generic category lists multiple tiers, so the displayed number does not predict the selected furnace's speed.
+
+To repeat the combined test, use the client built with Foundry and JEI. Copy the three regular test packages to a separate input folder under the names `jade_horizon.hmod`, `ae2_horizon.hmod` and `vastores.hmod`. Run `python tools/test_combined_partners.py --game CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV6 --partner INPUT_FOLDER --windowed --offscreen --run-dir NEW_DIRECTORY`. The harness checks the installed native libraries and all three package digests before starting a disposable world.
 
 ## Optional JEI guide and transfers
 
@@ -73,7 +102,7 @@ Reproduce the adapter using `python tools/stage_jade_preview.py ORIGINAL_JADE_0.
 
 ## Optional AE2 storage and processing
 
-Use a new instance and enable **only Foundry** as a native mod. Place `ae2_horizon-0.8.6-preview.8+foundry.6.hmod` in `horizon-mods` and enable it as a WebAssembly mod. For local multiplayer, use the same packages on the server and each client. Keep other AE2 versions out of the instance. The tests paired Foundry with each optional partner separately.
+For the isolated AE2 tests, use a new instance and enable **only Foundry** as a native mod. Place `ae2_horizon-0.8.6-preview.8+foundry.6.hmod` in `horizon-mods` and enable it as a WebAssembly mod. For local multiplayer, use the same packages on the server and each client. Keep other AE2 versions out of the instance.
 
 This is a local compatibility preview derived from [AE2 Horizon preview.8](https://github.com/gtlux34/ae2-horizon/tree/94a3b27debcfff2460dd68ed9f307c0c34e22d79). The separate AE2 package includes its Rust source, credits, notices and licenses. The code is LGPL-3.0-or-later. The textures and models have CC BY-NC-SA 3.0 terms. No AE2 files were added to the Foundry package.
 

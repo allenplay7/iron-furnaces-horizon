@@ -190,7 +190,7 @@ class Session:
             args.append("--offscreen")
         with (self.run / f"client-{self.generation}.log").open("w",encoding="utf-8") as log:
             self.process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, **self.options)
-        deadline = time.monotonic()+180
+        deadline = time.monotonic() + getattr(self.args, "startup_timeout", 180)
         while not self.endpoint.is_file():
             if self.process.poll() is not None:
                 # Report fixed categories only; never print the raw client log in CI.
@@ -214,7 +214,8 @@ class Session:
             if time.monotonic() >= deadline:
                 raise TimeoutError("Game did not create control endpoint")
             time.sleep(.1)
-        self.call("wait-ready", 60, timeout=65)
+        ready_timeout = getattr(self.args, "startup_timeout", 60)
+        self.call("wait-ready", ready_timeout, timeout=ready_timeout + 5)
         state = self.call("state")
         require(state.get("world") == WORLD, state)
         self.command("tick freeze")
