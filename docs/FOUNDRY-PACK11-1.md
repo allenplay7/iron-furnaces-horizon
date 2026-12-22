@@ -4,6 +4,16 @@ Use Minecraft Java 26.3 and Horizon Nightly 2026-12-20 at `c666da0ce8ba97d5542e9
 
 Only the JEI package changes from [pack 11](FOUNDRY-PACK11.md). When you click the recipe's plus button, the viewer briefly shows **Transfer requested**. Check the furnace slots for the result. The server may decline a request, for example when the only remaining space belongs to a different batch. Shift-click requests a larger transfer. The viewer keeps the recipe identifier and quantity flag in the request. It shows errors in red and shortens long messages to fit the window.
 
+## Check the installation
+
+Run the read-only check from the source root in PowerShell. Give it the instance directory containing both mod folders. It compares filenames and SHA-256 values and lists extra top-level .hmod files. An extra package indicates a different configuration. The check does not inspect saves, contact the network, run mod code or check which mods are enabled.
+
+```powershell
+./tools/check_pack_install.ps1 -Instance 'C:\Games\Horizon\Furnace Test'
+```
+
+Use `-Build 11` for the previous five-mod pack or `-Build Standalone` for dev.11 alone. To test the checker on disposable fixtures, run `python tools/test_pack_install.py Iron-Furnaces-five-mods-11.zip Iron-Furnaces-five-mods-11.1.zip`.
+
 ## Reproduce the pack
 
 Start in the source root with Python 3.11 or newer, PowerShell 7, the previous five-mod ZIP and fresh output directories. See [pack 11 build notes](FOUNDRY-PACK11-TESTS.md) for the earlier inputs.
