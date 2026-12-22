@@ -69,8 +69,10 @@ def apply(root):
         (src / (name + ".rs")).write_text(data, encoding="utf-8", newline="\n")
 
 
-def stage(checkout, dest, observer=False):
+def stage(checkout, dest, observer=False, guide=False):
     """Export the pinned source without editing the supplied repository."""
+    if guide and observer:
+        raise ValueError("The item guide is tested without the observer")
     revision = "4b0f4bb48744a7b2d01286e5781efd938858490d"
     raw = subprocess.check_output([
         "git", "-C", str(checkout), "-c", "core.autocrlf=false", "archive",
@@ -128,6 +130,18 @@ def stage(checkout, dest, observer=False):
             "Only install one jei_hzn package per instance.\n",
             encoding="utf-8", newline="\n")
         target = dest.parent / "jei_hzn-0.10.12+foundry.5.hmod"
+        if guide:
+            from jei_handbook import install
+            install(dest)
+            path.write_text(path.read_text(encoding="utf-8")
+                            .replace("0.10.12+foundry.5", "0.10.12+foundry.5.1")
+                            .replace("Foundry Generator Guide", "Foundry Item Guide")
+                            .replace("generator energy pages", "a W item guide and generator energy pages"),
+                            encoding="utf-8", newline="\n")
+            with (dest / "NOTICE").open("a", encoding="utf-8", newline="\n") as notice:
+                notice.write("This revision adds an inventory guide for all 43 Foundry entries. "
+                             "Hover a Foundry item and press W outside search to open it.\n")
+            target = dest.parent / "jei_hzn-0.10.12+foundry.5.1.hmod"
         with zipfile.ZipFile(target, "x") as archive:
             for file in sorted(dest.rglob("*"), key=lambda p: tuple(
                     part.casefold() for part in p.relative_to(dest).parts)):
@@ -154,5 +168,6 @@ if __name__ == "__main__":
     parser.add_argument("checkout", type=Path, help="local Hippeds JEI git checkout")
     parser.add_argument("destination", type=Path, help="new staging folder")
     parser.add_argument("--observer", action="store_true", help="add test-only hitbox logging")
+    parser.add_argument("--guide", action="store_true", help="include the W item guide")
     args = parser.parse_args()
-    stage(args.checkout.resolve(), args.destination.resolve(), args.observer)
+    stage(args.checkout.resolve(), args.destination.resolve(), args.observer, args.guide)

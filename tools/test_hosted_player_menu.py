@@ -645,6 +645,11 @@ def run(args):
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
+        if args.rainbow_owners:
+            from test_rainbow_owners import exercise
+            result["rainbow"] = exercise(fixture, actor, peer, mark)
+            result.update(status="passed", simultaneous_clients=2)
+            return
         iron_recipe = "iron_ingot_from_smelting_raw_iron"
         gold_recipe = "gold_ingot_from_smelting_raw_gold"
         if args.verify_recipe_awards:
@@ -1205,6 +1210,8 @@ if __name__ == "__main__":
                     help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
     ap.add_argument("--accept-eula", action="store_true")
+    ap.add_argument("--rainbow-owners", action="store_true",
+                    help="check two-player Rainbow ownership, disconnect and reconnect")
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
     ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
@@ -1214,6 +1221,8 @@ if __name__ == "__main__":
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
+        ap.error("--rainbow-owners runs independently of menu and viewer checks")
     if args.viewer_replay and not args.jei_generator:
         ap.error("--viewer-replay requires --jei-generator")
     if args.launcher and args.wsl_distro:

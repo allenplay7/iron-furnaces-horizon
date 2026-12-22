@@ -137,4 +137,4 @@ if __name__ == "__main__":
     CASES["silver"] = silver
     CASES["jade"] = jade
     CASES["jade-preview"] = jade
-    main(prepare=prepare)
+    main(prepare=prepare, partner=True)

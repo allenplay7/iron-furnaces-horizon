@@ -12,7 +12,7 @@ Search the launcher for **Iron Furnaces: Foundry Edition** by **allenplay7** (`i
 
 This checkout targets the December 20 Nightly, Minecraft 26.3, and launcher 0.2.111. It corrects mixed factory Auto Split distribution and the extra item a player could see after opening a sparsely loaded furnace before its first tick. See [the test report and reproduction steps](docs/FOUNDRY-DEV5.md) for offline multiplayer, crafting, save migration and integration results. This build is experimental. Use a separate instance and a disposable world or a copy of a stopped save.
 
-An optional [generator viewer](docs/FOUNDRY-DEV5.md#optional-generator-recipe-viewer) adds per-use energy values for ordinary fuels, blasting fuels and food in a local JEI build. The offline test report also covers rendered AE2 pattern encoding, delivery after restart and a comparison between ordinary and timing-aware dispatch in separate test builds.
+The optional [item guide and generator viewer](docs/FOUNDRY-DEV5.md#optional-item-guide) adds a **W** shortcut for all 43 Foundry items and shows per-use energy values for fuels and food. Install only one JEI version. Use `jei_hzn-0.10.12+foundry.5.1.hmod` for both features. The offline test report also covers Rainbow generator ownership, rendered AE2 pattern encoding and delivery after restart.
 
 **Legacy saves** · The ordinary server refused to open a generated world saved under the original `ironfurnaces` project ID. Leave the missing-mod safeguard enabled. See the [one-time server migration rehearsal](docs/FOUNDRY-DEV5.md#legacy-032-project-id-rehearsal) for the retargeted test and its limitations.
 

@@ -72,6 +72,8 @@ jobs:
         run: python3 tools/test_fetch_ci_minecraft.py
       - name: Reject missing or stopped WASM partners
         run: python3 tools/test_partner_loading.py
+      - name: Verify the Foundry guide inventory and upgrade paths
+        run: python3 tools/test_guide_content.py
       - name: Test typed API adapter and machine rules
         run: python3 tools/check_v3.py --source .build/horizon --test
       - uses: actions/checkout@v4
@@ -96,6 +98,7 @@ jobs:
             tools/test_pattern_encoding.py tools/test_ae2_dispatch.py tools/ae2_timing_consumer.py \
             tools/test_crafting_table.py tools/test_foundry_save_migration.py tools/stage_ae2_preview.py \
               tools/test_registry_partners.py tools/stage_jade_preview.py tools/test_furnace_wall.py \
+              tools/jei_handbook.py tools/test_jei_handbook.py tools/test_rainbow_owners.py \
             tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py
