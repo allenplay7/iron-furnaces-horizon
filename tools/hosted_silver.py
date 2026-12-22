@@ -6,12 +6,12 @@ import time
 from check_native_build import digest
 from smoke import require
 from test_ae2_processing_return import check_wasm_log
-from test_combined_partners import PRODUCT, RAW, TIMING, partners
+from test_combined_partners import PRODUCT, RAW, STOCK, TIMING, partners
 from test_dedicated import POS
 
 
 def install(folder, sources, server, clients):
-    require(sources == TIMING, "Use the exact three native builds")
+    require(sources in (TIMING, STOCK), "Use the exact three native builds")
     packs = partners(sources)
     for directory in (server.world, *(c.directory for c in clients)):
         mods = directory / "horizon-mods"
@@ -97,9 +97,9 @@ def race(server, actor, peer, mark, eventually):
         require(not amount(client, PRODUCT), "Unexpected silver before withdrawal")
         snap(client, "terminal-" + ("actor" if client is actor else "peer"))
 
-    def withdraw():
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            clicks = [pool.submit(c.ctl, "click-slot", "300", "shift") for c in clients]
+    def withdraw(order):
+        with ThreadPoolExecutor(max_workers=len(order)) as pool:
+            clicks = [pool.submit(c.ctl, "click-slot", "300", "shift") for c in order]
             for click in clicks:
                 click.result()
         # A client can predict the shift-click before the authoritative update.
@@ -127,9 +127,8 @@ def race(server, actor, peer, mark, eventually):
         require(any("ae2:item_storage_cell_1k" in line and PRODUCT not in line for line in empty), empty)
         return dict(initial_client_counts=first, server_counts=expected, counts=counts)
 
-    attempts = [withdraw()]
-    for _ in range(4):
-        owner = clients[attempts[-1]["counts"].index(1)]
+    def redeposit(previous):
+        owner = clients[previous["counts"].index(1)]
         slots = [entry["slot"] for entry in owner.ctl("menu")["slots"]
                  if entry["slot"] < 36 and entry["stack"]["item"] == PRODUCT]
         require(len(slots) == 1, slots)
@@ -140,8 +139,20 @@ def race(server, actor, peer, mark, eventually):
         require(any('k: ["vastores:silver_ingot|0|0|"]' in line and 'a: [L; 1L]' in line
                     for line in contents), contents)
         require(all(not amount(c, PRODUCT) for c in clients), "Client kept deposited silver")
-        attempts.append(withdraw())
-    counts = attempts[-1]["counts"]
+
+    attempts = [withdraw(clients)]
+    for i in range(4):
+        redeposit(attempts[-1])
+        attempts.append(withdraw(clients[::-1] if i % 2 == 0 else clients))
+    singles = []
+    previous = attempts[-1]
+    for index, client in enumerate(clients):
+        redeposit(previous)
+        previous = withdraw((client,))
+        require(previous["counts"][index] == 1, ("Single withdrawal failed", index, previous))
+        singles.append(previous)
+    mark("each_player_independently_withdrew_the_same_ingot")
+    counts = previous["counts"]
     mark("concurrent_terminal_clicks_have_one_recipient")
     for client in clients:
         client.ctl("click-slot", "300", "shift")
@@ -157,4 +168,4 @@ def race(server, actor, peer, mark, eventually):
     contents = server.command(cell)
     require(any("ae2:item_storage_cell_1k" in line and PRODUCT not in line for line in contents), contents)
     mark("empty_retries_and_320_ticks_preserve_single_owner")
-    return dict(frames=frames, attempts=attempts, counts=counts)
+    return dict(frames=frames, attempts=attempts, single_withdrawals=singles, counts=counts)

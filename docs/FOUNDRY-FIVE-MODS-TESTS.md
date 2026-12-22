@@ -20,3 +20,20 @@ Choose the server route that matches your platform. The engine command uses a Li
 - The dedicated scenario uses a rendered JEI transfer and survival fuel click, then two rendered players at one ME terminal. Check the authoritative owners after every simultaneous shift-click and require the two clients to agree. A client's first local reading can precede server reconciliation. Recheck the empty cell and player inventories after retries and 320 more ticks.
 
 Keep the gameplay screenshots with results.json. The tests use disposable worlds, loopback connections, offline identities and command-built fixtures. The hosted script's name does not imply a hosted CI run.
+
+## Optional stock menu update
+
+The previous pack is still buildable. Use the following commands for the paired 10.1 previews. BASE contains the prior AE2 +foundry.10 and JEI +foundry.6 hmods. Put the unchanged dev.10 furnace archive in STOCK alongside the two generated packages. Build them together with the same Nightly and use the same Jade and Vast Ores packages as before.
+
+```text
+python tools/package_stock_terminal.py BASE STOCK
+python tools/package_five_mods.py STOCK PARTNERS STOCK.zip --stock
+python tools/test_stock_menu.py --game CLIENT --ctl CTL --resources RESOURCES --content CONTENT --partner PARTNERS --windowed --offscreen --run-dir NEW_STOCK_RUN
+python tools/test_stock_upgrade.py --old-client PREVIOUS_CLIENT --new-client CLIENT --foundry DEV10_HMOD --ctl CTL --resources RESOURCES --partner PARTNERS --run-dir NEW_UPGRADE_RUN
+python tools/test_me_terminal.py --stock-package AE2_STOCK_HMOD --engine ENGINE --client CLIENT --ctl CTL --resources RESOURCES --accept-eula --offscreen --run-dir NEW_RESTART_RUN
+python tools/test_me_terminal.py --stock-package AE2_STOCK_HMOD --engine ENGINE --client CLIENT --ctl CTL --resources RESOURCES --accept-eula --offscreen --encode-pattern --run-dir NEW_PATTERN_RUN
+```
+
+The restart and pattern tests use the three native packages. The five-mod server commands above add both ordinary packages. For the 10.1 pair, a race must leave both initial counts at zero or show the sole server recipient. An initial claim by the losing player fails the test. Alternate the click submission order, then withdraw once with each player acting alone. Require both clients to agree with the server after each transaction and after an empty retry.
+
+The single-player size test runs the network at ordinary speed while the menu is open. Compare the screenshots for the standard, compact and restored views. Each should display the same seven ingots. Check the ordinary chest in the same world. Use the migration test on a generated save only. It checks all 13 furnace tiers, the server's storage cell, Horizon's backup prompt and the unchanged original after the test.

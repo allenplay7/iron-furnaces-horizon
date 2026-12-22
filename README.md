@@ -6,6 +6,8 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 This source builds **0.3.5-dev.10** for the December 20 Nightly (`c666da0`). Burning furnaces emit level 14 light. The server can disable that light while keeping the flames visible. Read the [dev.10 settings and migration notes](docs/FOUNDRY-DEV10.md) before opening a disposable copy. See [dev.9 Rainbow ticket cleanup](docs/FOUNDRY-DEV9.md), [dev.8 Crystal Furnace waterlogging](docs/FOUNDRY-DEV8.md) and [dev.7 generator and fuel checks](docs/FOUNDRY-DEV7.md) for the earlier changes.
 
+The [storage terminal update](docs/FOUNDRY-STOCK-MENU.md) pairs AE2 and JEI +foundry.10.1 with the unchanged dev.10 furnace archive. It prevents premature local inventory changes when two players try to take stock from one ME cell. Use matching client and server builds.
+
 For a complete local setup, see [the five-mod pack](docs/FOUNDRY-FIVE-MODS.md). It combines dev.10, native AE2, JEI, Jade and Vast Ores. The [offline integration checks](docs/FOUNDRY-FIVE-MODS-TESTS.md) cover full inventories, fuel reloads and two players using a single ME cell.
 
 The [optional native AE2 timing preview](docs/FOUNDRY-AE2-TIMING.md) works with dev.10. It chooses the faster eligible Foundry furnace for a supported single-input processing request. Install only one AE2 version in a separate instance.

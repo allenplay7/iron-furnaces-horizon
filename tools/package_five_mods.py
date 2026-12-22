@@ -7,18 +7,20 @@ from zipfile import ZipFile, ZipInfo
 
 from package_ae2_timing import ARCHIVE_SHA
 from test_ae2_processing_return import FOUNDRY_SHA
-from test_combined_partners import TIMING, partners
+from package_stock_terminal import JEI_SHA, STOCK_ARCHIVE, VIEWER_ARCHIVE
+from test_combined_partners import STOCK, TIMING, partners
 
-JEI_SHA = "18fc8ef122e4ea077e44ab7852a6f0d78a23d1a935403e9388940fcce2a54e28"
 NATIVE = dict(ironfurnaces_foundry=FOUNDRY_SHA, ae2_horizon=ARCHIVE_SHA, jei_hzn=JEI_SHA)
 
 
-def build(archives, partners_dir, output):
+def build(archives, partners_dir, output, *, stock=False):
+    sources = STOCK if stock else TIMING
+    native = dict(NATIVE, ae2_horizon=STOCK_ARCHIVE, jei_hzn=VIEWER_ARCHIVE) if stock else NATIVE
     files = {}
-    for name, (version, _) in TIMING.items():
+    for name, (version, _) in sources.items():
         path = archives / f"{name}-{version}.hmod"
-        files["horizon-native-mods/" + path.name] = (path, name, version, NATIVE[name])
-    for name, version, sha in partners(TIMING):
+        files["horizon-native-mods/" + path.name] = (path, name, version, native[name])
+    for name, version, sha in partners(sources):
         path = partners_dir / (name + ".hmod")
         files["horizon-mods/" + path.name] = (path, name, version, sha)
     payload = {}
@@ -34,7 +36,12 @@ def build(archives, partners_dir, output):
                 raise ValueError("Missing license for " + name)
         payload[dest] = data
     guide = Path(__file__).resolve().parents[1] / "docs/FOUNDRY-FIVE-MODS.md"
-    payload["README.md"] = guide.read_text(encoding="utf-8").encode()
+    readme = guide.read_text(encoding="utf-8")
+    if stock:
+        for name in ("ae2_horizon", "jei_hzn"):
+            readme = readme.replace(TIMING[name][0], STOCK[name][0])
+        readme += "\n" + guide.with_name("FOUNDRY-STOCK-MENU.md").read_text(encoding="utf-8")
+    payload["README.md"] = readme.encode()
     payload["SHA256SUMS.txt"] = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {dest}\n" for dest, data in payload.items()
     ).encode()
@@ -52,5 +59,6 @@ if __name__ == "__main__":
     parser.add_argument("archives", type=Path, help="directory with three versioned native preview archives")
     parser.add_argument("partners", type=Path, help="directory with jade_horizon.hmod and vastores.hmod")
     parser.add_argument("output", type=Path, help="new zip file")
+    parser.add_argument("--stock", action="store_true", help="use the paired stock terminal previews")
     args = parser.parse_args()
-    build(args.archives, args.partners, args.output)
+    build(args.archives, args.partners, args.output, stock=args.stock)

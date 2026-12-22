@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from test_ae2_processing_return import Dedicated, ProcessingServer, check_wasm_log
 from test_combined_partners import partners
-from test_jei_handbook import DISPLAY, EXPECTED, PIN, TIMING, paired_sources
+from test_jei_handbook import DISPLAY, EXPECTED, PIN, STOCK, TIMING, paired_sources
 from test_registry_partners import check_load
 from test_me_terminal import finish
 
@@ -34,10 +34,22 @@ class PartnerLoading(unittest.TestCase):
                     [dict(m, version="changed") for m in mods]):
             with self.assertRaises(AssertionError):
                 paired_sources(dict(record, mods=bad), allow_timing=True)
-        for sources in (TIMING, DISPLAY, EXPECTED):
+        for sources in (TIMING, DISPLAY, EXPECTED, STOCK):
             ids = list(sources) + [p[0] for p in partners(sources)]
             self.assertEqual(ids.count("ae2_horizon"), 1)
             self.assertEqual(len(set(ids)), 5)
+
+    def test_stock_menus_require_matching_viewer(self):
+        for ae in (TIMING, STOCK):
+            for jei in (TIMING, STOCK):
+                sources = dict(ae, jei_hzn=jei["jei_hzn"])
+                mods = [dict(id=k, version=v, sha256=h) for k, (v, h) in sources.items()]
+                record = dict(target="client", horizon=PIN, left_out=[], mods=mods)
+                if ae == jei:
+                    self.assertEqual(paired_sources(record, allow_timing=True), sources)
+                else:
+                    with self.assertRaises(AssertionError):
+                        paired_sources(record, allow_timing=True)
 
     def test_reject_unverified_jei_builds(self):
         mods = [dict(id=k, version=v, sha256=h) for k, (v, h) in DISPLAY.items()]

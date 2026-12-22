@@ -19,15 +19,18 @@ DISPLAY = dict(EXPECTED, jei_hzn=("0.10.12+foundry.6",
 
 
 TIMING = dict(DISPLAY, ae2_horizon=(VERSION, SOURCE_SHA))
+STOCK = dict(DISPLAY,
+             ae2_horizon=("0.8.6-preview.8+foundry.10.1", "7e8b85558e87c508cb871dee6b6c8f7a3d00240ab5cee9ebf191b8815301a566"),
+             jei_hzn=("0.10.12+foundry.10.1", "d818c54ab848832b05581e7ce453bb9f2c49be9826c7095260e97db0245389df"))
 
 
 def paired_sources(manifest, *, allow_timing=False):
-    allowed = (EXPECTED, DISPLAY, TIMING) if allow_timing else (EXPECTED, DISPLAY)
+    allowed = (EXPECTED, DISPLAY, TIMING, STOCK) if allow_timing else (EXPECTED, DISPLAY)
     pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
     require(manifest["target"] == "client" and not manifest["left_out"]
             and manifest["horizon"] == PIN
             and len(manifest["mods"]) == len(pair) and pair in allowed,
-            "Use dev.10 with the exact .5.2 or .6 JEI preview")
+            "Use dev.10 with an exact supported set of JEI and optional AE2 archives")
     return pair
 
 

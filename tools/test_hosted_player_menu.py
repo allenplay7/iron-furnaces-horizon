@@ -47,7 +47,7 @@ def run(args):
                 "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
     if args.jei_world_fuels:
-        from test_jei_handbook import paired_sources
+        from test_jei_handbook import STOCK, paired_sources
         from test_jei_custom_fuels import hosted, write_pack
         record = json.loads(args.client.with_name("native-mods.json").read_bytes())
         from package_ae2_timing import verify_libraries
@@ -721,6 +721,11 @@ def run(args):
             mark("both_clients_online_after_reload_and_inventories_intact")
             if args.stack_partners:
                 result["silver"] = race(fixture, actor, peer, mark, eventually)
+                if pair == STOCK:
+                    for attempt in result["silver"]["attempts"]:
+                        require(attempt["initial_client_counts"] in ([0, 0], attempt["server_counts"]),
+                                ("Premature client inventory change", attempt))
+                    mark("no_simultaneous_client_claims")
             check_gui_atlas()
             result.update(status="passed", simultaneous_clients=2)
             return

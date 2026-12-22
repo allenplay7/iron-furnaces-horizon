@@ -42,7 +42,18 @@ def finish(server, client, peer, wasm_clients, result):
 
 def run(args):
     timing_package = getattr(args, "ae2_timing_package", None)
-    if timing_package:
+    stock_package = getattr(args, "stock_package", None)
+    if stock_package:
+        from package_stock_terminal import STOCK_ARCHIVE
+        from package_ae2_timing import verify_libraries
+        from test_jei_handbook import STOCK
+        require(sha256(stock_package) == STOCK_ARCHIVE, "Unexpected AE2 stock archive")
+        for binary in (args.client, args.engine):
+            record = json.loads(binary.with_name("native-mods.json").read_bytes())
+            require(not record["left_out"], "Launcher omitted a native mod")
+            verify_libraries(record, binary, STOCK)
+        args.native_pair = True
+    elif timing_package:
         import package_ae2_timing as companion
         for binary in (args.client, args.engine):
             companion.verify_pair(timing_package, binary)
@@ -53,7 +64,12 @@ def run(args):
     if args.encode_pattern and not paired:
         raise ValueError("Pattern encoding requires a paired preview.8 fixture")
     partner = None
-    if timing_package:
+    if stock_package:
+        archive_sha = STOCK_ARCHIVE
+        foundry = STOCK["ironfurnaces_foundry"][1]
+        partner = STOCK["ae2_horizon"][1]
+        expected = sorted((name, *identity) for name, identity in STOCK.items())
+    elif timing_package:
         archive_sha = companion.ARCHIVE_SHA
         foundry, partner = companion.FOUNDRY_SOURCE, companion.SOURCE_SHA
         expected = [("ae2_horizon", companion.VERSION, partner),
@@ -93,7 +109,7 @@ def run(args):
     mark = result["checks"].append
 
     def capture(client, name):
-        if not timing_package:
+        if not (timing_package or stock_package):
             return
         # The initial offline-server chat warning fades after joining.
         time.sleep(5)
@@ -112,7 +128,7 @@ def run(args):
 
     def connect(c):
         install(c.directory)
-        if timing_package:
+        if timing_package or stock_package:
             # Keep test commands and first-run tutorial toasts off the artifact.
             (c.directory / "options.txt").write_text(
                 "tutorialStep:none\nchatVisibility:2\nguiScale:2\n", encoding="ascii")
@@ -283,6 +299,7 @@ if __name__ == "__main__":
     runtime.add_argument("--native-pair", action="store_true", help="test preview.8 with two offline players")
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    runtime.add_argument("--stock-package", type=lambda p: Path(p).resolve())
     runtime.add_argument("--ae2-timing-package", type=lambda p: Path(p).resolve())
     ap.add_argument("--wsl-distro")
     ap.add_argument("--offscreen", action="store_true")
