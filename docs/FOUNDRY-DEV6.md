@@ -135,7 +135,21 @@ For a fresh run, set `HORIZON_PIN` to the full commit and use the paired client 
 
 The earlier Jade preview showed the factory inventory but omitted lane progress. The separate **Jade for Horizon 0.1.3+foundry.6** preview shows active lane percentages in slot order. Ordinary furnaces still show a single cooking percentage. The adapter reads up to six progress counters, leaves locked containers out of the lane display and includes English and French labels.
 
-The rendered Windows tests used English. Two jobs starting together showed **50% / 50%**. Starting gold 40 ticks after iron showed **75% / 50%**. The server recorded 121 and 81 ticks out of 160. Iron finished with 40 ticks left for gold. After both finished, the progress line disappeared and the overlay showed both ingots. Each pair used 8,000 FE. Separate-host Jade play, French rendering and the six-lane layout remain unverified.
+The two-lane iron furnace showed **50% / 50%** with simultaneous inputs. Starting gold 40 ticks after iron showed **75% / 50%**. The server recorded 121 and 81 ticks out of 160. Iron finished with 40 ticks left for gold. After both finished, the progress line disappeared and the overlay showed both ingots. Each pair used 8,000 FE.
+
+For six lanes, a diamond factory received one raw iron per lane at ten-tick intervals in the order 2, 5, 1, 6, 3, 4. Redstone mode paused the machine during each observation so the world could keep sending block updates. Each job takes 80 ticks. The display lists active jobs in slot order and omits finished slots. It does not label individual slot numbers.
+
+| Checkpoint | Ticks in slots 1 through 6 | Jade percentages | Energy left | Ingots |
+| --- | --- | --- | ---: | ---: |
+| All six running before pause | 40, 60, 20, 10, 50, 30 | 50 / 75 / 25 / 12 / 62 / 37 | 13,500 FE | 0 |
+| 30 more ticks | 70, 0, 50, 40, 0, 60 | 87 / 62 / 50 / 75 | 5,000 FE | 2 |
+| 40 more ticks | 0, 0, 0, 0, 0, 0 | Progress line gone | 0 FE | 6 |
+
+An extra 320 ticks left six ingots and zero FE. The Windows integrated test checked both languages at GUI scales 1, 2 and 3. The Linux dedicated test restarted the server at the first checkpoint and connected two rendered offline clients to the same loopback server. The players looked at opposite faces at scale 3. Jade localized the progress label to **Active lanes** and **Voies actives**. The Foundry block title stayed in English.
+
+The first Linux capture had a chat warning over the second player's progress. A repeat failed when the platform crossed into an unloaded chunk and a player fell. The test now waits for the warning to clear, builds within the forced chunk and verifies the ground under each player. Two fresh worlds passed. The checks matched 18 Windows and 12 Linux frames using the game font at 1280×720. Controls rejected a swapped pair of counters, a stale progress display with a recomputed checksum, and an incorrect checksum. This covers separate processes on one machine. Independent computers remain untested.
+
+For integrated reproduction, use `tools/test_jade_factory.py --only jade-factory --partner JADE_ARCHIVE` with the wall test's client arguments. For Linux, set `HORIZON_PIN=c666da0ce8ba97d5542e9d321d40f9df10455e29`. After accepting the game EULA, run `python tools/test_hosted_jade.py --engine ENGINE --client CLIENT --ctl CONTROL --resources RESOURCES --partner JADE_ARCHIVE --run-dir NEW_DIRECTORY --accept-eula` using matching standalone Foundry builds. Run `./tools/check_jade_frames.ps1 -Run NEW_DIRECTORY -Resources RESOURCES` in PowerShell 7 on Windows. Add `-Hosted` for the dedicated results. The evidence ZIP contains the runs under `jade-six/windows`, `jade-six/linux` and `jade-six/linux-repeat`.
 
 To try it, place just one `jade_horizon-0.1.3+foundry.6.hmod` in the isolated instance's `horizon-mods` directory and enable it. Keep Foundry in `horizon-native-mods`. Use the same Jade variant on both ends because its block messages have distinct IDs. This optional preview adapts Pierddev's Horizon port of Jade by Snownee and contributors. The package contains source, NOTICE and the [CC BY-NC-SA 4.0 license](https://creativecommons.org/licenses/by-nc-sa/4.0/). It is separate from Foundry.
 
