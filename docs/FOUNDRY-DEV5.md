@@ -116,6 +116,8 @@ For a private reproduction, run `python tools/stage_jade_preview.py JADE_HMOD NE
 
 ## Release status
 
+Local integration used the candidate at `8d7a827` and the main branch snapshot at `046c4ac`. The only conflict was in the README. The combined instructions retain the historical installation steps and separate the dev.5 build. Both earlier automation and JEI branches already had patch-equivalent changes in the candidate, including the furnace slot limit and SDK function index check. Applying them again would duplicate work. The Windows menu and AE2 processing harnesses were compared separately with `c516795` and `0eb722e`. Their older release pins should stay with their original evidence. No remote branch, release or pull request was changed.
+
 The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) remains open. The signed SDK's direct `cargo horizon-mod build` command rejects game-modifying native mixins. Its diagnostic source archive passed `cargo horizon-mod check`. The direct build gate remains enforced. The Windows launcher server worked using its native client build. The signed SDK does not supply a standalone Windows GNU server export. The historical 0.3.2 package was available, but its original signed Nightly game index was unavailable, so exact-release migration is unverified. The separate ID rehearsal is described above.
 
 Offline play and disposable saves were the requested scope. Graphical Play, account authentication, independent computers, the remaining material providers, unmodified JEI and AE2 releases and adoption of timing queries by upstream AE2 are outside the passing evidence. The local test package has not been independently reviewed, merged, published or submitted to the registry.
