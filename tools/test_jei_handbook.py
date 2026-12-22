@@ -6,7 +6,7 @@ from jei_handbook import pages
 from smoke import CASES, main, require
 
 EXPECTED = {
-    "ironfurnaces_foundry": ("0.3.5-dev.5", "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd"),
+    "ironfurnaces_foundry": ("0.3.5-dev.6", "c6037d279bf953bc961ee322687c9f20aa18290bbaef1d97e72de0602e69a01b"),
     "jei_hzn": ("0.10.12+foundry.5.2", "360e3fc5c9b81337c5bca1548b088ad52e98d2b359473344565a2fe3a52b65c0"),
 }
 
@@ -18,7 +18,7 @@ def prepare(s):
 def guide(s):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require({m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]} == EXPECTED,
-            "Use the exact dev.5 client and item guide")
+            "Use the exact dev.6 client and item guide")
     require(s.args.windowed, "Use --windowed")
     p = (4, 200, 2)
     s.call("options-set", "chatVisibility", 2)

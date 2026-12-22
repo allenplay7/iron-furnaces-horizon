@@ -30,7 +30,7 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Optional material tags | A disposable test provider supplied seven substitute tags. All 11 optional recipes crafted. This establishes recipe wiring only. The Allthemodium family still needs its actual material provider. |
 | Factory and power | All 23 scenarios passed, including mixed inputs, lane reservations, processing retries, directional hoppers and wireless transfer. The nine-tier Rainbow network produced 500,000 bonus FE and disabled the bonus when one tier stopped. |
 | VastOres 0.4.1 | A real silver ore input resumed at tick 57 and produced one ingot at tick 160. Two factory lanes used 8,000 FE for two ingots. Both counts held through tick 480. Five recipes crafted with VastOres silver. |
-| Linux server | 60 results include all tier timings and batch sizes, hopper filters, backpressure, power, ingredient changes and restart checks. The server ran without clients. |
+| Linux server | The 60 results comprise 56 gameplay cases and four inventory snapshots. They cover all tier timings and batch sizes, hopper filters, backpressure, power, ingredient changes and restarts. The server ran without clients. |
 | Distant factory | In a separate eviction test, the chunk stayed unloaded for 200 ticks. Reload preserved 57 paid ticks and 2,575 FE of reserved energy. The factory used 4,000 FE total and produced one item. |
 | Inventory synchronization | One new world per control. A stock furnace with Foundry loaded and a Foundry iron furnace each produced stacks of eight iron ingots, eight gold ingots and one gold ingot. All six shift-clicks gave the same counts in the open client, closed client and authoritative inventory. Counts remained correct after settlement. |
 | Sparse inventory | Restoring a three-slot machine expanded it to 19 slots before extraction. One gold ingot and one XP arrived, with no duplicate after 320 ticks. The stale crafting ID did not unlock. |
@@ -39,6 +39,27 @@ Only five of the 584 package entries changed. The implementation change is confi
 | Source | 40 Rust tests standalone and 41 with the optional JEI .5.2 source, 15 content checks, six resource staging tests, four partner-load checks, three guide checks and 11 hook targets passed. The suites overlap. |
 
 The inventory controls use the original script from [draft #20 at 9e375a4](https://github.com/allenplay7/iron-furnaces-horizon/commit/9e375a46ae15b03e5ae5dd4f97c4c016741a1eb3). The mixed-bank test also checks the backing slot count before and after opening. These are local Windows results. The remote jobs and older packages have their own status.
+
+## Optional JEI guide and transfers
+
+The launcher built dev.6 together with the separate **JEI 0.10.12+foundry.5.2** preview. The Windows test matched both archives to the source digests in the launcher's build record and verified all recorded native libraries. The client used the packaged mods without click instrumentation.
+
+To try the guide in a fresh instance, put `jei_hzn-0.10.12+foundry.5.2.hmod` beside Foundry in `horizon-native-mods`. Enable both and rebuild the native client. Open a furnace, hover over a Foundry item in JEI or the hotbar and press **W**. If search has focus, press **Enter** first. Use the arrow keys or mouse wheel to browse and **Esc** to return to the furnace.
+
+The guide displayed 43 distinct item pages at scale 3. All 43 page bodies and seven repeat views matched the corresponding dev.5 captures. Opening, closing, search focus, wraparound, scrolling, hotbar lookup and scales 1–3 passed. The inventory stayed unchanged.
+
+Smelting, blasting and smoking each passed 11 transfer checks, including single clicks, Shift-clicks and retries. With 11 of 16 items in the furnace, a stack limited to eight with the same item ID and batch could not top it up. A later compatible stack filled it to 16 and left the smaller stack untouched. Two six-item stacks limited to eight filled an empty furnace to eight and left four. A second Shift-click moved nothing.
+
+For generator recipes, the JEI values matched the energy stored in game. The three columns cover the base machine and the two augments. A world data pack supplied the test recipes. Reloading changed the echo shard values in the open world.
+
+| Test fuel | Base FE | Speed FE | Fuel FE |
+| --- | ---: | ---: | ---: |
+| Echo shard | 12,340 | 6,160 | 24,680 |
+| Echo shard after reload | 4,720 | 2,360 | 9,440 |
+| Iron ingot override | 9,980 | 4,980 | 19,960 |
+| Disabled quartz | 0 | 0 | 0 |
+
+Quartz stayed in the machine and the generator recipe was absent from its JEI uses. The paired checks use `tools/test_jei_handbook.py`, `tools/test_jei_packaged_transfer.py` and `tools/test_jei_custom_fuels.py` with the wall test arguments and the paired client. For pixel verification, use `./tools/check_guide_frames.ps1 -Run NEW_DIRECTORY` on the handbook results or the extracted `jei/handbook` evidence directory.
 
 ## Optional Jade progress display
 
@@ -91,4 +112,4 @@ For local multiplayer, use the client installed by the isolated launcher's nativ
 
 The Windows launcher built and ran this exact package. The pinned direct SDK command `cargo horizon-mod build` still rejects native mixins. Its diagnostic archive passed `cargo horizon-mod check`. Direct linking remains a failed release gate. The hosted workflow changes were checked locally only. No remote workflow, merge, publication or registry submission was requested.
 
-Dev.5 retains its separate JEI and AE2 gameplay evidence. Compiling the JEI adapter does not establish paired gameplay for dev.6. Unmodified AE2, the remaining external materials, signed Windows dedicated export and independent release review are still outstanding. The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) covers those requirements. The requested offline and generated-world tests leave independent computers, authenticated play and original player worlds untested.
+The JEI and Jade checks used local previews. Dev.5 retains its separate AE2 gameplay evidence. Published partner compatibility, unmodified AE2, the remaining external materials, signed Windows dedicated export and independent release review are still outstanding. The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) covers those requirements. The requested offline and generated-world tests leave independent computers, authenticated play and original player worlds untested.

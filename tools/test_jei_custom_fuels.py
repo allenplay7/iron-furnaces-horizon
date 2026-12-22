@@ -82,7 +82,7 @@ def hosted(s, actor, mark):
 def run(s):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require({m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]} == EXPECTED,
-            "Use the exact dev.5 client with the .5.2 item guide")
+            "Use the exact dev.6 client with the .5.2 item guide")
     require(s.args.windowed, "Use --windowed")
     packs = s.command("datapack list enabled")
     require(any("file/qa_fuels" in line for line in packs["chat"]), packs)

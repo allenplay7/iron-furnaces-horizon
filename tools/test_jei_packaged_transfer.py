@@ -18,7 +18,7 @@ MODES = {
 def transfer(s, mode):
     manifest = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require({m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]} == EXPECTED,
-            "Use the exact dev.5 client with the .5.2 item guide")
+            "Use the exact dev.6 client with the .5.2 item guide")
     require(s.args.windowed, "Use --windowed")
     ingredient, query, x, tab = MODES[mode]
     item = "minecraft:" + ingredient
@@ -48,9 +48,12 @@ def transfer(s, mode):
     s.call("screenshot", str(frame))
     checks = {}
 
-    def seed(slot, count, batch=1):
+    caps = {}
+
+    def seed(slot, count, batch=1, cap=16):
         location = f"entity @s hotbar.{slot}" if slot >= 0 else f"{BLOCK} container.0"
-        value = (f"{item}[minecraft:max_stack_size=16,minecraft:custom_data={{batch:{batch}}}] {count}"
+        caps[slot] = cap
+        value = (f"{item}[minecraft:max_stack_size={cap},minecraft:custom_data={{batch:{batch}}}] {count}"
                  if count else "minecraft:air")
         s.command(f"item replace {location} with {value}")
 
@@ -78,7 +81,7 @@ def transfer(s, mode):
             path = f"{BLOCK} Items" if i < 0 else "entity @s Inventory"
             batch = 2 if i == 1 else 1
             match = (f'{{Slot:{max(i, 0)}b,id:"{item}",count:{n},components:{{'
-                     f'"minecraft:max_stack_size":16,"minecraft:custom_data":{{batch:{batch}}}}}}}')
+                     f'"minecraft:max_stack_size":{caps[i]},"minecraft:custom_data":{{batch:{batch}}}}}}}')
             result = s.command(f"execute if data {path}[{match}]")
             require("Test passed. Count: 1" in result.get("chat", []), (path, match, result))
 
@@ -93,10 +96,11 @@ def transfer(s, mode):
         s.call("wait", 5)
         s.sprint(40)
         state(lane, hotbar)
-        checks[label] = dict(lane=lane, hotbar=hotbar, shift=maximum)
+        checks[label] = dict(lane=lane, hotbar=hotbar, shift=maximum, lane_limit=caps[-1])
         print(mode, label, flush=True)
 
     # Same recipe and stack cap, distinct custom data in the middle slot.
+    caps[-1] = 16
     for i, n in enumerate((6, 7, 13)):
         seed(i, n, 2 if i == 1 else 1)
     s.call("wait", 6)
@@ -120,6 +124,25 @@ def transfer(s, mode):
     s.call("wait", 6)
     state(11, [0, 7, 9])
     click("retry_with_matching_stock", 16, [0, 7, 4])
+
+    # Identical item and custom data, different stack-size component. An
+    # incompatible stack cannot top up a partial lane or be silently relabeled.
+    seed(-1, 11)
+    seed(0, 6, cap=8)
+    seed(2, 0)
+    s.call("wait", 6)
+    state(11, [6, 7, 0])
+    click("different_limit_only", 11, [6, 7, 0])
+    seed(2, 9)
+    s.call("wait", 6)
+    state(11, [6, 7, 9])
+    click("skip_short_stack", 16, [6, 7, 4])
+    seed(-1, 0, cap=8)
+    seed(2, 6, cap=8)
+    s.call("wait", 6)
+    state(0, [6, 7, 6])
+    click("short_stack_into_empty", 8, [0, 7, 4])
+    click("short_stack_full_retry", 8, [0, 7, 4])
     s.call("key", "escape", "tap")
     s.call("wait", 5)
     s.call("click-at", 384, 224)
