@@ -623,6 +623,9 @@ def run(args):
         mark("jei_actual_player_ingredient_transfer")
 
     try:
+        if args.jei_world_fuels:
+            from test_jei_custom_fuels import write_pack
+            write_pack(fixture.world / "world")
         fixture.start()
         fixture.seed("iron", count=1)
         # Reset the seeded ingredients before either player connects.
@@ -667,6 +670,14 @@ def run(args):
         actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
         result["opened_menu"] = actor.ctl("menu")
         mark("player_opened_menu")
+        if args.jei_world_fuels:
+            from test_jei_custom_fuels import hosted, EXPECTED
+            require({k: tuple(v) for k, v in result["native_sources"].items()} == EXPECTED,
+                    "Use the paired .5.2 item guide build")
+            result["world_fuels"] = hosted(fixture, actor, mark)
+            check_gui_atlas()
+            result.update(status="passed", simultaneous_clients=2)
+            return
         if args.jei_generator:
             from test_jei_generator import check_generator_pages
             result["jei_observer"] = not args.viewer_replay
@@ -1215,12 +1226,16 @@ if __name__ == "__main__":
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
     ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
+    ap.add_argument("--jei-world-fuels", action="store_true", help="test a server-only fuel data pack")
     ap.add_argument("--viewer-replay", type=Path, help="replay recorded coordinates on the uninstrumented viewer")
     ap.add_argument("--jei", action="store_true",
                     help="drive the rendered JEI overlay using the read-only hitbox observer")
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.jei_world_fuels and (not args.jei or args.jei_generator or args.jei_mode != "smelting"
+                                 or args.contested_restart):
+        ap.error("--jei-world-fuels requires --jei alone with the default scenario")
     if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
         ap.error("--rainbow-owners runs independently of menu and viewer checks")
     if args.viewer_replay and not args.jei_generator:

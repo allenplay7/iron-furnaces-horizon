@@ -69,8 +69,25 @@ def apply(root):
         (src / (name + ".rs")).write_text(data, encoding="utf-8", newline="\n")
 
 
-def stage(checkout, dest, observer=False, guide=False):
+def sync_fuels(dest):
+    # The single-player window also reads the client recipe table. Explicitly
+    # request the mod-owned type on join and reload, alongside JEI's machines.
+    lib = dest / "src/lib.rs"
+    code = lib.read_text(encoding="utf-8")
+    anchor = "        for kind in vanilla.chain(machines) {"
+    if code.count(anchor) != 1:
+        raise ValueError("Unexpected JEI datapack_sync hook")
+    code = code.replace(anchor, """        let fuel = "ironfurnaces:generator_blasting";
+        let extra = host.recipe_types().iter().any(|kind| kind == fuel)
+            .then(|| fuel.to_owned());
+        for kind in vanilla.chain(machines).chain(extra) {""")
+    lib.write_text(code, encoding="utf-8", newline="\n")
+
+
+def stage(checkout, dest, observer=False, guide=False, sync=False):
     """Export the pinned source without editing the supplied repository."""
+    if sync and not guide:
+        raise ValueError("Fuel sync requires --guide")
     if guide and observer:
         raise ValueError("The item guide is tested without the observer")
     revision = "4b0f4bb48744a7b2d01286e5781efd938858490d"
@@ -142,6 +159,14 @@ def stage(checkout, dest, observer=False, guide=False):
                 notice.write("This revision adds an inventory guide for all 43 Foundry entries. "
                              "Hover a Foundry item and press W outside search to open it.\n")
             target = dest.parent / "jei_hzn-0.10.12+foundry.5.1.hmod"
+            if sync:
+                sync_fuels(dest)
+                path.write_text(path.read_text(encoding="utf-8")
+                                .replace("0.10.12+foundry.5.1", "0.10.12+foundry.5.2"),
+                                encoding="utf-8", newline="\n")
+                with (dest / "NOTICE").open("a", encoding="utf-8", newline="\n") as notice:
+                    notice.write("December 23, 2026. Sync generator blasting recipes on join and reload.\n")
+                target = dest.parent / "jei_hzn-0.10.12+foundry.5.2.hmod"
         with zipfile.ZipFile(target, "x") as archive:
             for file in sorted(dest.rglob("*"), key=lambda p: tuple(
                     part.casefold() for part in p.relative_to(dest).parts)):
@@ -169,5 +194,6 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path, help="new staging folder")
     parser.add_argument("--observer", action="store_true", help="add test-only hitbox logging")
     parser.add_argument("--guide", action="store_true", help="include the W item guide")
+    parser.add_argument("--sync-fuels", action="store_true", help="sync world fuel recipes with --guide")
     args = parser.parse_args()
-    stage(args.checkout.resolve(), args.destination.resolve(), args.observer, args.guide)
+    stage(args.checkout.resolve(), args.destination.resolve(), args.observer, args.guide, args.sync_fuels)

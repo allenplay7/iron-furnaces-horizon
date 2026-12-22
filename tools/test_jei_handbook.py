@@ -7,7 +7,7 @@ from smoke import CASES, main, require
 
 EXPECTED = {
     "ironfurnaces_foundry": ("0.3.5-dev.5", "bd94ee2d665c566886f72b6de68d3340390ad39845ca8319f47af62c924e5fdd"),
-    "jei_hzn": ("0.10.12+foundry.5.1", "d2c226485f307b4e8945e3dfd21c15e44c33b01e5da1b224e5882a0b74f9b3f6"),
+    "jei_hzn": ("0.10.12+foundry.5.2", "360e3fc5c9b81337c5bca1548b088ad52e98d2b359473344565a2fe3a52b65c0"),
 }
 
 

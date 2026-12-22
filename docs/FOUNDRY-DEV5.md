@@ -32,7 +32,9 @@ To try the build, select the exact Nightly above in a separate Horizon instance.
 | Windows integrated client | 45 named scenarios passed across the final runs, including crafting, all 13 tiers, 16 survival upgrade paths, power, automation, skin changes, config reload, heater item energy retention, and Rainbow Coal from an explosion. |
 | Generated wall | A separate rendered test lit 39 furnaces across all 13 tiers and three skins. After a restart at tick 57, every furnace held one ingot at tick 180 and still held one at tick 500. |
 | Machine screens | Seven additional scenarios passed. I inspected 12 frames including half progress on two, four and six lanes, the 40 FE/t generator, a receiver bound to a transmitter holding 640,000 FE, settings, installed augments, Rainbow Coal durability and four stages of an Emerald Furnace cook. Real placement recorded the acting player's ownership. |
-| Inventory guide | The optional JEI 0.10.12+foundry.5.1 displayed 43 distinct pages. Keyboard navigation, clicks, scrolling, hotbar lookup, search focus, wraparound, closing and GUI scales 1–3 passed. The inventory stayed unchanged. |
+| Packaged recipe transfers | 21 clicks on the uninstrumented .5.2 preview across smelting, blasting and smoking. Same-item stacks with different custom data stayed separate. |
+| World fuel recipes | 12 energy measurements in a disposable world including a live reload, plus three measurements with a server-only pack. All seven captured views passed the Windows frame checker. |
+| Inventory guide | The optional JEI 0.10.12+foundry.5.2 displayed 43 distinct pages. Keyboard navigation, clicks, scrolling, hotbar lookup, search focus, wraparound, closing and GUI scales 1–3 passed. The inventory stayed unchanged. |
 | Survival crafting table | 35 ordinary recipes and 11 recipes using a disposable tag provider. Five of those 11 were also tested with real silver from Vast Ores 0.4.1. |
 | Linux dedicated server | 60 recorded entries including diagnostic snapshots. The separate chunk test retained 57 paid ticks and 2,575 FE reserved, spent 4,000 FE overall, and produced one result. |
 | Offline multiplayer | 15 checks on the Windows launcher server, including two players, settings, Auto Split and restart. Another 22 on Windows clients connecting to a Linux server in WSL, including contested output, partial inventory, stale recipes and reconnect. Both used loopback and synthetic names. |
@@ -76,23 +78,40 @@ Set `HORIZON_PIN` to the full commit above. Every test needs a fresh run directo
 
 ## Optional item guide
 
-Install **one** JEI package in the same dedicated test instance as Foundry. The recommended local package `jei_hzn-0.10.12+foundry.5.1.hmod` includes the earlier generator viewer. Remove the previous JEI version from that instance before enabling the new one. Build the same native mod set on the client and server.
+Install **one** JEI package in the same dedicated test instance as Foundry. The recommended local package `jei_hzn-0.10.12+foundry.5.2.hmod` includes the earlier generator viewer. Remove the previous JEI version from that instance before enabling the new one. Build the same native mod set on the client and server.
 
 Open the furnace menu. Hover a Foundry item in JEI or your hotbar and press **W**. If you are typing in the search box, press **Enter** first. Use the left and right arrows, the mouse wheel or the on-screen buttons to browse. Press **Esc** to return to the menu. The shortcut is registered under **Foundry Guide** in Controls.
 
 The guide covers 13 tiers, six augments, 16 upgrade paths and eight other items or blocks. Timing figures use a 200-tick recipe. Capacity, generation and costs describe the defaults. The English guide does not read live server overrides. The three generator categories still calculate per-use yields separately. I repeated all four fuel lookups on this build with the Windows launcher server and two offline clients. All 12 displayed values matched the table below.
 
-The archive SHA-256 is `fbd54d69ccc3b74d61c4c6155b54f480204e422e2b0e37d9ac6c4c7d015cfde5`. Windows and Linux built identical archives. The tested launcher source digest is `d2c226485f307b4e8945e3dfd21c15e44c33b01e5da1b224e5882a0b74f9b3f6`.
+The archive SHA-256 is `14d157958d26f1274f3d739b801bacc66bbdca804bc8e7ac8ca7d9ea992ab2da`. Windows and Linux built identical archives. The tested launcher source digest is `360e3fc5c9b81337c5bca1548b088ad52e98d2b359473344565a2fe3a52b65c0`.
 
-To reproduce the package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei --guide` on the pinned checkout described below. Run `python tools/test_guide_content.py` for coverage, tier values and upgrade routes. Use `python tools/test_jei_handbook.py --game PAIRED_CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV5 --run-dir NEW_DIRECTORY --windowed --offscreen` for real input and screenshots. The Windows frame checker `tools/check_guide_frames.ps1 -Run NEW_DIRECTORY` verifies distinct page content and repeated navigation targets. It excludes the counter and the animated item from comparisons. The test uses 1280 × 720.
+To reproduce the package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei --guide --sync-fuels` on the pinned checkout described below. Run `python tools/test_guide_content.py` for coverage, tier values and upgrade routes. Use `python tools/test_jei_handbook.py --game PAIRED_CLIENT --ctl CONTROL --resources RESOURCES --content EXTRACTED_DEV5 --run-dir NEW_DIRECTORY --windowed --offscreen` for real input and screenshots. The Windows frame checker `tools/check_guide_frames.ps1 -Run NEW_DIRECTORY` verifies distinct page content and repeated navigation targets. It excludes the counter and the animated item from comparisons. The test uses 1280 × 720.
 
-The downloadable `Foundry-screen-tests.zip` contains those 56 guide frames, four generator lookups and 12 machine captures. The frame checker also accepts the extracted `item-guide` folder. For the separate machine test, run `tools/check_power_visual.py` with the standalone client, control, resources, extracted content and a new run directory.
+The downloadable `Foundry-screen-tests.zip` contains 82 game captures. These include 56 guide frames, four standard generator lookups, seven world fuel views, three transfer screens and 12 machine captures. The frame checker also accepts the extracted `item-guide` folder. For the separate machine test, run `tools/check_power_visual.py` with the standalone client, control, resources, extracted content and a new run directory.
+
+### Recipe transfers and world fuel recipes
+
+With the same arguments as the handbook test, run `tools/test_jei_packaged_transfer.py` and `tools/test_jei_custom_fuels.py` in separate fresh directories. The transfer test uses the rendered Uses tab and the plus button. Seven clicks per category test single-item creation and retry, filling from two matching sources, a full stack retry, Shift-click into an empty lane, a missing match and a retry after restocking. The block, menu, cursor and player inventory were checked after 40 game ticks per click. All inputs had a stack limit of 16. Seven items with a different batch marker stayed untouched. This test ran on the packaged viewer without a hitbox observer.
+
+I found a discrepancy in .5.1. With a world data pack, the generator stored 9,980 FE for an iron ingot while the viewer showed 20,000 FE. Echo shards were missing from the generator tab. Version .5.2 asks the server to send `ironfurnaces:generator_blasting` recipes on join and reload. Both sides need the updated preview. The furnace archive is unchanged.
+
+| World data pack | Recipe energy | Base FE | Speed FE | Fuel FE |
+|---|---:|---:|---:|---:|
+| New echo shard | 12,359 | 12,340 | 6,160 | 24,680 |
+| Iron ingot override | 9,999 | 9,980 | 4,980 | 19,960 |
+| Quartz disabled | 0 | 0 | 0 | 0 |
+| Echo shard after `/reload` | 4,739 | 4,720 | 2,360 | 9,440 |
+
+The machine rounds down to whole 20 FE units before applying the augment. I verified the stored energy and the zero remaining balance. Disabled quartz stayed in its slot and the generator tab disappeared for that item. On reload the original stored FE remained and each machine added the new yield. The replay of the earlier incorrect iron value failed the frame checker as expected.
+
+For a separate server run, add `--jei --jei-world-fuels --require-gui-atlas` to the Windows launcher fixture. Only the server received the data pack. Two offline clients joined. I checked one rendered client and measured the three base yields on the server. The live reload and augmented output checks used the integrated world. Run `tools/check_world_fuel_frames.ps1 -Run DIRECTORY` for the integrated captures and add `-Hosted` for the server captures. The extracted `world-fuels` and `server-fuels` folders in the screen ZIP contain the required images and results.
 
 ## Optional generator recipe viewer
 
-The separate `jei_hzn-0.10.12+foundry.5.hmod` is a local adaptation of [Hippeds JEI](https://github.com/HippedPainter68/hippeds-jei/tree/4b0f4bb48744a7b2d01286e5781efd938858490d). The MIT license and upstream attribution are in the package. Use it alongside Foundry in a fresh instance on the pin above. Install only one build of `jei_hzn`. The core furnace mod also works on its own.
+The generator viewer included in the item guide is a local adaptation of [Hippeds JEI](https://github.com/HippedPainter68/hippeds-jei/tree/4b0f4bb48744a7b2d01286e5781efd938858490d). The MIT license and upstream attribution are in the package. Use it alongside Foundry in a fresh instance on the pin above. Install only one build of `jei_hzn`. The core furnace mod also works on its own.
 
-Open an inventory, search for a fuel and right-click it to see uses. Choose **Generator Fuel**, **Generator Blasting** or **Generator Food**. The three numbers are total FE per use for the default machine, the Speed augment and the Fuel augment. The pages are read-only. They use the client's default item components and recipe data at catalog load. A server-only data pack or a customized food stack may differ. Rainbow Coal shows the yield of a single use.
+Open an inventory, search for a fuel and right-click it to see uses. Choose **Generator Fuel**, **Generator Blasting** or **Generator Food**. The three numbers are total FE per use for the default machine, the Speed augment and the Fuel augment. The pages are read-only. The current build reads synchronized blasting recipes. Food values use the default item components, so a customized food stack may differ. Rainbow Coal shows the yield of a single use.
 
 | Sample | Base FE | Speed FE | Fuel FE |
 | --- | ---: | ---: | ---: |
@@ -105,9 +124,9 @@ The instrumented client reported 348 ordinary fuels, 12 blasting fuels and 44 fo
 
 The launcher also built and started a loopback server with the packaged viewer and Foundry on Windows. An offline client replayed the recorded searches without instrumentation. I inspected four screenshots from that build and checked all 12 displayed values against the table. The command-line launcher started the server. The two clients used synthetic names.
 
-The earlier generator-only build `0.10.12+foundry.5` has SHA-256 `6f62f095894545e97c58b9af7e30e772261f615f69bed51ea2e422b56d5b3c5b`. Windows and Linux both reproduced these bytes. It shares its mod ID with the item guide.
+The earlier generator-only build `0.10.12+foundry.5` has SHA-256 `6f62f095894545e97c58b9af7e30e772261f615f69bed51ea2e422b56d5b3c5b`. Windows and Linux both reproduced these bytes. It shares its mod ID with the item guide and lacks the fuel sync fix. Use .5.2 for gameplay.
 
-To rebuild the optional package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei`. The script reads pinned Git objects, verifies duplicate assets and stages the package beside the new folder. Use a separate new destination and `--observer` for the test variant. Build both sides with that tree and Foundry. Run `tools/test_hosted_player_menu.py --jei --jei-generator` with the usual engine, resources, client and control arguments. To visually inspect the ordinary build, pass `--viewer-replay PATH_TO/viewer-clicks.json` at the same GUI size. That run captures four screenshots for manual review.
+To reproduce the historical generator-only package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei`. The script reads pinned Git objects, verifies duplicate assets and stages the package beside the new folder. Use a separate new destination and `--observer` for the test variant. Build both sides with that tree and Foundry. Run `tools/test_hosted_player_menu.py --jei --jei-generator` with the usual engine, resources, client and control arguments. To visually inspect the ordinary build, pass `--viewer-replay PATH_TO/viewer-clicks.json` at the same GUI size. That run captures four screenshots for manual review.
 
 ## Legacy 0.3.2 project ID rehearsal
 
