@@ -37,7 +37,13 @@ public class FoundryFrame {
     }
 
     public bool ContainsInBand(Bitmap font, string text, int rgb, int top, int bottom) {
-        if (top < 0 || bottom > Height || top >= bottom) throw new ArgumentOutOfRangeException();
+        return ContainsAt(font, text, rgb, top, bottom, 0, Width - 1);
+    }
+
+    // Constrain the starting column so a shorter number cannot match a suffix.
+    public bool ContainsAt(Bitmap font, string text, int rgb, int top, int bottom, int left, int right) {
+        if (top < 0 || bottom > Height || top >= bottom || left < 0 || right >= Width || left > right)
+            throw new ArgumentOutOfRangeException();
         int color = rgb | unchecked((int)0xff000000);
         bool[,] target = new bool[text.Length * 9,8];
         int width = 0;
@@ -58,7 +64,7 @@ public class FoundryFrame {
         if (first == width) throw new ArgumentException("Expected ink on the first row");
         for (int y = top + scale/2; y + 7*scale < bottom; ++y) {
             int row = y * Width;
-            for (int x = scale/2; x + (width-1)*scale < Width; ++x) {
+            for (int x = Math.Max(left, scale/2); x <= right && x + (width-1)*scale < Width; ++x) {
                 if (pixels[row+x+first*scale] != color) continue;
                 bool match = true;
                 for (int j = 0; j < 8 && match; ++j)

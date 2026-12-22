@@ -37,6 +37,16 @@ The separate Linux server migration from the exact dev.6 package passed 14 check
 
 The generated wall has three rows of 13 furnaces, with standard, Halloween and Christmas skins. A first run read an unlit client block immediately after a server sprint. The test now checks that the copper furnace has exactly one paid tick, waits ten rendered frames and verifies that no extra game tick elapsed. Two fresh runs each matched all 78 cold and hot front textures. Both kept exactly 39 ingots after a reload and 320 extra ticks.
 
+## Survival and cooking
+
+On Windows, the player placed and mined all 13 tiers. Each dropped one furnace and exactly seven stored raw iron. All 16 upgrade paths preserved their inputs, consumed the valid upgrade and rejected a second application without consuming it.
+
+All 11 integrated checks passed, including the first batch on each tier, eight outputs per coal on all nine single-item tiers, partial capacity, blocked output, bucket remainders, menu clicks and continued cooking after reopening the world. Collecting eight iron ingots awarded five XP in this run. Eight gold ingots awarded eight XP. Neither collection paid twice in 320 extra ticks.
+
+Run `tools/smoke.py`, `tools/test_survival_drops.py`, `tools/test_survival_upgrades.py` and `tools/test_recipe_awards.py` separately with `--game CLIENT7 --resources RESOURCES --ctl CONTROL --content EXTRACTED_DEV7 --windowed --offscreen --run-dir NEW_RUN`. Use a fresh directory for each script.
+
+Dev.7 lacks the Java Crystal Furnace's waterlogged property. Placing the block in source water displaced it. The placement and mining checks above used dry blocks.
+
 ## Optional integrations
 
 The Windows launcher built `native-c666da0-d2c40d48205c` from Foundry dev.7 and the separate JEI `0.10.12+foundry.6` preview. Jade `0.1.3+foundry.6`, AE2 `0.8.6-preview.8+foundry.6` and Vast Ores `0.4.1` loaded from the regular mod directory. The JEI, Jade and AE2 files are local previews. The only native packages in this test were Foundry and JEI.
@@ -44,6 +54,34 @@ The Windows launcher built `native-c666da0-d2c40d48205c` from Foundry dev.7 and 
 The combined run passed 11 JEI transfer checks each for smelting, blasting and smoking. Jade showed 50% for a silver recipe at 81 of 160 ticks. The iron filter rejected silver, then the corrected filter transferred one ingot into AE2 storage. Withdrawing the ingot and retrying left one in the player's inventory, none in the cell or machine and no duplicate after 320 ticks. Four recipe durations and two terminal views passed pixel checks.
 
 A separate Linux server restarted with six paid factory jobs and served two rendered offline clients. They displayed the same lane progress with English and French labels. All six captured frames matched the actual game font. The first launch command included an unsupported display option. Removing that redundant option allowed the test's built-in offscreen mode to run.
+
+## Blasting generator fuels
+
+All 12 [Fabric 26.3 recipes](https://github.com/astryxion/Iron-Furnaces/tree/e1fabfe21abf5b11de1efb2b2f773d5561539d4c/Fabric%2026.3/src/main/resources/data/ironfurnaces/recipe/generator_blasting) matched the archive, dedicated server and Windows JEI preview. The server consumed one item in each of 36 Unobtainium generators. The combined yield was 9,152,500 FE. The values below are total energy per item. The three rates on this tier were 5,000, 10,000 and 3,750 FE per tick respectively, capped by the remaining energy and free space.
+
+| Ingredient | Base FE | Speed FE | Fuel FE |
+| --- | ---: | ---: | ---: |
+| Copper Ingot, Redstone Dust | 10,000 | 5,000 | 20,000 |
+| Iron Ingot | 20,000 | 10,000 | 40,000 |
+| Amethyst Shard, Gold Ingot, Lapis Lazuli, Nether Quartz, Prismarine Shard | 40,000 | 20,000 | 80,000 |
+| Emerald | 125,000 | 62,500 | 250,000 |
+| Diamond | 500,000 | 250,000 | 1,000,000 |
+| Netherite Ingot | 750,000 | 375,000 | 1,500,000 |
+| Nether Star | 1,000,000 | 500,000 | 2,000,000 |
+
+With the Fuel augment, Netherite Ingot and Nether Star both filled the 1,000,000 FE buffer on tick 267. After a restart, each transferred that amount to its own heater. The generators finished their remaining 500,000 and 1,000,000 FE over 134 and 267 further production ticks. No extra energy appeared over the next 320 ticks. Coal, raw iron and quartz blocks produced nothing in blasting mode.
+
+A second row of 12 machines received the fuels through vanilla hoppers. Every disabled face held its input for 32 ticks. Switching the top to fuel input allowed each hopper to deliver its item. Each machine reached its base total and remained there through 320 additional ticks.
+
+The Windows check used the actual item tooltip to identify each row on four JEI pages. It compared all 36 labeled numbers with the server test, using the game's English font. Two fresh captures passed. The evidence ZIP contains the final set of four pages and 12 tooltips. The checker rejected altered copies of the results with a shortened amount, exchanged ingredient names and a mismatched capture hash.
+
+To repeat the runs, use the standalone server and the combined Foundry and JEI client described above. Set `HORIZON_PIN` to the full commit below. Pass the EULA flag only if you have accepted the Minecraft EULA. For an existing evidence ZIP, extract it and run only the third command from the source directory, replacing the two run names with the extracted folder paths.
+
+```text
+python tools/test_blasting_fuels.py --engine SERVER --resources RESOURCES --package DEV7_ARCHIVE --run-dir blasting-fuels --accept-eula
+python tools/test_blasting_pages.py --game CLIENT_WITH_JEI --resources RESOURCES --ctl CONTROL --content EXTRACTED_DEV7 --run-dir blasting-pages --windowed --offscreen
+pwsh -NoProfile -File tools/check_blasting_pages.ps1 -Run blasting-pages -Server blasting-fuels -Resources RESOURCES
+```
 
 ## Build verification
 

@@ -22,7 +22,7 @@ V means implemented and gameplay-verified for the stated case. U means implement
 | Ordinary coal economics, buckets, wet sponge and Rainbow Coal | V | Fuel and remainder fixtures, final ignition across restart, two outputs and no third. |
 | Factory power, lane limits and reservations | V | 2, 4 and 6 lanes at 80k, 200k and 1M FE. Factory tier batches, mixed recipes, split/replacement and blocked lanes exercised. |
 | Auto Input, Auto Output and hopper sided I/O | V | External transport, failed destinations and saved disabled input enabled later. Includes component and partial capacity cases. |
-| Generator regular, food and blast fuels | V | Sampled generation and actual energy transfer. Individual recipe entries remain U until each fuel is exercised. |
+| Generator regular, food and blast fuels | V | Sampled generation and actual energy transfer. Individual entries were unverified in 0.3.4. [Dev.7 covers all 12 blasting fuels](FOUNDRY-DEV7.md#blasting-generator-fuels). |
 | Wireless heater, receiver binding, remote reload, rainbow activation | V | Windows wireless, wireless_unloaded and rainbow_network. Saved power machine states checked separately. |
 | Redstone, comparator subtraction, settings copier | V | Windows redstone and copy_reload plus dedicated comparator checks. All GUI transitions remain a separate question. |
 | Halloween and Christmas items, rainbow visual state | P | Model states exercised. Calendar transitions and a full rendered texture comparison remain open. |

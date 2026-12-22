@@ -100,6 +100,9 @@ class ContentTests(unittest.TestCase):
         source = self.resources / "data/ironfurnaces/recipe/generator_blasting"
         recipes = [b.read_json(path) for path in source.glob("*.json")]
         self.assertEqual(len(recipes), 12)
+        from test_blasting_fuels import FUELS
+        self.assertEqual({"minecraft:" + key: fe for key, fe in FUELS.items()},
+                         {r["ingredient"]: r["energy"] for r in recipes})
         self.assertEqual(self.value("data/ironfurnaces/generator_blasting.json"),
                          {recipe["ingredient"]: recipe["energy"] for recipe in recipes})
         for path in source.glob("*.json"):
