@@ -1221,3 +1221,147 @@ jobs:
             ${{ env.TEST_ROOT }}/recipe-award-loopback/client-award-rejoin.log
             ${{ env.TEST_ROOT }}/recipe-award-loopback/server-*.log
           if-no-files-found: warn
+      # Experimental exact-Nightly JEI retarget, hosted correction branch only.
+      # Core Foundry package and evidence are uploaded before these optional integration checks.
+      # Never execute this locally retargeted third-party source on Flowberry.
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        with:
+          repository: HippedPainter68/hippeds-jei
+          ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
+          path: .build/jei-pinned
+          persist-credentials: false
+      - name: Compile paired JEI and exact Foundry on the signed SDK (not gameplay)
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          test "$(git -C .build/jei-pinned rev-parse HEAD)" = 4b0f4bb48744a7b2d01286e5781efd938858490d
+          mkdir -p "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
+          git -C .build/jei-pinned archive HEAD | tar -x -C "$TEST_ROOT/paired-mods/jei"
+          cp -a "$TEST_ROOT/exact-package" "$TEST_ROOT/paired-mods/foundry"
+          # Only the disposable source checkout is retargeted. Keep the original
+          # license and assert the old manifest pin, version, game and mixins.
+          python3 - "$TEST_ROOT/paired-mods/jei" "$HORIZON_PIN" <<'PY'
+          import pathlib, sys, tomllib
+          root = pathlib.Path(sys.argv[1])
+          manifest = root / "horizon-mod.toml"
+          raw = manifest.read_text()
+          before = tomllib.loads(raw)
+          old = "2b77287de099c9316278ba7ac4d83590fdb7ef30"
+          assert before["id"] == "jei_hzn" and before["version"] == "0.10.12"
+          assert before["api"] == "0.2" and before["native"]["game"] == "26.3"
+          assert before["native"]["mixins"] == "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+          assert before["native"]["horizon"] == old and raw.count(old) == 1
+          assert "MIT License" in (root / "LICENSE").read_text()
+          old_mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+          target_mixins = "4b21053b491513f3991272cca1898e39889de06c"
+          assert raw.count(old_mixins) == 1
+          updated = raw.replace(old, sys.argv[2]).replace(old_mixins, target_mixins)
+          before["native"]["horizon"] = sys.argv[2]
+          before["native"]["mixins"] = target_mixins
+          assert tomllib.loads(updated) == before
+          manifest.write_text(updated)
+          # The pinned JEI source tracks a second, invalid assets/assets tree.
+          # Validate every duplicate byte-for-byte before removing only that
+          # redundant subtree from the disposable checkout. Never relax the
+          # launcher's namespace validation or alter the published artifacts.
+          import hashlib, json, shutil
+          nested = root / "assets" / "assets"
+          canonical = root / "assets"
+          assert nested.is_dir() and not nested.is_symlink()
+          receipts = {}
+          for duplicate in sorted(nested.rglob("*")):
+              assert not duplicate.is_symlink(), duplicate
+              if duplicate.is_dir():
+                  continue
+              assert duplicate.is_file(), duplicate
+              relative = duplicate.relative_to(nested)
+              assert relative.parts[0] == "jei_hzn", relative
+              original = canonical / relative
+              assert original.is_file() and not original.is_symlink(), original
+              data = duplicate.read_bytes()
+              assert data == original.read_bytes(), relative
+              receipts[relative.as_posix()] = hashlib.sha256(data).hexdigest()
+          assert receipts, "expected duplicate assets in pinned JEI source"
+          receipt = root.parent.parent / "jei-evidence" / "duplicate-assets.json"
+          receipt.write_text(json.dumps(receipts, indent=2, sort_keys=True) + "\n")
+          print(f"Verified {len(receipts)} byte-identical redundant JEI assets")
+          shutil.rmtree(nested)
+          assert not nested.exists()
+          PY
+          (
+            cd "$TEST_ROOT/paired-mods/jei"
+            sha256sum LICENSE horizon-mod.toml Cargo.toml
+          ) > "$TEST_ROOT/jei-evidence/retargeted-inputs.sha256"
+          python3 tools/instrument_jei_hitboxes.py "$TEST_ROOT/paired-mods/jei" "$TEST_ROOT/jei-evidence"
+          printf '%s\n' '4b0f4bb48744a7b2d01286e5781efd938858490d' > "$TEST_ROOT/jei-evidence/jei-source.txt"
+          cp "$TEST_ROOT/paired-mods/jei/horizon-mod.toml" "$TEST_ROOT/jei-evidence/jei-retargeted.toml"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
+            --server-output "$TEST_ROOT/paired-export" --version "$HORIZON_TAG" --trust-native-code \
+            2>&1 | tee "$TEST_ROOT/jei-evidence/server-build.log"
+          grep -F 'Checking 2 mods' "$TEST_ROOT/jei-evidence/server-build.log"
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "server"' "$TEST_ROOT/paired-export/native-mods.json"
+          cp "$TEST_ROOT/paired-export/native-mods.json" "$TEST_ROOT/jei-evidence/server-native-mods.json"
+          find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json | sort > "$TEST_ROOT/before-paired-client.txt"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/paired-mods" \
+            --version "$HORIZON_TAG" --trust-native-code \
+            2>&1 | tee "$TEST_ROOT/jei-evidence/client-build.log"
+          grep -F 'Checking 2 mods' "$TEST_ROOT/jei-evidence/client-build.log"
+          find "$HORIZON_LAUNCHER_HOME/versions" -name native-mods.json | sort > "$TEST_ROOT/after-paired-client.txt"
+          mapfile -t paired < <(comm -13 "$TEST_ROOT/before-paired-client.txt" "$TEST_ROOT/after-paired-client.txt")
+          test "${#paired[@]}" -eq 1
+          jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "${paired[0]}"
+          cp "${paired[0]}" "$TEST_ROOT/jei-evidence/client-native-mods.json"
+          printf 'PAIRED_CLIENT=%s\n' "$(dirname "${paired[0]}")/horizon-client" >> "$GITHUB_ENV"
+      - name: Verify ordinary furnace gameplay with both native mods loaded (not JEI lookup or transfer)
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/paired-menu-scenario"
+      - name: Verify actual JEI machine lookup and ingredient transfer
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-transfer-scenario"
+      - name: Verify actual JEI blasting lookup, rejection and transfer
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei --jei-mode blasting \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-blasting-scenario"
+      - name: Verify actual JEI smoking lookup, rejection and transfer
+        if: github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        run: |
+          set -euo pipefail
+          test -n "$PAIRED_CLIENT"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas --jei --jei-mode smoking \
+              --engine "$TEST_ROOT/paired-export/horizon-engine" --client "$PAIRED_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --run-dir "$TEST_ROOT/jei-smoking-scenario"
+      - name: Save separate JEI compatibility evidence
+        if: always() && github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-jei-c666da0-compatibility-evidence
+          path: |
+            ${{ env.TEST_ROOT }}/jei-evidence/
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/results.json
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/client*.log
+            ${{ env.TEST_ROOT }}/paired-menu-scenario/server-*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/results.json
+            ${{ env.TEST_ROOT }}/jei-*-scenario/jei-*.txt
+            ${{ env.TEST_ROOT }}/jei-*-scenario/client*.log
+            ${{ env.TEST_ROOT }}/jei-*-scenario/server-*.log
+          if-no-files-found: warn
