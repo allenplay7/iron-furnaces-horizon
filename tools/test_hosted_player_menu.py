@@ -647,7 +647,9 @@ def run(args):
                 from hosted_silver import install, race, verify_sessions
                 (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
                 result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
-                result["classification"] = "Offline dedicated server and two rendered survival clients"
+                result["classification"] = ("Offline launcher server and two rendered survival clients"
+                                            if args.launcher else
+                                            "Offline dedicated server and two rendered survival clients")
         fixture.start()
         fixture.seed("iron", count=1)
         # Reset the seeded ingredients before either player connects.
@@ -1297,8 +1299,8 @@ if __name__ == "__main__":
         ap.error("--jei-world-fuels requires --jei alone with the default scenario")
     if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
         ap.error("--rainbow-owners runs independently of menu and viewer checks")
-    if args.stack_partners and (not args.jei_world_fuels or not args.engine or args.wsl_distro):
-        ap.error("--stack-partners needs --jei --jei-world-fuels and a local --engine")
+    if args.stack_partners and (not args.jei_world_fuels or args.wsl_distro):
+        ap.error("--stack-partners needs --jei --jei-world-fuels and a local --engine or --launcher")
     if args.viewer_replay and not args.jei_generator:
         ap.error("--viewer-replay requires --jei-generator")
     if args.launcher and args.wsl_distro:

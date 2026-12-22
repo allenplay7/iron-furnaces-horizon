@@ -1,12 +1,15 @@
 # Offline integration checks for Foundry dev.10
 
-Use the [five-mod setup](FOUNDRY-FIVE-MODS.md) with launcher 0.2.111 and Nightly c666da0. Build the three native archives together for each target. Keep the launcher receipt and libraries beside each binary. Use the versioned native filenames in NATIVE and place jade_horizon.hmod and vastores.hmod in PARTNERS. CONTENT is the extracted dev.10 archive. All run directories must be new. These commands require Python 3.11 or newer, prepared game resources and a working renderer. Only use the dedicated command after accepting the Minecraft EULA.
+Use the [five-mod setup](FOUNDRY-FIVE-MODS.md) with launcher 0.2.111 and Nightly c666da0. Build the three native archives together for each target. Keep the launcher receipt and libraries beside each binary. Use the versioned native filenames in NATIVE and place jade_horizon.hmod and vastores.hmod in PARTNERS. CONTENT is the extracted dev.10 archive. All run directories must be new. Set the HORIZON_PIN environment variable to c666da0ce8ba97d5542e9d321d40f9df10455e29 for the hosted harness. These commands require Python 3.11 or newer, prepared game resources and a working renderer. Only use the server commands after accepting the Minecraft EULA.
 
 ```text
 python tools/package_five_mods.py NATIVE PARTNERS NEW.zip
 python tools/test_combined_partners.py --game CLIENT --ctl CTL --resources RESOURCES --content CONTENT --partner PARTNERS --windowed --offscreen --run-dir NEW_RUN
 python tools/test_hosted_player_menu.py --engine ENGINE --client CLIENT --ctl CTL --resources RESOURCES --accept-eula --offscreen --require-gui-atlas --jei --jei-world-fuels --stack-partners PARTNERS --run-dir NEW_SERVER_RUN
+python tools/test_hosted_player_menu.py --launcher LAUNCHER --client CLIENT --ctl CTL --resources RESOURCES --accept-eula --offscreen --require-gui-atlas --jei --jei-world-fuels --stack-partners PARTNERS --run-dir NEW_LAUNCHER_RUN
 ```
+
+Choose the server route that matches your platform. The engine command uses a Linux native server export. On Windows use the launcher command with an installed native client in an isolated launcher home. This starts the server from the native client version. It does not create a Windows dedicated export. The fixture writes a two-name allowlist, uses offline test identities and binds to 127.0.0.1. Keep the offline server private.
 
 ## What to check
 
