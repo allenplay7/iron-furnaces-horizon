@@ -26,6 +26,27 @@ PROVIDER, DRIVE, CPU, POWER = "5 200 2", "6 200 2", "7 200 2", "6 200 1"
 KEY = "minecraft:iron_ingot|0|0|"
 
 
+def check_wasm_log(lines):
+    """An accepted archive can still stop during registration or a later callback."""
+    for line in lines:
+        if any(reason in line for reason in ("refused:", "stopped its group", "Decode(Eof)")):
+            raise AssertionError(f"AE2 WASM failed: {line[-350:]}")
+    require(any("wasm mods loaded (1)" in line for line in lines), "No positive AE2 WASM load record")
+
+
+class ProcessingServer(Dedicated):
+    def start(self):
+        super().start()
+        if not self.args.ae2_native_source_sha256:
+            check_wasm_log(self.lines)
+
+    def stop(self):
+        running = self.process is not None
+        super().stop()
+        if running and not self.args.ae2_native_source_sha256:
+            check_wasm_log(self.lines)
+
+
 def factory_buses(s, mark):
     """Real ME stock export, split, powered cooking and filtered import."""
     s.factory_fixture()
@@ -193,7 +214,7 @@ def run(args):
     require(len(mods) == len(expected) and
             {m["id"]: (m["version"], m["sha256"]) for m in mods} == expected,
             "Unexpected native source or version")
-    s = Dedicated(args)
+    s = ProcessingServer(args)
     if not native:
         folder = s.world / "horizon-mods"
         folder.mkdir()
@@ -231,7 +252,6 @@ def run(args):
 
     try:
         s.start()
-        require(not any("stopped its group" in line for line in s.lines), "WASM load failed")
         if args.timing_only:
             from stage_ae2_preview import EXPECTED, TIMING
             from test_ae2_dispatch import compare_machines
@@ -795,6 +815,10 @@ def run(args):
     finally:
         try:
             s.stop()
+        except Exception as error:
+            if result["status"] != "failed":
+                result.update(status="failed", error=str(error))
+                raise
         finally:
             (s.root / "results.json").write_text(json.dumps(result, indent=2) + "\n")
 

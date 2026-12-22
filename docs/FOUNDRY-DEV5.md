@@ -43,7 +43,9 @@ The AE2 jobs included a seeded pending job and actual bus requests with command-
 
 A second QA adapter consumes Foundry’s live `processing_time` for single-ingredient patterns. Without this change, AE2 sent the first job to the first eligible target, a gold furnace. With the adapter, it chose the faster diamond furnace. Gold with a speed augment then won. A tie kept the original order, and a closed fast input fell back to the slower machine. Each server delivered exactly four items and retained that count after restart. The estimate omits power, queued work and destination capacity. Actual insertion still uses AE2’s transaction.
 
-The published WASM was built for another SDK. A separate local WASM rebuild failed on load. Only the native adaptation passed this test matrix.
+The published AE2 WASM was built for another SDK. A local preview.8 WASM rebuild failed during registration on the Linux server and on Windows both with Foundry and in the standard client without Foundry. All three logs reported one WASM mod loaded, then a stopped group with `Decode(Eof)`. The rebuilt module’s exported functions identify the top frames as `BlocksRegistrar::discoverable_block_capability` and AE2’s `Mod::register`. This failure reproduces independently of Foundry. Its underlying cause remains unresolved.
+
+The AE2 server harness now checks WASM initialization and shutdown on every run, including restarts. The local WASM rebuild failed as expected and the native adapter repeated the shared-output case successfully. Four offline regression tests in `tools/test_partner_loading.py` passed on Windows and Linux. Only the native adaptations passed the AE2 gameplay matrix.
 
 The Windows launcher server test included the two augment tab states, toggling automatic input and output both ways, all five redstone modes, the value limits, six faces in both directions, reset with inventory intact and both Auto Split controls. The results apply to the tested GUI scale.
 
