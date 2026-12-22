@@ -1161,7 +1161,7 @@ jobs:
           record="${records[0]}"
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
-            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0') && '--factory-auto-split' || '' }} \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' || github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0') && '--factory-auto-split' || '' }} \
               --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/rendered-menu-scenario"
