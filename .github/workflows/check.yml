@@ -79,10 +79,17 @@ jobs:
           path: .build/jei
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
+      - name: Verify the optional generator guide and its separate test variant
+        run: |
+          python3 tools/stage_jei_generator.py .build/jei .build/guide/jei
+          echo '6f62f095894545e97c58b9af7e30e772261f615f69bed51ea2e422b56d5b3c5b  .build/guide/jei_hzn-0.10.12+foundry.5.hmod' | sha256sum -c -
+          python3 tools/stage_jei_generator.py .build/jei .build/guide/observer --observer
+          python3 tools/check_v3.py --source .build/horizon --jei-source .build/guide/jei --test
       - name: Syntax-check survival and ME integration harnesses
         run: |
           python3 -m py_compile tools/test_survival_upgrades.py tools/test_survival_drops.py \
             tools/test_ae2_processing_return.py tools/test_me_terminal.py tools/test_recipe_awards.py \
+            tools/stage_jei_generator.py tools/test_jei_generator.py \
             tools/test_pattern_encoding.py tools/test_ae2_dispatch.py tools/ae2_timing_consumer.py \
             tools/test_crafting_table.py tools/test_foundry_save_migration.py tools/stage_ae2_preview.py \
             tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py

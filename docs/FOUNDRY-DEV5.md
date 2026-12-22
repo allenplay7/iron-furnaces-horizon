@@ -57,8 +57,29 @@ Set `HORIZON_PIN` to the full commit above. Every test needs a fresh run directo
 - For JEI, the hosted gameplay workflow documents the separate source retarget and hitbox observer. For AE2, `tools/stage_ae2_preview.py` reproduces the separate QA source directory from a pinned checkout. The [license notes](../tools/ae2-licenses/README.md) cover the adapter. Build the pair with the launcher. Run `tools/test_ae2_processing_return.py` with the verified partner source digest once normally and separately with `--factory-only` and `--same-product-only`. Run `tools/test_me_terminal.py --native-pair` with both builds. Repeat with `--encode-pattern` for the single-player encoding test.
 - For dispatch, run `tools/test_ae2_processing_return.py --timing-only` with the ordinary adapter as a control. Stage another source tree with `tools/stage_ae2_preview.py --foundry-timing`, rebuild the paired server and repeat with that source digest. The two expected AE2 digests are pinned in the staging tool. Neither change goes into the Foundry package.
 
+## Optional generator recipe viewer
+
+The separate `jei_hzn-0.10.12+foundry.5.hmod` is a local adaptation of [Hippeds JEI](https://github.com/HippedPainter68/hippeds-jei/tree/4b0f4bb48744a7b2d01286e5781efd938858490d). The MIT license and upstream attribution are in the package. Use it alongside Foundry in a fresh instance on the pin above. Install only one build of `jei_hzn`. The core furnace mod also works on its own.
+
+Open an inventory, search for a fuel and right-click it to see uses. Choose **Generator Fuel**, **Generator Blasting** or **Generator Food**. The three numbers are total FE per use for the default machine, the Speed augment and the Fuel augment. The pages are read-only. They use the client's default item components and recipe data at catalog load. A server-only data pack or a customized food stack may differ. Rainbow Coal shows the yield of a single use.
+
+| Sample | Base FE | Speed FE | Fuel FE |
+| --- | ---: | ---: | ---: |
+| Coal | 32,000 | 16,000 | 64,000 |
+| Rainbow Coal | 4,000 | 2,000 | 8,000 |
+| Iron ingot | 20,000 | 10,000 | 40,000 |
+| Apple | 64,000 | 32,000 | 128,000 |
+
+The instrumented client reported 348 ordinary fuels, 12 blasting fuels and 44 foods. All 12 sampled values matched the measured generator output. The viewer test recorded 20 checks including login and menu setup. An ordinary smelting rerun passed 27 checks with the additional pages active.
+
+The launcher also built and started a loopback server with the packaged viewer and Foundry on Windows. An offline client replayed the recorded searches without instrumentation. I inspected four screenshots from that build and checked all 12 displayed values against the table. The command-line launcher started the server. The two clients used synthetic names.
+
+The optional archive has SHA-256 `6f62f095894545e97c58b9af7e30e772261f615f69bed51ea2e422b56d5b3c5b`. Windows and Linux both reproduced these bytes.
+
+To rebuild the optional package, run `python tools/stage_jei_generator.py PATH_TO_JEI_CHECKOUT NEW_DIRECTORY/jei`. The script reads pinned Git objects, verifies duplicate assets and stages the package beside the new folder. Use a separate new destination and `--observer` for the test variant. Build both sides with that tree and Foundry. Run `tools/test_hosted_player_menu.py --jei --jei-generator` with the usual engine, resources, client and control arguments. To visually inspect the ordinary build, pass `--viewer-replay PATH_TO/viewer-clicks.json` at the same GUI size. That run captures four screenshots for manual review.
+
 ## Release status
 
 The [project tracker](https://github.com/allenplay7/iron-furnaces-horizon/issues/6) remains open. The signed SDK's direct `cargo horizon-mod build` command rejects game-modifying native mixins. Its diagnostic source archive passed `cargo horizon-mod check`. The direct build gate remains enforced. The Windows launcher server worked using its native client build. The signed SDK does not supply a standalone Windows GNU server export. The historical 0.3.2 package was available, but its original signed Nightly game index was unavailable, so migration across the old mod ID is unverified.
 
-Offline play and disposable saves were the requested scope. Graphical Play, account authentication, independent computers, real material providers, unmodified partner releases, adoption of timing queries by upstream AE2, generator FE viewer pages and remaining optional overlays are outside the passing evidence. The local test package has not been independently reviewed, merged, published or submitted to the registry.
+Offline play and disposable saves were the requested scope. Graphical Play, account authentication, independent computers, real material providers, unmodified partner releases, adoption of timing queries by upstream AE2 and other optional overlays are outside the passing evidence. The local test package has not been independently reviewed, merged, published or submitted to the registry.

@@ -1,7 +1,7 @@
 """Exercise player-driven furnace input and output with a rendered offline client.
 
 The server commands arrange a disposable fixture and observe authoritative
-inventory state; they do not transfer ingredients or results into the furnace.
+inventory state. The separate generator scenario supplies fuel by command.
 A simultaneous headless peer checks that the result belongs only to the actor.
 """
 import argparse
@@ -118,6 +118,21 @@ def run(args):
                 return
             time.sleep(0.2)
         raise AssertionError((client.name, item, count, last))
+
+    def check_gui_atlas():
+        if args.require_gui_atlas:
+            # Check the pinned renderer's rejection diagnostics after the
+            # rendered actor has opened the menu and exercised the recipe.
+            log = actor.log.read_text(encoding="utf-8", errors="replace")
+            require(bool(log.strip()), "Missing rendered client diagnostics")
+            warnings = [line for line in log.splitlines()
+                        if "atlas ironfurnaces:gui skipped" in line
+                        or "atlas ironfurnaces:gui:" in line
+                        or ("sprite source " in line and "ironfurnaces:" in line
+                            and "skipped" in line)]
+            result["gui_atlas_diagnostics"] = warnings
+            require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
+            mark("no_gui_atlas_rejection_diagnostics")
 
     def jei_file(name):
         # Only the fresh actor's isolated directories are searched, never a
@@ -647,6 +662,14 @@ def run(args):
         actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
         result["opened_menu"] = actor.ctl("menu")
         mark("player_opened_menu")
+        if args.jei_generator:
+            from test_jei_generator import check_generator_pages
+            result["jei_observer"] = not args.viewer_replay
+            result["generator"] = check_generator_pages(
+                fixture, actor, jei_click, jei_hit, jei_wait, jei_text, mark, args.viewer_replay)
+            check_gui_atlas()
+            result.update(status="passed", simultaneous_clients=2)
+            return
         # Native furnace GUI uses hotbar IDs 0/1 and output ID 302,
         # matching the existing integrated-world menu smoke test.
         if args.jei:
@@ -684,19 +707,7 @@ def run(args):
             take_recipe(peer, iron_recipe, False)
             take_recipe(actor, iron_recipe, False)
             mark("only_iron_recipient_learned_smelting")
-        if args.require_gui_atlas:
-            # Check the pinned renderer's rejection diagnostics after the
-            # rendered actor has opened the menu and exercised the recipe.
-            log = actor.log.read_text(encoding="utf-8", errors="replace")
-            require(bool(log.strip()), "Missing rendered client diagnostics")
-            warnings = [line for line in log.splitlines()
-                        if "atlas ironfurnaces:gui skipped" in line
-                        or "atlas ironfurnaces:gui:" in line
-                        or ("sprite source " in line and "ironfurnaces:" in line
-                            and "skipped" in line)]
-            result["gui_atlas_diagnostics"] = warnings
-            require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
-            mark("no_gui_atlas_rejection_diagnostics")
+        check_gui_atlas()
         if args.factory_auto_split:
             # Command setup only; both setting changes below are real rendered
             # mouse clicks and the dedicated server is the authoritative oracle.
@@ -1196,13 +1207,19 @@ if __name__ == "__main__":
     ap.add_argument("--accept-eula", action="store_true")
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
+    ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
+    ap.add_argument("--viewer-replay", type=Path, help="replay recorded coordinates on the uninstrumented viewer")
     ap.add_argument("--jei", action="store_true",
                     help="drive the rendered JEI overlay using the read-only hitbox observer")
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.viewer_replay and not args.jei_generator:
+        ap.error("--viewer-replay requires --jei-generator")
     if args.launcher and args.wsl_distro:
         ap.error("--wsl-distro requires a dedicated --engine export")
+    if args.jei_generator and (not args.jei or args.jei_mode != "smelting" or args.contested_restart):
+        ap.error("--jei-generator requires --jei with the default scenario")
     if args.factory_auto_split and (args.jei or args.contested_restart):
         ap.error("--factory-auto-split requires the ordinary Foundry-only rendered fixture")
     if args.verify_recipe_awards and (args.jei or not args.contested_restart):

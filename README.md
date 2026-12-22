@@ -10,6 +10,8 @@ See [the master completion checklist (#6)](https://github.com/allenplay7/iron-fu
 
 This checkout targets the December 20 Nightly, Minecraft 26.3, and launcher 0.2.111. It corrects mixed factory Auto Split distribution and the extra item a player could see after opening a sparsely loaded furnace before its first tick. See [the test report and reproduction steps](docs/FOUNDRY-DEV5.md) for offline multiplayer, crafting, save migration and integration results. This build is experimental. Use a separate instance and a disposable world or a copy of a stopped save.
 
+An optional [generator viewer](docs/FOUNDRY-DEV5.md#optional-generator-recipe-viewer) adds per-use energy values for ordinary fuels, blasting fuels and food in a local JEI build. The offline test report also covers rendered AE2 pattern encoding, delivery after restart and a comparison between ordinary and timing-aware dispatch in separate test builds.
+
 ## Historical December 20 Nightly retarget (dev.2)
 
 The previous test branch targeted Foundry 0.3.5-dev.2 for official December 20 Nightly `c666da0ce8ba97d5542e9d321d40f9df10455e29` (Minecraft 26.3, Mod API 0.2, mixins `4b21053b491513f3991272cca1898e39889de06c`). The official latest launcher is 0.2.111. The previous signed-list blocker ([upstream #25626](https://github.com/horizon-rust/horizon/issues/25626)) is resolved; the exact package has now passed hosted Linux native server/client gameplay using signed launcher 0.2.111. Earlier 0.2.110 evidence remains historical.
