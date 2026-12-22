@@ -24,6 +24,9 @@ const SIDE_COLORS: [u32; 5] = [0xff777777, 0xff2679bb, 0xffe38730, 0xff8750b0, 0
 pub fn owns(block: &str) -> bool {
     block == HEATER || Tier::from_block(block).is_some()
 }
+pub fn container_width(block: &str) -> usize {
+    if block == HEATER { 1 } else { 19 }
+}
 fn d(data: &[i32], index: usize) -> i32 {
     data.get(index).copied().unwrap_or(0)
 }
@@ -51,7 +54,7 @@ fn lane_visible(tier: i32, lane: usize) -> bool {
 /// All machines retain nineteen backing slots; only the selected page is active.
 pub fn layout(block: &str, data: &[i32]) -> mod_api::Screen {
     let heater = block == HEATER;
-    let mut slots = vec![None; if heater { 1 } else { 19 }];
+    let mut slots = vec![None; container_width(block)];
     if heater {
         slots[0] = Some([80.0, 37.0]);
     } else if d(data, 32) != 0 {

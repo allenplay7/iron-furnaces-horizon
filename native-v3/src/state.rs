@@ -42,7 +42,10 @@ pub fn mode(host: &dyn Host, entity: &ModBlockEntityView<'_>) -> MachineMode {
 }
 pub fn initialize(host: &dyn Host, entity: &mut ModBlockEntityView<'_>) {
     let heater = entity.id() == "ironfurnaces:heater";
-    let count = entity.items.len().max(if heater { 1 } else { 19 });
+    let count = entity
+        .items
+        .len()
+        .max(crate::ui::container_width(entity.id()));
     entity.items.resize(count, None);
     // 0.2 used bare vanilla recipe IDs. Keep paid work and earned XP when the
     // typed recipe API starts returning fully qualified identifiers.

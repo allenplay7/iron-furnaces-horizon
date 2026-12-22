@@ -578,6 +578,23 @@ class Dedicated:
             "energy_debit": 8000, "restarts": 2, "duplicate_check_ticks": 160,
         }
 
+    def factory_mixed_split(self):
+        """The last occupied group is selected before the first donor seeds vacancies."""
+        observations = []
+        for initial, expected in ((8, [(6, 1, 1, 6)]), (2, [(1, 1, 0, 6), (1, 1, 3, 3)])):
+            self.factory_fixture(tier="gold")
+            self.command(f"data merge block {POS} {{energy:0,AutoSplit:1}}")
+            self.command(f"item replace block {POS} container.8 with minecraft:raw_iron {initial}")
+            self.command(f"item replace block {POS} container.11 with minecraft:raw_gold 6")
+            for counts in expected:
+                self.sprint(1)
+                for slot, count in enumerate(counts, 8):
+                    item = "raw_iron" if slot < (11 if initial == 8 else 10) else "raw_gold"
+                    self.slot(slot, item, count)
+                self.condition(f"if data block {POS} {{energy:0}}")
+                observations.append(counts)
+        self.results["factory_mixed_split"] = observations
+
     def factory_auto_split_safety(self):
         """Port the existing local-world factory safety fixture to dedicated CI."""
         self.factory_fixture()
@@ -2006,6 +2023,7 @@ class Dedicated:
         self.factory_reservation_restart()
         self.factory_independent_blocked_lane_restart()
         self.factory_auto_split_safety()
+        self.factory_mixed_split()
         self.factory_storage_retry_restart()
         self.factory_redstone_pause_restart()
         self.ordinary_redstone_reset_restart()

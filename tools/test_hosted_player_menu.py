@@ -22,6 +22,16 @@ ACTOR = "FurnaceMenuCI"
 PEER = "FurnaceMenuPeer"
 
 
+class LauncherFixture(Dedicated):
+    """Use the launcher's server command with the selected native client build."""
+
+    def server_command(self):
+        client = self.args.client
+        self.env["HORIZON_LAUNCHER_HOME"] = str(client.parents[2])
+        return [str(self.args.launcher), "server", "--dir", str(self.world),
+                "--version", client.parent.name]
+
+
 def run(args):
     mode = args.jei_mode
     ingredient, search, output, incompatible = {
@@ -29,23 +39,38 @@ def run(args):
         "blasting": ("raw_iron", "raw iron", "iron_ingot", "raw_gold"),
         "smoking": ("beef", "raw beef", "cooked_beef", "chicken"),
     }[mode]
-    provenance(args.engine, "server")
+    if args.engine:
+        provenance(args.engine, "server")
+    else:
+        require(args.client.parent.parent.name == "versions"
+                and re.fullmatch(r"native-[0-9a-f]+-[0-9a-f]+", args.client.parent.name),
+                "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
     require(not args.run_dir.exists(), "Expected a fresh run directory")
     require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
-    fixture = Dedicated(args, fixture_client=True)
+    fixture_type = LauncherFixture if args.launcher else Dedicated
+    fixture = fixture_type(args, fixture_client=True)
     allowlist = [{"uuid": str(uuid.UUID(bytes=hashlib.md5(
         f"OfflinePlayer:{name}".encode(), usedforsecurity=False
     ).digest(), version=3)), "name": name} for name in (ACTOR, PEER)]
     (fixture.world / "whitelist.json").write_text(json.dumps(allowlist), encoding="utf-8")
     actor = LoopbackClient(args, fixture, ACTOR, "-actor", rendered=True)
     peer = LoopbackClient(args, fixture, PEER, "-peer")
-    result = {"sdk": PIN, "server_sha256": sha256(args.engine),
+    result = {"sdk": PIN,
               "client_sha256": sha256(args.client),
               "classification": "rendered offline loopback client menu clicks; headless peer; command fixture setup",
               "checks": [], "jei_observer": args.jei, "recipe_mode": mode,
               "ingredient": ingredient, "output": output}
 
+    if args.launcher:
+        record = json.loads(args.client.with_name("native-mods.json").read_text())
+        result.update(launcher_sha256=sha256(args.launcher), native_version=args.client.parent.name,
+                      native_sources={m["id"]: (m["version"], m["sha256"]) for m in record["mods"]},
+                      classification="Launcher server, offline loopback, two native test clients")
+        expected = {"ironfurnaces_foundry", "jei_hzn"} if args.jei else {"ironfurnaces_foundry"}
+        require(set(result["native_sources"]) == expected, "Unexpected launcher mod set")
+    else:
+        result["server_sha256"] = sha256(args.engine)
     if args.wsl_distro:
         records = [json.loads(binary.with_name("native-mods.json").read_text())
                    for binary in (args.client, args.engine)]
@@ -708,6 +733,56 @@ def run(args):
                 return [x, y]
 
             origin = open_factory()
+            def setting(x, y, expected, *, right=False):
+                # Each state change needs a click and a server observation.
+                px, py = (str(round(o + d)) for o, d in zip(origin, (x, y)))
+                actor.ctl("click-at", px, py, *(["right"] if right else []))
+                eventually(f"if data block {POS} {{{expected}}}")
+
+            def check_page(visible, hidden):
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    ids = {w["id"] for w in actor.ctl("ui")["widgets"]}
+                    if (all(f"slot-{n}" in ids for n in visible)
+                            and all(f"slot-{n}" not in ids for n in hidden)):
+                        return
+                    time.sleep(0.2)
+                raise AssertionError(("Stale tab layout", visible, hidden, sorted(ids)))
+
+            augments, lanes = (303, 304, 305), (309, 310, 315, 316)
+            setting(166, 9, "AugmentTab:1")
+            check_page(augments, lanes)
+            setting(166, 9, "AugmentTab:0")
+            check_page(lanes, augments)
+            mark("rendered_augment_tab_exchanges_visible_slots")
+            for x, key in ((205, "AutoInput"), (251, "AutoOutput")):
+                for value in (1, 0):
+                    setting(x, 67, f"{key}:{value}")
+            mark("rendered_automatic_input_output_toggle_both_ways")
+            for mode in (1, 2, 3, 4):
+                setting(192 + 18 * mode, 97, f"RedstoneMode:{mode}")
+            for value in range(1, 16):
+                setting(263, 116, f"RedstoneValue:{value}")
+            setting(263, 116, "RedstoneValue:15")
+            setting(193, 116, "RedstoneValue:14")
+            for value in range(13, -1, -1):
+                setting(193, 116, f"RedstoneValue:{value}")
+            setting(193, 116, "RedstoneValue:0")
+            setting(192, 97, "RedstoneMode:0,RedstoneValue:0")
+            mark("rendered_five_redstone_modes_and_bounded_value")
+            sides_off = ",".join(f"Side{n}:0" for n in range(6))
+            setting(228, 136, sides_off)
+            for side in range(6):
+                x, y = 198 + 30 * (side % 3), 29 + 18 * (side // 3)
+                for value in (1, 2, 3, 4, 0):
+                    setting(x, y, f"Side{side}:{value}")
+                for value in (4, 3, 2, 1):
+                    setting(x, y, f"Side{side}:{value}", right=True)
+            fixture.condition(f"if data block {POS} {{Side0:1,Side1:1,Side2:1,Side3:1,Side4:1,Side5:1}}")
+            setting(228, 136, sides_off)
+            fixture.slot(9, "raw_iron", 5)
+            fixture.slot(10, "raw_iron", 0)
+            mark("rendered_six_faces_forward_reverse_reset_keeps_inventory")
             main_click = click_split(origin, (16, 63))
             eventually(f"if data block {POS} {{AutoSplit:1}}")
             eventually(f'if data block {POS} Items[{{Slot:9b,id:"minecraft:raw_iron",count:3}}]')
@@ -1105,7 +1180,11 @@ def run(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    for key in ("engine", "client", "ctl", "resources", "run-dir"):
+    server = ap.add_mutually_exclusive_group(required=True)
+    server.add_argument("--engine", type=lambda path: Path(path).resolve())
+    server.add_argument("--launcher", type=lambda path: Path(path).resolve(),
+                        help="use launcher server with --client from an isolated launcher home")
+    for key in ("client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--verify-recipe-awards", action="store_true",
                     help="check recipe discovery for the winner and absence for the peer")
@@ -1122,6 +1201,8 @@ if __name__ == "__main__":
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.launcher and args.wsl_distro:
+        ap.error("--wsl-distro requires a dedicated --engine export")
     if args.factory_auto_split and (args.jei or args.contested_restart):
         ap.error("--factory-auto-split requires the ordinary Foundry-only rendered fixture")
     if args.verify_recipe_awards and (args.jei or not args.contested_restart):

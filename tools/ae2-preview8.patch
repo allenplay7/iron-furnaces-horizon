@@ -1,0 +1,229 @@
+diff --git a/src/autocrafting.rs b/src/autocrafting.rs
+index 76b3fcc..57b3b8f 100644
+--- a/src/autocrafting.rs
++++ b/src/autocrafting.rs
+@@ -534,3 +534,3 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+         };
+-        registrar.block_container(&key, ModContainer { slots, faces: std::array::from_fn(|_| inputs.iter().chain(&outputs).copied().collect()),
++        registrar.block_container(&key, ModContainer { facing: None, slots, faces: std::array::from_fn(|_| inputs.iter().chain(&outputs).copied().collect()),
+             inputs, outputs, menu: Some(id.to_owned()) });
+@@ -567,3 +567,3 @@ impl BlockEntityPart for Machine {
+         let height = if matches!(self, Self::Cpu) { CPU_HEIGHT } else { height };
+-        Some(Screen { width, height, slots, inventory_x: if matches!(self, Self::Cpu) { 39.0 } else { 8.0 },
++        Some(Screen { width, height, slots: slots.into_iter().map(crate::screen_slot).collect(), inventory_x: if matches!(self, Self::Cpu) { 39.0 } else { 8.0 },
+             inventory_y: height - 84.0, own_background: true, own_labels: true, ..Screen::default() })
+diff --git a/src/buses.rs b/src/buses.rs
+index 3381588..2fa7d97 100644
+--- a/src/buses.rs
++++ b/src/buses.rs
+@@ -300,4 +300,5 @@ impl MenuPart for BusScreen {
+         Some(Screen {
+-            width: 176.0, height: HEIGHT, slots: (0..SLOTS).map(|slot| Some(position(slot))).collect(), inventory_y: HEIGHT - 84.0, inventory_x: 8.0,
++            width: 176.0, height: HEIGHT, slots: (0..SLOTS).map(|slot| Some(position(slot))).map(crate::screen_slot).collect(), inventory_y: HEIGHT - 84.0, inventory_x: 8.0,
+             own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None,
++            ..Screen::default()
+         })
+diff --git a/src/crafting_terminal.rs b/src/crafting_terminal.rs
+index df15aad..f618ebf 100644
+--- a/src/crafting_terminal.rs
++++ b/src/crafting_terminal.rs
+@@ -22,3 +22,3 @@ pub(crate) fn register(registrar: &mut dyn Registrar, terminals: Arc<Terminals>,
+     registrar.block_entity_part(&entity, CraftingTerminal).expect("register crafting grid entity");
+-    registrar.block_container(&block, ModContainer {
++    registrar.block_container(&block, ModContainer { facing: None,
+         slots: GRID,
+@@ -65,3 +65,3 @@ impl MenuPart for CraftingMenu {
+             height,
+-            slots: storage.chain(grid).chain([Some([134.0, height - 140.0])]).collect(),
++            slots: storage.chain(grid).chain([Some([134.0, height - 140.0])]).map(crate::screen_slot).collect(),
+             inventory_x: 8.0,
+@@ -72,2 +72,3 @@ impl MenuPart for CraftingMenu {
+             recipe_book_toggle: None,
++            ..Screen::default()
+         })
+diff --git a/src/crystal_processing.rs b/src/crystal_processing.rs
+index eb9bc41..ca4716b 100644
+--- a/src/crystal_processing.rs
++++ b/src/crystal_processing.rs
+@@ -31,7 +31,9 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+     registrar.block_part(key, ChargerClick(rules));
+-    registrar.block_container(&key, ModContainer {
++    registrar.block_container(&key, ModContainer { facing: None,
+         slots: 1, faces: std::array::from_fn(|_| vec![0]), inputs: vec![0], outputs: vec![0], menu: None,
+     });
+-    registrar.block_capability_before_game(&ITEMS, &key, move |_, _, _, entity| {
+-        Some(Box::new(ChargerPort { entity: entity?, rules }))
++    registrar.block_capability_before_game(&ITEMS, &key, move |_, _, _, _, entity, offer| {
++        if let Some(entity) = entity {
++            offer.offer(move |_, _| Box::new(ChargerPort { entity, rules }));
++        }
+     });
+@@ -50,3 +52,3 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+         let key = registrar.block_key(id);
+-        registrar.block_energy(&key, ModEnergyBuffer {
++        registrar.block_energy(&key, ModEnergyBuffer { facing: None,
+             capacity: FE_CAP, max_insert: FE_CAP, max_extract: 0,
+@@ -54,5 +56,6 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+         });
+-        registrar.block_capability_before_game(&ENERGY, &key, move |host, at, state, _| {
+-            at.side.filter(|&side| !power_side(host, state, id == CHARGER, side))
+-                .map(|_| Box::new(EmptyEnergyHandler) as Box<dyn EnergyHandler>)
++        registrar.block_capability_before_game(&ENERGY, &key, move |host, _, side, state, _, offer| {
++            if side.is_some_and(|side| !accepts_power(host.state_property(state, "facing").unwrap_or("up"), id == CHARGER, side)) {
++                offer.offer(|_, _| Box::new(EmptyEnergyHandler));
++            }
+         });
+@@ -107,8 +110,8 @@ impl BlockPart for ChargerClick {
+     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+-        let pitch = if event.context.face == Direction::Up && !event.context.sneaking {
++        let pitch = if event.context.face == Direction::Up && !crate::placement::view(event.context.source).2 {
+             0.0
+         } else {
+-            event.context.pitch
++            crate::placement::view(event.context.source).1
+         };
+-        let (facing, spin) = placement::drive_orientation(event.context.yaw, pitch);
++        let (facing, spin) = placement::drive_orientation(crate::placement::view(event.context.source).0, pitch);
+         let state = level.state_with_property(event.state, "facing", placement::face_name(facing))?;
+diff --git a/src/inscriber.rs b/src/inscriber.rs
+index 9d6e06a..3b8c967 100644
+--- a/src/inscriber.rs
++++ b/src/inscriber.rs
+@@ -34,3 +34,3 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+     registrar.menu_part(BLOCK, Machine(rules.clone(), speed));
+-    registrar.block_container(&block, ModContainer {
++    registrar.block_container(&block, ModContainer { facing: None,
+         slots: UPGRADE_START + UPGRADES,
+@@ -41,3 +41,3 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+     });
+-    registrar.block_energy(&block, ModEnergyBuffer {
++    registrar.block_energy(&block, ModEnergyBuffer { facing: None,
+         capacity: CAPACITY_FE,
+@@ -48,4 +48,7 @@ pub(crate) fn register(registrar: &mut dyn Registrar) {
+     });
+-    registrar.block_capability_before_game(&ITEMS, &block, move |_, side, _, entity| {
+-        Some(Box::new(Automation { machine: Machine(rules.clone(), speed), side, entity: entity? }))
++    registrar.block_capability_before_game(&ITEMS, &block, move |_, _, _, _, entity, offer| {
++        if let Some(entity) = entity {
++            let machine = Machine(rules.clone(), speed);
++            offer.offer(move |_, side| Box::new(Automation { machine, side, entity }));
++        }
+     });
+@@ -165,3 +168,3 @@ impl BlockPart for Placement {
+     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+-        let (facing, _) = placement::drive_orientation(event.context.yaw, 0.0);
++        let (facing, _) = placement::drive_orientation(crate::placement::view(event.context.source).0, 0.0);
+         Some(Some(level.state_with_property(event.state, "facing", placement::face_name(facing))?))
+@@ -499,3 +502,3 @@ impl BlockEntityPart for Machine {
+             height: 178.0,
+-            slots: SLOTS.into_iter().chain((0..UPGRADES).map(|slot| Some(upgrades::upgrade_slot(slot)))).collect(),
++            slots: SLOTS.into_iter().chain((0..UPGRADES).map(|slot| Some(upgrades::upgrade_slot(slot)))).map(crate::screen_slot).collect(),
+             inventory_x: 8.0,
+diff --git a/src/lib.rs b/src/lib.rs
+index 5e9a240..05fd51c 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -109,3 +109,3 @@ impl Hooks for Mod {
+             &drive,
+-            ModContainer {
++            ModContainer { facing: None,
+                 slots: DRIVE_SLOTS,
+@@ -339,3 +339,3 @@ impl BlockPart for DrivePlacement {
+     ) -> Option<Option<BlockState>> {
+-        let (facing, spin) = placement::drive_orientation(event.context.yaw, event.context.pitch);
++        let (facing, spin) = placement::drive_orientation(crate::placement::view(event.context.source).0, crate::placement::view(event.context.source).1);
+         let state = level.state_with_property(event.state, "facing", placement::face_name(facing))?;
+@@ -377,3 +377,3 @@ impl BlockEntityPart for Drive {
+             height: 201.0,
+-            slots: (0..DRIVE_SLOTS).map(|slot| Some(drive_slot(slot))).collect(),
++            slots: (0..DRIVE_SLOTS).map(|slot| Some(drive_slot(slot))).map(crate::screen_slot).collect(),
+             inventory_x: 8.0,
+@@ -407 +407,5 @@ impl MenuPart for Drive {
+ }
++
++fn screen_slot(coords: Option<[f32; 2]>) -> Option<mod_api::ScreenSlot> {
++    coords.map(|position| mod_api::ScreenSlot { position, no_item_icon: None })
++}
+diff --git a/src/network_status.rs b/src/network_status.rs
+index 97fd82e..34421a5 100644
+--- a/src/network_status.rs
++++ b/src/network_status.rs
+@@ -288,3 +288,3 @@ impl MenuPart for ScreenPart {
+         Some(Screen { width: WIDTH, height: HEIGHT, inventory_y: 2048.0,
+-            slots: vec![Some([0.0, 2048.0])], own_labels: true, own_background: true, ..Screen::default() })
++            slots: vec![crate::screen_slot(Some([0.0, 2048.0]))], own_labels: true, own_background: true, ..Screen::default() })
+     }
+diff --git a/src/pattern_terminal.rs b/src/pattern_terminal.rs
+index cfcf962..fef2f6f 100644
+--- a/src/pattern_terminal.rs
++++ b/src/pattern_terminal.rs
+@@ -665,3 +665,3 @@ impl MenuPart for EncodingMenu {
+         Some(Screen { width: 195.0, height, inventory_x: 8.0, inventory_y: height - 84.0,
+-            slots: (0..SLOTS).map(|slot| Some(position(slot, height, self.1))).collect(), own_background: true, own_labels: true, ..Screen::default() })
++            slots: (0..SLOTS).map(|slot| Some(position(slot, height, self.1))).map(crate::screen_slot).collect(), own_background: true, own_labels: true, ..Screen::default() })
+     }
+diff --git a/src/placement.rs b/src/placement.rs
+index fce9e25..8e81698 100644
+--- a/src/placement.rs
++++ b/src/placement.rs
+@@ -26 +26,18 @@ pub(crate) fn drive_orientation(yaw: f32, pitch: f32) -> (Direction, &'static st
+ }
++
++// Preserve the placer’s look direction when there is no player.
++pub(crate) fn view(source: mod_api::PlacementSource) -> (f32, f32, bool) {
++    use mod_api::PlacementSource;
++    match source {
++        PlacementSource::Player { yaw, pitch, sneaking } => (yaw, pitch, sneaking),
++        PlacementSource::Directional { direction } => match direction {
++            Direction::Down => (0.0, 90.0, false),
++            Direction::Up => (0.0, -90.0, false),
++            Direction::South => (0.0, 0.0, false),
++            Direction::West => (90.0, 0.0, false),
++            Direction::North => (180.0, 0.0, false),
++            Direction::East => (-90.0, 0.0, false),
++        },
++        _ => (0.0, 0.0, false),
++    }
++}
+diff --git a/src/power.rs b/src/power.rs
+index e557fe6..0fa3c12 100644
+--- a/src/power.rs
++++ b/src/power.rs
+@@ -173,3 +173,3 @@ impl Power {
+             if capacity > 0 {
+-                registrar.block_energy(&key, ModEnergyBuffer {
++                registrar.block_energy(&key, ModEnergyBuffer { facing: None,
+                     capacity,
+@@ -186,3 +186,3 @@ impl Power {
+         registrar.menu_part(Kind::Chamber.id(), FuelMenu);
+-        registrar.block_container(&key, ModContainer {
++        registrar.block_container(&key, ModContainer { facing: None,
+             slots: 1 + CHAMBER_UPGRADES,
+@@ -822,3 +822,3 @@ impl BlockEntityPart for Machine {
+             slots: std::iter::once(Some([80.0, 37.0]))
+-                .chain((0..CHAMBER_UPGRADES).map(|slot| Some(upgrades::upgrade_slot(slot)))).collect(),
++                .chain((0..CHAMBER_UPGRADES).map(|slot| Some(upgrades::upgrade_slot(slot)))).map(crate::screen_slot).collect(),
+             inventory_x: 8.0,
+diff --git a/src/upgrades.rs b/src/upgrades.rs
+index be2b8b3..5c0ce07 100644
+--- a/src/upgrades.rs
++++ b/src/upgrades.rs
+@@ -415,3 +415,3 @@ impl MenuPart for ToolMenu {
+             width: 176.0, height: 168.0, inventory_y: 84.0, own_background: true, own_labels: true,
+-            slots: (0..TOOLBOX_SIZE).map(|slot| Some([62.0 + (slot % 3) as f32 * 18.0, 19.0 + (slot / 3) as f32 * 18.0])).collect(),
++            slots: (0..TOOLBOX_SIZE).map(|slot| Some([62.0 + (slot % 3) as f32 * 18.0, 19.0 + (slot / 3) as f32 * 18.0])).map(crate::screen_slot).collect(),
+             ..Screen::default()
+diff --git a/src/workbench.rs b/src/workbench.rs
+index 4650747..a1fd89f 100644
+--- a/src/workbench.rs
++++ b/src/workbench.rs
+@@ -32,3 +32,3 @@ impl Workbenches {
+         registrar.block_entity_part(&entity, BenchEntity).expect("register cell workbench");
+-        registrar.block_container(&key, ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()),
++        registrar.block_container(&key, ModContainer { facing: None, slots: 1, faces: std::array::from_fn(|_| Vec::new()),
+             inputs: vec![0], outputs: vec![0], menu: None });
+@@ -271,3 +271,3 @@ impl MenuPart for BenchScreen {
+         Some(Screen { width: 176.0, height: HEIGHT, inventory_y: HEIGHT - 84.0, own_background: true, own_labels: true,
+-            slots: (0..SLOTS).map(|index| Some(position(index))).collect(), ..Screen::default() })
++            slots: (0..SLOTS).map(|index| Some(position(index))).map(crate::screen_slot).collect(), ..Screen::default() })
+     }

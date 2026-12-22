@@ -197,6 +197,10 @@ def stale_bank_awards(s):
     # result and its legitimate recipe; inject only the two stale entries.
     s.command('data merge block 4 200 2 {RecipesUsed:{"minecraft:crafting_table":1,'
               '"foundry_qa:missing_recipe":1}}')
+    # On this SDK, reloading sparse NBT keeps only through the last occupied
+    # slot (result 2). Do not advance a machine tick to repair the inventory.
+    loaded_width = len(s.slots(pos))
+    require(loaded_width == 3, ("Expected sparse furnace fixture", loaded_width))
     for key in (gold, crafting, missing):
         require(s.integer(pos, 'RecipesUsed."' + key + '"') == 1,
                 ("Mixed bank was not established", key))
@@ -221,6 +225,8 @@ def stale_bank_awards(s):
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
     before = s.call("state")["player"]["xp"]["total"]
     before_click = mixed_bank_observation(s, pos, inventory_before)
+    opened_width = len(s.slots(pos))
+    require(opened_width == 19, ("Player inventory offset at open", opened_width))
     s.call("click-slot", 302, "shift")
     # Wait for both client inventory and furnace state; never repeat the click.
     for _ in range(10):
@@ -260,6 +266,7 @@ def stale_bank_awards(s):
     final_gold = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
     require(final_gold == 1, ("Mixed-bank final gold count", final_gold))
     return dict(real_recipe=gold, stale_crafting=crafting, missing_id=missing,
+                loaded_width=loaded_width, opened_width=opened_width,
                 output=1, inventory_before=gold_before, inventory_after=gold_after_click,
                 inventory_final=final_gold, collected_xp=after - before, duplicate_xp=0,
                 stale_crafting_awarded=False, subsequent_ticks=320)

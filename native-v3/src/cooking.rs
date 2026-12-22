@@ -182,58 +182,43 @@ pub fn furnace(
     }
 }
 fn split(host: &dyn Host, e: &mut ModBlockEntityView<'_>, tier: Tier, full: bool) {
-    let lanes: Vec<usize> = config::active_factory_lanes(tier).map(|i| 7 + i).collect();
-    // Ordinary ticks only fill empty lanes; occupied stacks wait for completion.
-    if !full && lanes.iter().all(|&i| e.items[i].is_some()) {
+    let lanes = config::active_factory_lanes(tier);
+    let inputs = &mut e.items[7 + lanes.start..7 + lanes.end];
+    let vacancies = inputs.iter().filter(|s| s.is_none()).count() as u32;
+    if !full && vacancies == 0 {
         return;
     }
-    let mut done = std::collections::HashSet::new();
-    for &slot in &lanes {
-        if done.contains(&slot) {
-            continue;
+    // Select the balancing group before filling vacancies. A single donor
+    // seeds those vacancies, and may differ from the selected group.
+    let Some(sample) = inputs.iter().rev().flatten().next().cloned() else {
+        return;
+    };
+    if vacancies > 0
+        && let Some(source) = inputs.iter_mut().flatten().find(|s| s.count() > 1)
+    {
+        let moved = (source.count() - 1).min(vacancies);
+        source.set_count(source.count() - moved).unwrap();
+        let mut seed = source.clone();
+        seed.set_count(1).unwrap();
+        for slot in inputs.iter_mut().filter(|s| s.is_none()).take(moved as usize) {
+            *slot = Some(seed.clone());
         }
-        let Some(sample) = e.items[slot].clone() else {
-            continue;
-        };
-        let mut targets: Vec<usize> = lanes
-            .iter()
-            .copied()
-            .filter(|i| !done.contains(i) && e.items[*i].as_ref().is_none_or(|s| same(s, &sample)))
-            .collect();
-        let total: u32 = targets
-            .iter()
-            .map(|i| e.items[*i].as_ref().map_or(0, ItemStack::count))
-            .sum();
-        // Never vacate an occupied lane merely to seed an empty one.
-        // Each occupied lane keeps at least one ingredient; only surplus
-        // ingredients may establish new lanes.
-        let occupied = targets.iter().filter(|&&i| e.items[i].is_some()).count();
-        let mut empty_budget = total.saturating_sub(occupied as u32);
-        targets.retain(|&i| {
-            if e.items[i].is_some() {
-                true
-            } else if empty_budget > 0 {
-                empty_budget -= 1;
-                true
-            } else {
-                false
-            }
-        });
-        let max = maximum(host, &sample);
-        let each = (total / targets.len() as u32).min(max);
-        let mut extra = total - each * targets.len() as u32;
-        for i in targets {
-            let n = (each + u32::from(extra > 0)).min(max);
-            extra = extra.saturating_sub(n - each);
-            e.items[i] = if n == 0 {
-                None
-            } else {
-                let mut s = sample.clone();
-                s.set_count(n).unwrap();
-                Some(s)
-            };
-            done.insert(i);
-        }
+    }
+
+    // Keep component variants distinct. Redistributing by item id alone
+    // would convert custom data, names or stack-size patches between lanes.
+    let group = inputs.iter().flatten().filter(|s| same(s, &sample));
+    let count = group.clone().count() as u32;
+    let total: u32 = group.map(ItemStack::count).sum();
+    // The selected lane always keeps one item, even when it was the donor.
+    if total.div_ceil(count) > maximum(host, &sample) {
+        return;
+    }
+    let each = total / count;
+    let extra = total % count;
+    for (rank, stack) in inputs.iter_mut().flatten().filter(|s| same(s, &sample)).enumerate() {
+        let amount = each + u32::from((rank as u32) < extra);
+        stack.set_count(amount).unwrap();
     }
 }
 pub fn factory(host: &dyn Host, e: &mut ModBlockEntityView<'_>, tier: Tier, run: bool) {
@@ -311,8 +296,8 @@ pub fn factory(host: &dyn Host, e: &mut ModBlockEntityView<'_>, tier: Tier, run:
                     if progress >= total {
                         progress = 0;
                         remaining = 0;
-                        // With every active lane occupied, balancing each component-equal
-                        // group preserves a nonempty input in every lane. Recalculate the
+                        // With every active lane occupied, balancing the selected
+                        // component group preserves a nonempty input in every lane. Recalculate the
                         // batch after balancing rather than consuming the stale pre-split count.
                         let n = if auto_split
                             && config::active_factory_lanes(tier).all(|i| e.items[7 + i].is_some())
@@ -339,6 +324,65 @@ pub fn factory(host: &dyn Host, e: &mut ModBlockEntityView<'_>, tier: Tier, run:
 mod split_tests {
     use super::*;
     use mod_api::{Identifier, ModBlockEntity, testing::FakeHost};
+
+    #[test]
+    fn six_lanes_preserve_components_and_inactive_slots() {
+        let mut host = FakeHost::new();
+        let id = "minecraft:iron_ore";
+        host.registries.resolve_items([Identifier::parse(id).unwrap()]).unwrap();
+        let mut saved = ModBlockEntity::new("ironfurnaces:diamond_furnace".into(), Default::default());
+        let mut e = ModBlockEntityView::new(&mut saved);
+        initialize(&host, &mut e);
+        let mut patched = stack(&host, id, 7).unwrap();
+        let mut patch = Compound::new();
+        patch.insert("minecraft:max_stack_size".into(), Tag::Int(16));
+        patched.set_components(patch).unwrap();
+        e.items[7] = Some(patched.clone());
+        e.items[12] = stack(&host, id, 8);
+        split(&host, &mut e, Tier::Gold, false);
+        assert!(e.items[8..12].iter().all(Option::is_none));
+        split(&host, &mut e, Tier::Diamond, false);
+        split(&host, &mut e, Tier::Diamond, true);
+        for (i, expected) in [3, 1, 1, 1, 1, 8].into_iter().enumerate() {
+            let result = e.items[7 + i].as_ref().unwrap();
+            assert_eq!(result.count(), expected);
+            assert_eq!(same(result, &patched), i < 5);
+        }
+    }
+
+    #[test]
+    fn mixed_split_seeds_from_one_donor_and_balances_last_group() {
+        let mut host = FakeHost::new();
+        let iron = "minecraft:iron_ore";
+        let gold = "minecraft:gold_ore";
+        host.registries
+            .resolve_items([iron, gold].map(|id| Identifier::parse(id).unwrap()))
+            .unwrap();
+        let mut saved = ModBlockEntity::new("ironfurnaces:gold_furnace".into(), Default::default());
+        let mut e = ModBlockEntityView::new(&mut saved);
+        initialize(&host, &mut e);
+        let counts = |e: &ModBlockEntityView<'_>| {
+            [8, 9, 10, 11].map(|i| e.items[i].as_ref().map_or(0, ItemStack::count))
+        };
+        e.items[8] = stack(&host, iron, 8);
+        e.items[11] = stack(&host, gold, 6);
+        split(&host, &mut e, Tier::Gold, false);
+        assert_eq!(counts(&e), [6, 1, 1, 6]);
+        for i in 8..11 {
+            assert!(same(e.items[i].as_ref().unwrap(), &stack(&host, iron, 1).unwrap()));
+        }
+        e.items[8] = stack(&host, iron, 2);
+        e.items[9] = None;
+        e.items[10] = None;
+        split(&host, &mut e, Tier::Gold, false);
+        assert_eq!(counts(&e), [1, 1, 0, 6]);
+        split(&host, &mut e, Tier::Gold, false);
+        assert_eq!(counts(&e), [1, 1, 3, 3]);
+        e.items[8] = stack(&host, iron, 5);
+        e.items[11] = stack(&host, gold, 2);
+        split(&host, &mut e, Tier::Gold, true);
+        assert_eq!(counts(&e), [5, 1, 3, 2]);
+    }
 
     #[test]
     fn occupied_inputs_wait_for_full_split() {

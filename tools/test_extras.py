@@ -106,10 +106,10 @@ def furnace_self_drop(s):
 
 def configuration(s):
     pos=(4,200,2)
-    path=s.game_dir/"config/ironfurnaces.json"
+    path=s.game_dir/"config/ironfurnaces_foundry.json"
     original=path.read_bytes()
     settings=json.loads(original)
-    override=s.game_dir/"saves"/WORLD/"serverconfig/ironfurnaces.json"
+    override=s.game_dir/"saves"/WORLD/"serverconfig/ironfurnaces_foundry.json"
     require(not override.exists(),"Disposable world unexpectedly has a config override")
     try:
         settings["furnaces"]["iron_furnace"]["speed"]=80

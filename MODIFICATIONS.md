@@ -13,3 +13,11 @@ The Horizon port contributors made the following changes in 2026:
 This repository does not contain the Java mod's compiled JAR, Horizon's game/SDK binaries, or Minecraft game files. Horizon is an independent LGPL-3.0-or-later project at the new API revision. Its license applies to its separately obtained sources and binaries. No endorsement by Astryxion, the other original contributors, Horizon, Mojang or Microsoft is claimed.
 
 The original mod's optional Silver and Allthemodium recipes still need their corresponding material mods/tags; this port does not replace those projects or their assets.
+
+## Foundry 0.3.5-dev.3
+
+Adjusted mixed factory Auto Split scheduling using the Fabric 26.3 reference. One donor fills empty lanes per pass. The last occupied input selects the balancing group, with distinct component variants kept separate. Added mixed-input regression tests.
+
+## Foundry 0.3.5-dev.5
+
+Restore empty trailing inventory slots before the server opens a sparsely loaded machine. This keeps player inventory offsets aligned with the client even before the next machine tick.

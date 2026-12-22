@@ -52,7 +52,7 @@ impl Hooks for IronFurnaces {
             r.block_entity_part(&kind, Machine)
                 .expect("unique machine part");
             let heater = id == "ironfurnaces:heater";
-            let slots = if heater { 1 } else { 19 };
+            let slots = ui::container_width(id);
             r.block_container(
                 &block,
                 ModContainer {

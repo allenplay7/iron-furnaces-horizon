@@ -309,6 +309,30 @@ def generator_economics(s):
     return found
 
 
+def factory_mixed_split(s):
+    """Four active lanes, one donor per idle pass, no power or cooking."""
+    pos = (4, 200, 2)
+    iron, gold = "minecraft:raw_iron", "minecraft:raw_gold"
+    def check(items):
+        for slot, (item, count) in enumerate(items, 8):
+            s.expect_slot(pos, slot, item, count)
+        require(s.integer(pos, "energy") == 0, "Unpowered factory changed energy")
+
+    for count in (8, 2):
+        s.machine(pos, tier="gold", mode="factory")
+        s.merge(pos, energy=0, AutoSplit=1)
+        s.replace(pos, 8, iron, count)
+        s.replace(pos, 11, gold, 6)
+        s.sprint(1)
+        if count == 8:
+            check([(iron, 6), (iron, 1), (iron, 1), (gold, 6)])
+        else:
+            check([(iron, 1), (iron, 1), (gold, 0), (gold, 6)])
+            s.sprint(1)
+            check([(iron, 1), (iron, 1), (gold, 3), (gold, 3)])
+    return {"first_donor": [6, 1, 1, 6], "limited": [[1, 1, 0, 6], [1, 1, 3, 3]]}
+
+
 def factory_safety(s):
     pos=(4,200,2)
     s.machine(pos,mode="factory")
@@ -317,8 +341,8 @@ def factory_safety(s):
     s.sprint(1)
     for slot in (9,10): s.expect_slot(pos,slot,"minecraft:raw_iron",32)
     s.sprint(159)
-    for slot in (9,10):
-        s.expect_slot(pos,slot,"minecraft:raw_iron",31)
+    for slot, count in ((9, 32), (10, 30)):
+        s.expect_slot(pos,slot,"minecraft:raw_iron",count)
         s.expect_slot(pos,slot+6,"minecraft:iron_ingot",1)
     require(s.integer(pos,"energy")==0,"Auto split duplicated available energy")
     s.machine(pos,mode="factory")
@@ -917,7 +941,7 @@ def modes_and_skins(s):
 
 
 CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
-       "factory_lanes":factory_lanes,"factory_safety":factory_safety,
+       "factory_lanes":factory_lanes,"factory_safety":factory_safety, "factory_mixed_split":factory_mixed_split,
        "factory_tier_batches":factory_tier_batches,"factory_recipe_modes":factory_recipe_modes,
        "generator_economics":generator_economics,"power_reload":power_reload,
        "factory_reservation_restart":factory_reservation_restart,
