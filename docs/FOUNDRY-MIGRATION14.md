@@ -53,5 +53,5 @@ On disposable copies of the completed 0.3.2 test folder, append a few bytes to e
 | --- | --- |
 | `stopped-world.zip` | Backup changed |
 | `old/server/config/ironfurnaces.json` | Expected exact 0.3.2 settings |
-| One region under `old/server/world/region` | Original changed |
-| One region under `new/server/world/region` | Converted save changed |
+| One region under `old/server/world/dimensions/minecraft/overworld/region` | Original changed |
+| One region under `new/server/world/dimensions/minecraft/overworld/region` | Converted save changed |
