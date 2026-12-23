@@ -37,3 +37,7 @@ Clear stale generator output, Rainbow activity and factory activity after a mach
 - Match Fabric furnace light level 14 and honor the server lightupdates setting independently of flame models.
 
 - Add localized inventory hints for furnace timing, batch capacity, upgrade paths, augments, decoration and Rainbow materials. Show saved Auto Split on the settings linker. Synchronize bounded display values on join and config reload.
+
+## Foundry 0.3.5-dev.12
+
+Match the Fabric augment replacement rules. A Creative swap keeps the held item and discards the replaced augment. A Survival swap consumes one item and returns the replaced augment as a drop.

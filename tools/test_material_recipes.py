@@ -10,7 +10,7 @@ import sys
 
 from check_native_build import digest
 from smoke import CASES, ROOT, main, require
-from test_combined_partners import PAGES, prepare, validate
+from test_combined_partners import PAGES, SWAPS, prepare, validate
 from test_crafting_table import ingredients
 from test_pack_hints import checked
 
@@ -91,7 +91,7 @@ def stage(source, dest, *, provider=True):
 
 def setup(s):
     prepare(s)
-    require(validate(s) == PAGES, "Use the 11.2 native trio and matching partners")
+    require(validate(s) in (PAGES, SWAPS), "Use the 11.2 or 12 native trio and matching partners")
     adapter = s.run / "material-test"
     require(s.args.only in ("materials", "gate"), "Run the two identities in separate new worlds")
     s.materials = stage(s.args.content, adapter, provider=s.args.only == "materials")

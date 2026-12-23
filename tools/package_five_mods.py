@@ -5,6 +5,8 @@ from pathlib import Path
 import tomllib
 from zipfile import ZipFile, ZipInfo
 
+from package_ae2_swaps import ARCHIVE as AE2_SWAPS
+from check_ui_delta import SWAPS as FOUNDRY_SWAPS
 from package_ae2_timing import ARCHIVE_SHA
 from test_ae2_processing_return import FOUNDRY_SHA
 from package_stock_terminal import JEI_SHA, STOCK_ARCHIVE, VIEWER_ARCHIVE
@@ -12,13 +14,13 @@ from package_ae2_hints import ARCHIVE as AE2_HINTS, JEI_ARCHIVE as JEI_HINTS
 from package_page_controls import ARCHIVE as JEI_PAGES
 from package_transfer_notice import ARCHIVE as JEI_NOTICE
 from check_ui_delta import HINTS as FOUNDRY_HINTS
-from test_combined_partners import HINTS, NOTICE_PAIR, PAGES, STOCK, TIMING, partners
+from test_combined_partners import HINTS, NOTICE_PAIR, PAGES, SWAPS, STOCK, TIMING, partners
 
 NATIVE = dict(ironfurnaces_foundry=FOUNDRY_SHA, ae2_horizon=ARCHIVE_SHA, jei_hzn=JEI_SHA)
 
 
-def build(archives, partners_dir, output, *, stock=False, hints=False, notice=False, pages=False):
-    if sum((stock, hints, notice, pages)) > 1:
+def build(archives, partners_dir, output, *, stock=False, hints=False, notice=False, pages=False, swaps=False):
+    if sum((stock, hints, notice, pages, swaps)) > 1:
         raise ValueError("Choose one pack version")
     sources = STOCK if stock else TIMING
     native = dict(NATIVE, ae2_horizon=STOCK_ARCHIVE, jei_hzn=VIEWER_ARCHIVE) if stock else NATIVE
@@ -26,6 +28,9 @@ def build(archives, partners_dir, output, *, stock=False, hints=False, notice=Fa
         sources = PAGES if pages else NOTICE_PAIR if notice else HINTS
         native = dict(ironfurnaces_foundry=FOUNDRY_HINTS, ae2_horizon=AE2_HINTS,
                       jei_hzn=JEI_PAGES if pages else JEI_NOTICE if notice else JEI_HINTS)
+    if swaps:
+        sources = SWAPS
+        native = dict(ironfurnaces_foundry=FOUNDRY_SWAPS, ae2_horizon=AE2_SWAPS, jei_hzn=JEI_PAGES)
     files = {}
     for name, (version, _) in sources.items():
         path = archives / f"{name}-{version}.hmod"
@@ -69,6 +74,10 @@ def build(archives, partners_dir, output, *, stock=False, hints=False, notice=Fa
             readme += ("\n### Browsing narrow panels\n\n"
                        "The page counter now fits between narrower arrow buttons. Very narrow "
                        "panels show just the current page or the arrows alone.\n")
+    if swaps:
+        for name in TIMING:
+            readme = readme.replace(TIMING[name][0], sources[name][0])
+        readme += "\n" + guide.with_name("FOUNDRY-PACK12.md").read_text(encoding="utf-8")
     payload["README.md"] = readme.encode()
     payload["SHA256SUMS.txt"] = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {dest}\n" for dest, data in payload.items()
@@ -88,9 +97,10 @@ if __name__ == "__main__":
     parser.add_argument("partners", type=Path, help="directory with jade_horizon.hmod and vastores.hmod")
     parser.add_argument("output", type=Path, help="new zip file")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--swaps", action="store_true", help="build pack 12 with Creative augment replacement")
     group.add_argument("--hints", action="store_true", help="use the dev.11 inventory preview")
     group.add_argument("--pages", action="store_true", help="use pack 11.2 with narrow JEI page controls")
     group.add_argument("--notice", action="store_true", help="use pack 11.1 with compact JEI transfer notices")
     group.add_argument("--stock", action="store_true", help="use the paired stock terminal previews")
     args = parser.parse_args()
-    build(args.archives, args.partners, args.output, stock=args.stock, hints=args.hints, notice=args.notice, pages=args.pages)
+    build(args.archives, args.partners, args.output, stock=args.stock, hints=args.hints, notice=args.notice, pages=args.pages, swaps=args.swaps)

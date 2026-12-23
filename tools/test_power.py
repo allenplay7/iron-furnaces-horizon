@@ -1015,12 +1015,25 @@ def rainbow_network(s):
 def modes_and_skins(s):
     pos=(4,200,2)
     s.machine(pos)
-    s.interact(pos,"ironfurnaces:augment_smoking")
-    s.sprint(1)
-    require("type=1" in s.call("block",*pos)["state"],"Smoking augment did not select smoker model")
-    s.interact(pos,"ironfurnaces:augment_factory")
-    s.sprint(1)
-    require("type=1" in s.call("block",*pos)["state"],"Factory mode replaced recipe-mode model")
+    models = {}
+    for slot, name in ((3, "smoking"), (5, "factory")):
+        item = f"ironfurnaces:augment_{name}"
+        s.interact(pos, item)
+        s.expect_slot(pos, slot, item, 1)
+        s.sprint(1)
+        tick = s.numeric("time query gametime")
+        state = s.call("block", *pos)["state"]
+        models[name] = {"initial": state}
+        # The rendered client may receive the block change after the tick
+        # counter. Wait only for the view, without advancing the simulation.
+        for _ in range(10):
+            if "type=1" in state:
+                break
+            s.call("wait", 2)
+            state = s.call("block", *pos)["state"]
+        require(s.numeric("time query gametime") == tick, "Model check advanced the world")
+        require("type=1" in state, (name, state, s.slots(pos)[3:6]))
+        models[name]["settled"] = state
     for item,skin in [("item_spooky",1),("item_xmas",2)]:
         s.interact(pos,f"ironfurnaces:{item}")
         s.sprint(1)
@@ -1030,7 +1043,8 @@ def modes_and_skins(s):
     require("jovial=0" in s.call("block",*pos)["state"],"Skin reset did not restore tier artwork")
     s.expect_slot(pos,3,"ironfurnaces:augment_smoking",1)
     s.expect_slot(pos,5,"ironfurnaces:augment_factory",1)
-    return {"recipe_model":"smoking","factory_mode":"preserves recipe model","seasonal_skins":"applied and reset"}
+    return {"recipe_model":"smoking","factory_mode":"preserves recipe model",
+            "seasonal_skins":"applied and reset","models":models}
 
 
 CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,

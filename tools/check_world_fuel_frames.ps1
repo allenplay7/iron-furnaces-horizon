@@ -35,7 +35,8 @@ try {
                 # Check its icon too and reject an extra generator tab in either layout.
                 $packed = $Hosted -and $receipt.partners.Count -eq 2 -and
                     $receipt.native_sources.ae2_horizon[0] -in @(
-                        '0.8.6-preview.8+foundry.10.1', '0.8.6-preview.8+foundry.11')
+                        '0.8.6-preview.8+foundry.10.1', '0.8.6-preview.8+foundry.11',
+                        '0.8.6-preview.8+foundry.12')
                 $smithingX = if ($packed) { 513 } else { 441 }
                 if ($frame.GetPixel(369, 30).Name -ne 'ffae693c' -or
                     ($packed -and $frame.GetPixel(441, 30).Name -ne 'ff525252') -or

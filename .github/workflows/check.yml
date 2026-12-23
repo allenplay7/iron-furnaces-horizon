@@ -82,7 +82,8 @@ jobs:
       - name: Test the installed offline server and pack builder
         run: |
           python3 tools/test_installed_mode.py
-          python3 tools/test_rebuild_pack_112.py
+          python3 tools/test_rebuild_pack_12.py
+          python3 -m py_compile tools/test_pack_swaps.py tools/test_augment_replacement.py
       - uses: actions/checkout@v4
         with:
           repository: AllTheMods/AllTheModium
@@ -116,13 +117,13 @@ jobs:
           ref: 94a3b27debcfff2460dd68ed9f307c0c34e22d79
           path: .build/ae2-pinned
           persist-credentials: false
-      - name: Rebuild the three pack 11.2 native archives and test the sidebar
+      - name: Rebuild the three pack 12 native archives and test the sidebar
         run: |
           set -euo pipefail
-          python3 tools/rebuild_pack_112.py --native-only --ae2 .build/ae2-pinned \
-            --jei .build/jei --output .build/pack-112
-          (cd .build/pack-112 && sha256sum -c SHA256SUMS.txt)
-          python3 tools/test_page_layout.py .build/pack-112/jei_hzn-0.10.12+foundry.11.2.hmod
+          python3 tools/rebuild_pack_12.py --native-only --ae2 .build/ae2-pinned \
+            --jei .build/jei --output .build/pack-12
+          (cd .build/pack-12 && sha256sum -c SHA256SUMS.txt)
+          python3 tools/test_page_layout.py .build/pack-12/jei_hzn-0.10.12+foundry.11.2.hmod
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
       - name: Verify the optional generator guide and its separate test variant
@@ -197,7 +198,12 @@ jobs:
           python3 .build/dev10-source/tools/package_v3.py
           light=.build/dev10-source/dist/ironfurnaces_foundry-0.3.5-dev.10.hmod
           python3 tools/check_ui_delta.py --light "$tickets" "$light"
-          python3 tools/check_ui_delta.py --hints "$light" dist/ironfurnaces_foundry-0.3.5-dev.11.hmod
+          mkdir -p .build/dev11-source
+          git archive 279e8b1b57c0d2243a5245d53059c5215f739210 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev11-source
+          python3 .build/dev11-source/tools/package_v3.py
+          hints=.build/dev11-source/dist/ironfurnaces_foundry-0.3.5-dev.11.hmod
+          python3 tools/check_ui_delta.py --hints "$light" "$hints"
+          python3 tools/check_ui_delta.py --swaps "$hints" dist/ironfurnaces_foundry-0.3.5-dev.12.hmod
           python3 tools/stage_legacy_bridge.py "$prior" .build/legacy-bridge
           echo '08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017  .build/legacy-bridge/legacy-bridge.hmod' | sha256sum -c -
       - name: Verify packaged registry dependency graph against the pinned Horizon source
@@ -214,16 +220,16 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.11.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.12.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
         run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev c666da0ce8ba97d5542e9d321d40f9df10455e29 cargo-horizon-mod
-      - name: Check every native package in the 11.2 build
+      - name: Check every native package in the pack 12 build
         run: |
           set -euo pipefail
-          cmp dist/ironfurnaces_foundry-0.3.5-dev.11.hmod .build/pack-112/ironfurnaces_foundry-0.3.5-dev.11.hmod
-          for file in .build/pack-112/*.hmod; do
+          cmp dist/ironfurnaces_foundry-0.3.5-dev.12.hmod .build/pack-12/ironfurnaces_foundry-0.3.5-dev.12.hmod
+          for file in .build/pack-12/*.hmod; do
             cargo horizon-mod check "$file"
           done
       - name: Assemble official source package and record direct native build result
@@ -266,7 +272,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.5-dev.11.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.12.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -286,14 +292,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.11.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.11.hmod > SHA256SUMS)
+          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.12.hmod
+          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.12.hmod > SHA256SUMS)
           cat release-candidate/SHA256SUMS
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.5-dev.11.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.12.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.11.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.12.hmod.sha256
       - name: Record direct native linking status
         env:
           DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
@@ -303,14 +309,14 @@ jobs:
         if: steps.direct_native.outputs.result == 'passed'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.11-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.12-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
       - name: Save diagnostic source archive (not release-ready)
         if: steps.direct_native.outputs.result == 'unsupported'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.11-diagnostic-source-only
+          name: iron-furnaces-foundry-0.3.5-dev.12-diagnostic-source-only
           path: release-candidate/
           if-no-files-found: error
       - name: Enforce direct native build gate

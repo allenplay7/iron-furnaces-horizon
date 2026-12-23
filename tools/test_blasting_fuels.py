@@ -1,14 +1,15 @@
-"""Verify every shipped blasting fuel against a standalone Foundry dev.11 server."""
+"""Verify every shipped blasting fuel against a pinned standalone Foundry server."""
 import argparse
 import json
 from pathlib import Path
 import zipfile
 
 from check_native_build import digest, verify
+from check_ui_delta import LIGHT, HINTS, SWAPS
 from smoke import require
 from test_dedicated import Dedicated, PIN
 
-PACKAGE = "d016331583e21164d651d05cc8cc3c64d0ddb24187caee4061445bfe429b8fa3"
+VERSIONS = {LIGHT: "0.3.5-dev.10", HINTS: "0.3.5-dev.11", SWAPS: "0.3.5-dev.12"}
 # Fabric 26.3 generator_blasting recipes at e1fabfe, independent of the server and viewer.
 FUELS = {
     "amethyst_shard": 40000, "copper_ingot": 10000, "diamond": 500000,
@@ -25,7 +26,8 @@ def amounts(value):
 
 
 def verify_recipes(pack):
-    require(digest(pack) == PACKAGE, "Expected the exact dev.11 archive")
+    version = VERSIONS.get(digest(pack))
+    require(version, "Expected an exact dev.10, dev.11 or dev.12 archive")
     with zipfile.ZipFile(pack) as archive:
         recipes = [json.loads(archive.read(f)) for f in archive.namelist()
                    if f.startswith("data/ironfurnaces/recipe/generator_blasting/") and f.endswith(".json")]
@@ -33,6 +35,7 @@ def verify_recipes(pack):
                                               for r in recipes), "Changed fuel catalogue")
     require({r["ingredient"]: r["energy"] for r in recipes} ==
             {"minecraft:" + key: fe for key, fe in FUELS.items()}, "Changed ingredients or budgets")
+    return version
 
 
 def hopper_check(s):
@@ -151,8 +154,8 @@ def exercise(s):
 
 
 def run(args):
-    verify_recipes(args.package)
-    build = verify(args.engine.parent, args.package, PIN, "server", "0.3.5-dev.11")
+    version = verify_recipes(args.package)
+    build = verify(args.engine.parent, args.package, PIN, "server", version)
     require(not args.run_dir.exists() and not args.run_dir.is_relative_to(args.resources)
             and not args.run_dir.is_relative_to(args.engine.parent), "Use a new isolated run directory")
     server = Dedicated(args)

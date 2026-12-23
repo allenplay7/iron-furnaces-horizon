@@ -1,4 +1,4 @@
-"""Run AE2 dispatch, component and contention scenarios on the actual pack 11.1 server."""
+"""Run AE2 dispatch, component and contention scenarios on a pack 11.1, 11.2 or 12 server."""
 import argparse
 import json
 from pathlib import Path
@@ -12,23 +12,24 @@ from test_ae2_contention import factory_contention
 from test_ae2_dispatch import compare_machines
 from test_ae2_lots import lots
 from test_ae2_processing_return import check_wasm_log
-from test_combined_partners import NOTICE_PAIR, PIN
+from test_combined_partners import NOTICE_PAIR, PAGES, PIN, SWAPS
 from test_dedicated import Dedicated
 
 
 def server_build(engine):
     record = json.loads(engine.with_name("native-mods.json").read_bytes())
     mods = record["mods"]
+    sources = {m["id"]: (m["version"], m["sha256"]) for m in mods}
     require(record["target"] == "server" and record["horizon"] == PIN and not record["left_out"]
-            and len(mods) == len(NOTICE_PAIR)
-            and {m["id"]: (m["version"], m["sha256"]) for m in mods} == NOTICE_PAIR,
-            "Expected a complete pack 11.1 dedicated export")
-    verify_libraries(record, engine, NOTICE_PAIR)
-    return record
+            and len(mods) == len(sources)
+            and sources in (NOTICE_PAIR, PAGES, SWAPS),
+            "Expected a complete pack 11.1, 11.2 or 12 dedicated export")
+    verify_libraries(record, engine, sources)
+    return record, sources
 
 
 def run(args):
-    record = server_build(args.engine)
+    record, sources = server_build(args.engine)
     root = args.run_dir
     require(not any(root.is_relative_to(path) for path in (
         args.resources, args.engine.parent, args.partner)), "Use separate scratch space")
@@ -41,7 +42,7 @@ def run(args):
             print("Starting", label, flush=True)
             config = SimpleNamespace(engine=args.engine, resources=args.resources, run_dir=root / label)
             server = Dedicated(config, fixture_client=True)
-            result["partners"] = install(args.partner, NOTICE_PAIR, server, ())
+            result["partners"] = install(args.partner, sources, server, ())
             row = result["scenarios"][label] = dict(checks=[])
             try:
                 server.start()

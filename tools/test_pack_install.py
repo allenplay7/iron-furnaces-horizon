@@ -10,7 +10,7 @@ from check_native_build import digest
 from test_transfer_notice import check
 
 
-def verify(previous, current, pages=None):
+def verify(previous, current, pages=None, swaps=None):
     check(previous, current)
     if pages:
         from test_page_package import check_pages
@@ -46,9 +46,24 @@ def verify(previous, current, pages=None):
             third = root / "pages"
             with ZipFile(pages) as z:
                 z.extractall(third)
-            exercise(third)
+            exercise(third, build="11.2")
             exercise(third, "Missing", "Extra", build="11.1")
             exercise(second, "Missing", "Extra")
+        if swaps:
+            fourth = root / "swaps"
+            with ZipFile(swaps) as z:
+                z.extractall(fourth)
+            exercise(fourth)
+            exercise(fourth, "Missing", "Extra", build="11.2")
+            standalone = root / "swaps-alone"
+            native12 = standalone / "horizon-native-mods"
+            native12.mkdir(parents=True)
+            furnace12, = (fourth / "horizon-native-mods").glob("iron*.hmod")
+            shutil.copyfile(furnace12, native12 / furnace12.name)
+            exercise(standalone, build="Standalone12")
+            exercise(standalone, "Missing", "Extra", build="Standalone")
+            (fourth / "horizon-native-mods" / furnace12.name).write_bytes(b"wrong version")
+            exercise(fourth, "Different SHA-256")
         exercise(first, "Missing", "Extra")
         native = "horizon-native-mods"
         furnace, = (second / native).glob("iron*.hmod")
@@ -65,7 +80,7 @@ def verify(previous, current, pages=None):
         exercise(second, "Different SHA-256", build="11.1")
         (second / "horizon-mods/vastores.hmod").rename(second / native / "vastores.hmod")
         exercise(second, "Different SHA-256", "Missing", "Extra", build="11.1")
-        print(f"All {11 if pages else 8} install checks passed without modifying the fixtures.")
+        print(f"All {(11 if pages else 8) + (5 if swaps else 0)} install checks passed without modifying the fixtures.")
 
 
 if __name__ == "__main__":
@@ -73,5 +88,6 @@ if __name__ == "__main__":
     parser.add_argument("previous", type=Path)
     parser.add_argument("current", type=Path)
     parser.add_argument("--pages", type=Path)
+    parser.add_argument("--swaps", type=Path)
     args = parser.parse_args()
-    verify(args.previous, args.current, args.pages)
+    verify(args.previous, args.current, args.pages, args.swaps)

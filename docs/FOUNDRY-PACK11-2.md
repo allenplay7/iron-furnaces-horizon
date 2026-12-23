@@ -6,7 +6,9 @@ Use Horizon Nightly 2026-12-20 at `c666da0ce8ba97d5542e9d321d40f9df10455e29` for
 
 The only new runtime change is in the JEI page row. The Iron Furnace leaves three columns for JEI at 1280 × 720 and GUI scale 3. The old arrows covered part of the page number. Each compact arrow now occupies ten logical pixels, leaving 34 pixels for the counter. With two columns, JEI shows the current page if it fits and hides the number if it would overlap the arrows. A single column has no page buttons. Scroll over the list to change pages. The click rectangles track the visible buttons. Wider panels retain the previous button dimensions.
 
-## Rebuild from source
+## Rebuild from the archived 11.2 source
+
+These commands use the 11.2 source at commit `279e8b1b57c0d2243a5245d53059c5215f739210`. The [new pack](FOUNDRY-PACK12.md) requires its own builder.
 
 Use Git and Python 3.11 or newer. Run the following command from the extracted source root. It creates a new directory containing the three native source packages, the five-mod ZIP and a checksum file. It reads two local Git repositories and the two prebuilt partner files. It does not download dependencies, launch the game or modify an installed instance.
 
