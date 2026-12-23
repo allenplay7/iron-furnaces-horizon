@@ -35,7 +35,10 @@ def run(args):
     old = root / "old/server"
     archive = root / "stopped-world.zip"
     settings = old / "config" / (project + ".json")
-    config_hash = digest(settings)
+    config_hash = record.get("original_config_sha256")
+    converted_settings = root / "new/server/config/ironfurnaces_foundry.json"
+    converted_hash = record.get("converted_config_sha256")
+    require(config_hash and converted_hash, "Missing migration-time configuration checksums")
     if version == "0.3.2":
         require(record.get("exact_old_release") is True and record.get("bridge_starts") == 1
                 and config_hash == record["legacy_config_sha256"], "Expected exact 0.3.2 settings")
@@ -46,7 +49,9 @@ def run(args):
         require(snapshot_digest(world_snapshot(root / "new/server/world"))
                 == record["converted_snapshot_sha256"], "Converted save changed")
         require(digest(archive) == record["backup_sha256"], "Backup changed")
-        require(digest(settings) == config_hash, "Original config changed")
+        require(not settings.is_symlink() and digest(settings) == config_hash, "Original config changed")
+        require(not converted_settings.is_symlink() and digest(converted_settings) == converted_hash,
+                "Converted config changed")
         return before
 
     before = check_files()

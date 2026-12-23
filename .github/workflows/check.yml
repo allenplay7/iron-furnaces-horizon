@@ -105,8 +105,9 @@ jobs:
         run: python3 tools/check_material_data.py .build/material-data
       - name: Check legacy receipts, restored backups and target versions
         run: |
-          python3 -m py_compile tools/check_server_runtime.py
+          python3 -m py_compile tools/check_server_runtime.py tools/test_rollback_guards.py
           python3 tools/test_legacy_receipt.py
+          python3 tools/test_migration_provenance.py
       - name: Check optional AE2 timing package and both native libraries
         run: python3 tools/test_ae2_pair_build.py
       - name: Verify the Foundry guide inventory and upgrade paths

@@ -78,7 +78,8 @@ def provenance(engine, resources, package, pin, expected, version, project="iron
     require(build["package_sha256"] == expected, ("wrong package archive", package.name))
     resource_digests = {}
     for name in RESOURCES:
-        require((resources / name).is_file(), ("missing prepared input", name))
+        require((resources / name).is_file() and (resources / name).stat().st_size > 0,
+                ("missing prepared input", name))
         resource_digests[name] = digest(resources / name)
     return {"project": project, "sdk": pin, "package_sha256": expected, "version": version,
             "recorded_mod_source_sha256": build["source_sha256"],
@@ -516,8 +517,10 @@ def main():
             receipt["wet_sponge_saved_burn_ticks"] = wet_burn
             receipt["checkpoints"].append("old-release staged at 57 paid ticks")
             old.stop()
-            if args.bridge_engine:
-                config = old.world / "config/ironfurnaces.json"
+            old_config = old.world / "config" / (project + ".json")
+            custom_rate = bool(args.bridge_engine) or args.from_version in LATER_BASELINES
+            if custom_rate:
+                config = old_config
                 settings = json.loads(config.read_text(encoding="utf-8"))
                 settings["furnaces"]["silver_furnace"]["generation"] = 137
                 config.write_text(json.dumps(settings, indent=2), encoding="utf-8")
@@ -536,21 +539,23 @@ def main():
         phase = "stopped fixture snapshot and copy"
         original = old.world / "world"
         before = world_snapshot(original)
+        require(old_config.is_file() and not old_config.is_symlink(), "Missing original furnace settings")
+        config_digest = digest(old_config)
+        receipt["original_config_sha256"] = config_digest
         new = Dedicated(SimpleNamespace(engine=args.new_engine, resources=args.new_resources,
                                          run_dir=root / "new"), fixture_client=True)
         copied = new.world / "world"
         backup = root / "stopped-world.zip"
         backup_hash = backup_and_restore(original, before, backup, copied)
         receipt["checkpoints"].append("restored ZIP matches every stopped world file")
+        phase = "copy stopped settings alongside the restored world"
+        new_config = new.world / "config/ironfurnaces_foundry.json"
+        new_config.parent.mkdir(exist_ok=True)
+        with old_config.open("rb") as source, new_config.open("xb") as output:
+            shutil.copyfileobj(source, output)
+        require(digest(new_config) == config_digest, "configuration copy differs")
         if args.bridge_engine:
             phase = "one-time server migration hook"
-            old_config = old.world / "config/ironfurnaces.json"
-            new_config = new.world / "config/ironfurnaces_foundry.json"
-            new_config.parent.mkdir(exist_ok=True)
-            require(not new_config.exists(), "Never overwrite existing settings")
-            config_digest = digest(old_config)
-            shutil.copyfile(old_config, new_config)
-            require(digest(new_config) == config_digest, "configuration copy differs")
             new.args.engine = args.bridge_engine
             try:
                 new.start()
@@ -662,8 +667,8 @@ def main():
             new.slot(0, "raw_iron", 0, AUTO)
             new.slot(2, "iron_ingot", 1, AUTO)
             receipt["checkpoints"].append("saved Auto Input waited for west face, pulled once and cooked one ingot")
-            if args.bridge_engine:
-                phase = "configuration copied across the project ID change"
+            if custom_rate:
+                phase = "copied furnace configuration in the ordinary build"
                 pos = "14 204 2"
                 new.command(f"setblock {pos} ironfurnaces:silver_furnace")
                 new.sprint(1)
@@ -676,12 +681,15 @@ def main():
                 new.sprint(1)
                 new.slot(6, "coal", 0, pos)
                 new.condition(f"if data block {pos} {{energy:137,GenerationRate:137,GeneratorRemaining:31863}}")
-                require(digest(old_config) == config_digest, "original config changed")
-                receipt["checkpoints"].append("renamed settings applied 137 FE/t in the ordinary build")
+                receipt["checkpoints"].append("copied settings applied 137 FE/t in the ordinary build")
+                receipt["verified_silver_generation"] = 137
+            if args.bridge_engine:
                 receipt.update(legacy_config_sha256=config_digest, bridge_starts=1)
         finally:
             new.stop()
         phase = "original fixture integrity"
+        require(digest(old_config) == config_digest, "original config changed")
+        receipt["converted_config_sha256"] = digest(new_config)
         require(world_snapshot(original) == before, "original fixture save was modified")
         receipt["checkpoints"].append("original stopped fixture remained byte-identical")
         require(digest(backup) == backup_hash, "backup changed during migration")
