@@ -2,6 +2,17 @@
 
 Use Horizon Nightly 2026-12-20 at `c666da0ce8ba97d5542e9d321d40f9df10455e29` with Minecraft Java 26.3. Compile native packages together in the launcher. The matching [five-mod setup](FOUNDRY-PACK14.md) requires AE2 +foundry.14. Older AE2 previews pin an earlier Foundry version. Keep only one copy of each mod. Test upgrades on a separate copy of a stopped instance.
 
+## Optional seven-mod build
+
+See [Vast Depths](FOUNDRY-DEPTHS.md) for crafting and installation. Use the unchanged 0.4.2 archive from that release and the five-mod ZIP from the rebuild below.
+
+```text
+python tools/test_depths_package.py ../rebuilt-14/Iron-Furnaces-five-mods-14.zip vastdepths-0.4.2.hmod
+python tools/package_depths_pack.py ../rebuilt-14/Iron-Furnaces-five-mods-14.zip vastdepths-0.4.2.hmod ../Iron-Furnaces-Vast-Depths-14.zip
+```
+
+For the game tests use tools/test_depths.py with the same launcher build and partner arguments as test_combined_partners.py. Pass --content pointing to a directory with the dev.14 furnace, Vast Depths and foundry_depths .hmod files. Run --only depths, --only control and --only mining separately in new test directories. Use tools/test_depths_terrain.py with --only terrain and the same inputs in another new directory to sample generated ores. This test uses spectator travel, clears a working space, puts stone under each drop and switches to Survival to mine the untouched ore.
+
 ## Returning to the furnace
 
 Close an ordinary furnace while its + tab is selected. Open it again to see the input, fuel and result slots. A factory reopens on its lanes and a generator on its fuel slot. The augments stay installed.

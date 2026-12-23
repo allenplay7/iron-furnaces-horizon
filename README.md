@@ -6,6 +6,8 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 Use [Foundry 0.3.5-dev.14](docs/FOUNDRY-DEV14.md) or [five-mod pack 14](docs/FOUNDRY-PACK14.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. When you return to a furnace, its working slots appear first. Joining a player who is already managing augments keeps the shared tab open. Use matching AE2 +foundry.14 with this preview. Back up the entire stopped instance before testing on a copy.
 
+For three extra Survival crafting tiers, use [Vast Depths and the optional recipes](docs/FOUNDRY-DEPTHS.md).
+
 ## Previous local preview
 
 Use [Foundry 0.3.5-dev.13](docs/FOUNDRY-DEV13.md) or [five-mod pack 13](docs/FOUNDRY-PACK13.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. Named furnaces use their stored item name as the menu title when no block name exists. The menu shortens long labels to leave room for the augment button. Use the matching AE2 +foundry.13 package with dev.13.
