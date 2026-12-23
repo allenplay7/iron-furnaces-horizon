@@ -10,16 +10,25 @@ from types import SimpleNamespace
 from check_native_build import verify_libraries
 from smoke import require
 from test_dedicated import Dedicated
+from stage_legacy_bridge import BRIDGE_VERSION
 from stage_legacy_rehearsal import TEST
 from test_foundry_save_migration import (
-    BASELINES, BRIDGE_PACKAGE, NEW_PACKAGE, NEW_PIN, REHEARSAL_PACKAGE,
+    BASELINES, BRIDGE_PACKAGE, NEW_PIN, REHEARSAL_PACKAGE, TARGETS,
     RESOURCES, digest, snapshot_digest, world_snapshot,
 )
 
 LIST = b"\x09\x00\x0eLoadingModList\x0a\x00\x00\x00"
 LEGACY = b"\x08\x00\x05ModId\x00\x0cironfurnaces\x08\x00\x0aModVersion\x00\x050.3.2\x00"
-CURRENT = b"\x08\x00\x05ModId\x00\x14ironfurnaces_foundry\x08\x00\x0aModVersion\x00\x0c0.3.5-dev.11\x00"
 NAMESPACE = b"\x09\x00\x0fBlockNamespaces\x08\x00\x00\x00\x01\x00\x0cironfurnaces"
+
+
+def current_record(build):
+    version = build.get("version")
+    require(version in TARGETS and build.get("package_sha256") == TARGETS[version],
+            "Unknown or mismatched target package")
+    encoded = version.encode("ascii")
+    return (b"\x08\x00\x05ModId\x00\x14ironfurnaces_foundry\x08\x00\x0aModVersion"
+            + len(encoded).to_bytes(2, "big") + encoded + b"\x00")
 
 
 def check_saved_record(level, expected):
@@ -45,14 +54,22 @@ def check_fixture(receipt, snapshot):
             "Fixture changed or missing snapshot digest, rerun migration first")
 
 
-def check_export(build, engine, package, resources):
+def check_export(build, engine, version, package, resources):
     record = engine.parent / "native-mods.json"
     require(build["sdk"] == NEW_PIN and build["package_sha256"] == package
             and build["project"] == "ironfurnaces_foundry"
             and build["engine_sha256"] == digest(engine)
             and build["native_export_manifest_sha256"] == digest(record),
             "Refusal test needs the same export used in migration")
-    libraries = verify_libraries(engine.parent, json.loads(record.read_bytes()), build["project"])
+    manifest = json.loads(record.read_bytes())
+    mods = manifest["mods"]
+    require(build["version"] == version and manifest["horizon"] == NEW_PIN
+            and manifest["target"] == "server" and not manifest.get("left_out")
+            and len(mods) == 1 and mods[0]["id"] == build["project"]
+            and mods[0]["version"] == version
+            and mods[0]["sha256"] == build["recorded_mod_source_sha256"],
+            "Unexpected native mod or server version")
+    libraries = verify_libraries(engine.parent, manifest, build["project"])
     require(libraries == build["libraries"], "Refusal test libraries changed")
     require(all(digest(resources / name) == build["prepared_resource_sha256"][name]
                 for name in RESOURCES), "Refusal test resources changed")
@@ -64,12 +81,24 @@ def run(args):
     original = root / "old/server/world"
     before = world_snapshot(original)
     check_fixture(receipt, before)
-    check_export(receipt["new"], args.ordinary.resolve(), NEW_PACKAGE, args.resources)
-    check_export(receipt["bridge"], args.bridge.resolve(), BRIDGE_PACKAGE, args.resources)
+    expected = current_record(receipt["new"])
+    version = receipt["new"]["version"]
+    check_export(receipt["new"], args.ordinary.resolve(), version, TARGETS[version], args.resources)
+    check_export(receipt["bridge"], args.bridge.resolve(), BRIDGE_VERSION, BRIDGE_PACKAGE, args.resources)
     final_level = root / "new/server/world/level.dat"
     check_saved_record(original / "level.dat", LEGACY)
-    check_saved_record(final_level, CURRENT)
-    final_hash = digest(final_level)
+    check_saved_record(final_level, expected)
+    converted = world_snapshot(final_level.parent)
+    backup = root / "stopped-world.zip"
+    config = root / "old/server/config/ironfurnaces.json"
+
+    def check_handoff():
+        require(snapshot_digest(converted) == receipt.get("converted_snapshot_sha256")
+                and world_snapshot(final_level.parent) == converted, "Converted world changed")
+        require(digest(config) == receipt["legacy_config_sha256"], "Legacy settings changed")
+        require(digest(backup) == receipt["backup_sha256"], "Stopped backup changed")
+
+    check_handoff()
     require(not args.run_dir.resolve().is_relative_to(root), "Keep refusal copies separate")
     args.run_dir.mkdir(parents=True, exist_ok=False)
     single = LIST + b"\x01" + LEGACY
@@ -102,11 +131,13 @@ def run(args):
         require(world_snapshot(copied) == saved, "Refused world files changed")
         checked.append(name)
     require(world_snapshot(original) == before, "Original fixture changed")
-    require(digest(final_level) == final_hash, "Converted level metadata changed")
+    check_handoff()
     result = dict(status="passed", checks=checked, original_unchanged=True,
-                  original_level_sha256=before["level.dat"], converted_level_sha256=final_hash,
+                  original_level_sha256=before["level.dat"], converted_level_sha256=converted["level.dat"],
+                  converted_files=len(converted), converted_unchanged=True,
+                  legacy_config_unchanged=True, backup_unchanged=True,
                   original_code_mod="ironfurnaces 0.3.2", block_namespace="ironfurnaces",
-                  converted_code_mod="ironfurnaces_foundry 0.3.5-dev.11",
+                  converted_code_mod=f"ironfurnaces_foundry {version}",
                   fixture_sha256=snapshot_digest(before), refused_copies_unchanged=True,
                   ordinary_libraries=receipt["new"]["libraries"],
                   bridge_libraries=receipt["bridge"]["libraries"])

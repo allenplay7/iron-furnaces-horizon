@@ -1,4 +1,4 @@
-"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.11.
+"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.11 or dev.14.
 
 Build each native server export from its corresponding verified archive using
 the official signed SDK and matching prepared Minecraft 26.3 resources before
@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import shutil
 import time
+import zipfile
 from types import SimpleNamespace
 
 from check_native_build import digest, verify
@@ -46,6 +47,17 @@ BASELINES = {
 }
 NEW_PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
 NEW_PACKAGE = "d016331583e21164d651d05cc8cc3c64d0ddb24187caee4061445bfe429b8fa3"
+TARGETS = {
+    "0.3.5-dev.11": NEW_PACKAGE,
+    "0.3.5-dev.14": "b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850",
+}
+LATER_BASELINES = {
+    "0.3.5-dev.11": NEW_PACKAGE,
+    "0.3.5-dev.12": "6d475136c4650d751bddf1ca7ea27a886133a7372a939ad7dd6710927cf31d98",
+    "0.3.5-dev.13": "03136c069438c063e07a2d6edcfcf27c292e139f9d3083931e20ecc42bf3c482",
+}
+for version, archive in LATER_BASELINES.items():
+    BASELINES[version] = ("ironfurnaces_foundry", NEW_PIN, archive)
 REHEARSAL_PACKAGE = "f04f297d62a363c61c55404bd2b9ba62256b2cf10f41384006b31f8e6fc58d1b"
 BRIDGE_PACKAGE = "08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017"
 ORDINARY = "10 200 2"
@@ -93,6 +105,29 @@ def world_snapshot(world):
 def snapshot_digest(snapshot):
     encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def backup_and_restore(original, snapshot, archive, destination):
+    # The only allowed paths come from the freshly stopped, local fixture.
+    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as backup:
+        for name in snapshot:
+            backup.write(original / name, name)
+    restore_fixture(archive, snapshot, destination)
+    require(world_snapshot(original) == snapshot, "original changed during backup")
+    return digest(archive)
+
+
+def restore_fixture(archive, snapshot, destination):
+    # snapshot keys are always produced by world_snapshot on our local fixture.
+    with zipfile.ZipFile(archive) as backup:
+        require(sorted(backup.namelist()) == sorted(snapshot), "backup inventory differs")
+        destination.mkdir(exist_ok=False)
+        for name in snapshot:
+            path = destination / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with backup.open(name) as source, path.open("xb") as output:
+                shutil.copyfileobj(source, output)
+    require(world_snapshot(destination) == snapshot, "restored world differs from stopped original")
 
 
 def check_pending(s, progress, energy, burn):
@@ -421,6 +456,7 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--accept-eula", action="store_true")
     parser.add_argument("--from-version", choices=BASELINES, required=True)
+    parser.add_argument("--to-version", choices=TARGETS, default="0.3.5-dev.11")
     parser.add_argument("--legacy-rehearsal", action="store_true",
                         help="0.3.2 with only the SDK pin retargeted to November 22")
     parser.add_argument("--bridge-engine", type=Path)
@@ -429,6 +465,8 @@ def main():
     if (bool(args.bridge_engine) != bool(args.bridge_package)
             or (args.bridge_engine and args.from_version != "0.3.2")):
         parser.error("The migration bridge requires both bridge paths and a 0.3.2 baseline")
+    if args.from_version in LATER_BASELINES and args.to_version == "0.3.5-dev.11":
+        parser.error("Choose dev.14 when upgrading from dev.11 or later")
     project, old_pin, old_package = BASELINES[args.from_version]
     if args.legacy_rehearsal:
         if args.from_version != "0.3.2":
@@ -449,7 +487,8 @@ def main():
     receipt = {
         "classification": "dedicated gameplay, copied disposable old-release save, no clients",
         "old": provenance(args.old_engine, args.old_resources, args.old_package, old_pin, old_package, args.from_version, project),
-        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN, NEW_PACKAGE, "0.3.5-dev.11"),
+        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN,
+                          TARGETS[args.to_version], args.to_version),
         "export_package_binding": "archive, launcher source and native library digests checked",
         "offline_loopback": True,
     }
@@ -500,9 +539,9 @@ def main():
         new = Dedicated(SimpleNamespace(engine=args.new_engine, resources=args.new_resources,
                                          run_dir=root / "new"), fixture_client=True)
         copied = new.world / "world"
-        shutil.copytree(original, copied)
-        require(world_snapshot(copied) == before, "copy differs from stopped original")
-        receipt["checkpoints"].append("stopped copy matches original file hashes")
+        backup = root / "stopped-world.zip"
+        backup_hash = backup_and_restore(original, before, backup, copied)
+        receipt["checkpoints"].append("restored ZIP matches every stopped world file")
         if args.bridge_engine:
             phase = "one-time server migration hook"
             old_config = old.world / "config/ironfurnaces.json"
@@ -645,7 +684,10 @@ def main():
         phase = "original fixture integrity"
         require(world_snapshot(original) == before, "original fixture save was modified")
         receipt["checkpoints"].append("original stopped fixture remained byte-identical")
+        require(digest(backup) == backup_hash, "backup changed during migration")
         receipt.update(status="passed", saved_progress_ticks=57, saved_reserved_fe=2575,
+                       backup_sha256=backup_hash, backup_unchanged=True,
+                       converted_snapshot_sha256=snapshot_digest(world_snapshot(copied)),
                        total_factory_debit_fe=4000, remaining_ticks_to_output=103,
                        ordinary_outputs=1, factory_outputs=1, duplicate_check_ticks=320,
                        wet_sponge_outputs=1, wet_sponge_water_buckets=1,

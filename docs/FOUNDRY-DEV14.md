@@ -48,3 +48,7 @@ python tools/test_stock_upgrade.py --old-client PACK13 --new-client PACK14 --fou
 The test checks the visible slot IDs and the server field after reopening. It exercises an actual augment pickup and reinsertion in all three modes. The factory case restarts first. A separate case reopens a partially paid factory operation with the simulation frozen and checks its completion tick. The upgrade leaves each of the 13 named furnaces on its augment tab before saving, verifies that state on the copy, then opens every menu before and after restarting. Check the English captures using `./tools/check_furnace_names.ps1 -Run WALL -CaseType Upgrade -Resources RESOURCES`.
 
 For two offline players use the [loopback instructions](FOUNDRY-DEV13.md#offline-multiplayer) with the PACK14 client and a dedicated server built with the exact same three native archives. The test switches which player enters first. Each player joins the other's augment view and then opens the main page after both leave. This tests a local server, without account sign-in or a second machine.
+
+## Standalone save upgrades
+
+See the [generated wall and recovery procedure](FOUNDRY-MIGRATION14.md). These tests use separate stopped copies. Keep personal 0.3.2 worlds closed.
