@@ -8,6 +8,7 @@ from check_windows_pack import check, DEPTHS_PACK, PACKAGE
 from smoke import CASES, main, require
 from test_combined_partners import REOPEN, prepare, validate
 from test_pack_hints import checked
+from test_inventory_sync import repeated_extraction
 from test_recipe_awards import award, factory_awards, automation_awards
 
 
@@ -30,6 +31,8 @@ def setup(s):
 
 
 if __name__ == "__main__":
+    CASES.update(stock=lambda s: repeated_extraction(s, True),
+                 foundry=lambda s: repeated_extraction(s, False))
     CASES.update(recipe_award=award, factory_awards=factory_awards, automation_awards=automation_awards)
     for key, test in list(CASES.items()):
         CASES[key] = lambda s, test=test: checked(s, test)

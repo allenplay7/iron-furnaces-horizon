@@ -1285,14 +1285,6 @@ jobs:
               --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/recipe-award-loopback"
-      - name: Upload exact gameplay-tested deterministic candidate
-        uses: actions/upload-artifact@v4
-        with:
-          name: foundry-${{ steps.candidate_export.outputs.version }}-c666da0-linux-gameplay-tested-package
-          path: |
-            dist/${{ env.FOUNDRY_PACKAGE }}
-            dist/${{ env.FOUNDRY_PACKAGE }}.sha256
-          if-no-files-found: error
       - name: Summarize gameplay evidence
         if: always()
         run: |
@@ -1340,7 +1332,7 @@ jobs:
             ${{ env.TEST_ROOT }}/item-hints/*.png
           if-no-files-found: warn
       # Experimental exact-Nightly JEI retarget, hosted correction branch only.
-      # Core Foundry package and evidence are uploaded before these optional integration checks.
+      # Keep diagnostic results separate. Upload the candidate only after the selected tests pass.
       # Never execute this locally retargeted third-party source on Flowberry.
       - uses: actions/checkout@v4
         if: (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0')
@@ -1545,9 +1537,10 @@ jobs:
       # Hosted-only differential reproduction for Flowberry's mixed-bank
       # inventory ghost. Preserve every original dedicated/JEI gate.
       - name: Compare integrated inventory synchronization with vanilla control
+        id: inventory_controls
         # Keep this independent diagnostic running after a later reconnect
         # or paired-build failure. The earlier failure still fails the job.
-        if: ${{ !cancelled() && steps.foundry_client_c666da0.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0') }}
+        if: ${{ !cancelled() && steps.foundry_client_c666da0.outcome == 'success' && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0') }}
         run: |
           set -euo pipefail
           python3 -m py_compile tools/test_inventory_sync.py tools/test_recipe_awards.py
@@ -1569,10 +1562,100 @@ jobs:
           done
           exit "$failed"
       - name: Save integrated inventory synchronization evidence
-        if: always() && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0')
+        if: always() && (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0')
         uses: actions/upload-artifact@v4
         with:
           name: integrated-inventory-sync-c666da0
           path: |
             ${{ env.TEST_ROOT }}/inventory-sync-*/results.json
           if-no-files-found: warn
+      # The current preview is manually dispatched on the hosted Linux runner only.
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        with:
+          repository: gtlux34/ae2-horizon
+          ref: 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          path: .build/pack14-ae2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        with:
+          repository: HippedPainter68/hippeds-jei
+          ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
+          path: .build/pack14-jei
+          persist-credentials: false
+      - name: Rebuild the exact pack 14 native archives and export a dedicated server
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        run: |
+          set -euo pipefail
+          native="$TEST_ROOT/pack14-archives"
+          python3 tools/rebuild_pack_14.py --native-only --ae2 .build/pack14-ae2 \
+            --jei .build/pack14-jei --output "$native"
+          (cd "$native" && sha256sum -c SHA256SUMS.txt)
+          cmp "dist/$FOUNDRY_PACKAGE" "$native/$FOUNDRY_PACKAGE"
+          for archive in "$native"/*.hmod; do
+            filename=$(basename "$archive")
+            python3 -m zipfile -e "$archive" "$TEST_ROOT/pack14-mods/${filename%%-*}"
+          done
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/pack14-mods" \
+            --server-output "$TEST_ROOT/pack14-server" --version "$HORIZON_TAG" --trust-native-code
+      - name: Check pack 14 AE2 dispatch, components and competing requests
+        id: pack14_ae2
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        run: |
+          set -euo pipefail
+          native="$TEST_ROOT/pack14-archives"
+          server="$TEST_ROOT/pack14-server/horizon-engine"
+          for scenario in timing-only component-lots factory-contention; do
+            python3 -u tools/test_ae2_processing_return.py --accept-eula "--$scenario" \
+              --engine "$server" --resources "$TEST_ROOT/resources" \
+              --pack14-native "$native" --foundry "dist/$FOUNDRY_PACKAGE" \
+              --run-dir "$TEST_ROOT/pack14-$scenario"
+          done
+      - name: Check 45 rendered JEI transfers with the pack 14 native client
+        id: pack14_jei
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        run: |
+          set -euo pipefail
+          builds="$HORIZON_LAUNCHER_HOME/versions"
+          find "$builds" -name native-mods.json | sort > "$TEST_ROOT/pack14-before"
+          "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/pack14-mods" \
+            --version "$HORIZON_TAG" --trust-native-code
+          find "$builds" -name native-mods.json | sort > "$TEST_ROOT/pack14-after"
+          mapfile -t fresh < <(comm -13 "$TEST_ROOT/pack14-before" "$TEST_ROOT/pack14-after")
+          test "${#fresh[@]}" -eq 1
+          client="$(dirname "${fresh[0]}")/horizon-client"
+          python3 tools/check_pack14_build.py client "$TEST_ROOT/pack14-archives" "$client" "dist/$FOUNDRY_PACKAGE"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_jei_packaged_transfer.py --windowed --offscreen --game "$client" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/pack14-viewer"
+      - name: Collect pack 14 gameplay results
+        if: always() && github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack14-native-gameplay
+          path: |
+            ${{ env.TEST_ROOT }}/pack14-*/results.json
+            ${{ env.TEST_ROOT }}/pack14-viewer/*.png
+          if-no-files-found: warn
+      - name: Require the full dev.14 regression results before staging the candidate
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        env:
+          SYNC: ${{ steps.inventory_controls.outcome }}
+          AE2: ${{ steps.pack14_ae2.outcome }}
+          JEI: ${{ steps.pack14_jei.outcome }}
+        run: |
+          set -euo pipefail
+          test "$SYNC/$AE2/$JEI" = success/success/success
+          sha256sum -c "$TEST_ROOT/foundry-only.sha256"
+          python3 tools/check_pack14_results.py "$TEST_ROOT"
+          python3 tools/test_pack14_results.py "$TEST_ROOT"
+      - name: Upload exact gameplay-tested deterministic candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-${{ steps.candidate_export.outputs.version }}-c666da0-linux-gameplay-tested-package
+          path: |
+            dist/${{ env.FOUNDRY_PACKAGE }}
+            dist/${{ env.FOUNDRY_PACKAGE }}.sha256
+          if-no-files-found: error

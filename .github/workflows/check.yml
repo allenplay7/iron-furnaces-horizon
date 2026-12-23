@@ -85,6 +85,7 @@ jobs:
           python3 tools/test_windows_pack.py
           python3 -m py_compile tools/test_windows_gameplay.py tools/test_depths.py tools/test_depths_terrain.py
           python3 tools/test_rebuild_pack_14.py
+          python3 -m py_compile tools/check_pack14_build.py tools/check_pack14_results.py tools/test_pack14_results.py
           python3 -m py_compile tools/test_pack_swaps.py tools/test_augment_replacement.py tools/test_furnace_names.py tools/test_pack_names.py tools/test_anvil_names.py tools/test_names_package.py tools/test_reopen_package.py tools/test_menu_reopen.py
       - uses: actions/checkout@v4
         with:

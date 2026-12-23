@@ -52,3 +52,5 @@ For two offline players use the [loopback instructions](FOUNDRY-DEV13.md#offline
 ## Standalone save upgrades
 
 See the [generated wall and recovery procedure](FOUNDRY-MIGRATION14.md). These tests use separate stopped copies. Keep personal 0.3.2 worlds closed.
+
+For the standalone inventory regression, AE2 and JEI checks, see [candidate validation](FOUNDRY-GATES14.md).
