@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import zipfile
 
 from check_native_build import digest
-from check_ui_delta import HINTS as HINTS_SHA, SWAPS as SWAPS_SHA, NAMES as NAMES_SHA
+from check_ui_delta import HINTS as HINTS_SHA, SWAPS as SWAPS_SHA, NAMES as NAMES_SHA, REOPEN as REOPEN_SHA
 from smoke import Session, TIERS, WORLD, create_scratch, require
 from test_ae2_processing_return import FOUNDRY_SHA, check_wasm_log
-from test_combined_partners import PRODUCT, RAW, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, STOCK, TIMING, prepare, validate
+from test_combined_partners import PRODUCT, RAW, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, STOCK, TIMING, prepare, validate
 from test_foundry_save_migration import world_snapshot
 
 
@@ -40,7 +40,10 @@ def run(args):
     root = args.run_dir
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
     old, new = TIMING, STOCK
-    if args.names:
+    if args.reopen:
+        require(digest(args.reopen) == REOPEN_SHA, "Expected dev.14")
+        old, new = NAMES, REOPEN
+    elif args.names:
         require(digest(args.names) == NAMES_SHA, "Expected dev.13")
         old, new = SWAPS, NAMES
     elif args.swaps:
@@ -56,6 +59,8 @@ def run(args):
         require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
         old, new = STOCK, HINTS
     expected = HINTS_SHA if old in (HINTS, NOTICE_PAIR, PAGES) else FOUNDRY_SHA
+    if old == NAMES:
+        expected = NAMES_SHA
     if old == SWAPS:
         expected = SWAPS_SHA
     require(digest(args.foundry) == expected, "Wrong Foundry package for this upgrade")
@@ -82,18 +87,46 @@ def run(args):
         return s
 
     previous = make(args.old_client, Session, "previous", old, args.foundry)
-    updated = make(args.new_client, Upgraded, "updated", new, args.names or args.swaps or args.new_foundry or args.foundry)
+    updated = make(args.new_client, Upgraded, "updated", new, args.reopen or args.names or args.swaps or args.new_foundry or args.foundry)
     updated.changed = {key: version for key, (version, _) in old.items() if new[key] != old[key]}
     wall = {tier: (x, 200, 6) for x, (tier, _, _) in enumerate(TIERS, 1)}
+
+    layouts = {}
 
     def show_names(s, stage):
         # No inventory writes. A player may be carrying the withdrawn silver.
         before = s.call("inventory")["counts"]
         for index, (tier, pos) in enumerate(wall.items(), 1):
-            s.call("tp", pos[0] + .5, 200, 4.5)
-            s.call("interact", *pos, "north")
+            s.call("close")
+            # Wait for the authoritative position before clicking. A local
+            # camera teleport can leave the server looking at the previous tier.
+            s.command(f"tp @s {pos[0] + .5} 200 4.5")
             s.call("wait", 8)
+            s.call("interact", *pos, "north")
+            for _ in range(12):
+                s.call("wait", 3)
+                if s.call("screen")["screen"] == "container":
+                    break
+            s.call("wait", 5)
             require(s.call("screen")["screen"] == "container", ("No furnace menu", stage, tier))
+            if args.reopen:
+                title = "".join(part["text"] for part in s.call("screen")["title"])
+                require(title == f"Kiln {index:02}", ("Wrong furnace", stage, tier, title))
+                print(stage, title, flush=True)
+                from check_power_visual import click
+                if stage == "before":
+                    click(s, 166, 9)
+                    s.sprint(1)
+                    s.call("wait", 6)
+                slots = sorted(int(w["id"][5:]) for w in s.call("ui")["widgets"]
+                               if w["id"].startswith("slot-") and w["id"][5:].isdigit()
+                               and 300 <= int(w["id"][5:]) < 319)
+                tab = s.integer(pos, "AugmentTab")
+                expected = [303, 304, 305] if stage == "before" else [300, 301, 302]
+                require(slots == expected and tab == int(stage == "before"), (stage, tier, slots, tab))
+                layouts[f"{stage}-{index:02}"] = dict(slots=slots, tab=tab)
+                s.call("scroll-at", 5, 5, 0)
+                s.call("wait", 4)
             s.call("screenshot", str(root / f"{stage}-{index:02}.png"))
             s.call("close")
         require(s.call("inventory")["counts"] == before, "Reading titles changed inventory")
@@ -116,7 +149,7 @@ def run(args):
         previous.start()
         previous.command("clear @s")
         for index, (tier, pos) in enumerate(wall.items(), 1):
-            if args.names:
+            if args.names or args.reopen:
                 block = f"ironfurnaces:{tier}_furnace"
                 previous.call("tp", index + .5, 200, 4.5)
                 previous.held(f'{block}[minecraft:custom_name="Kiln {index:02}"]')
@@ -141,7 +174,7 @@ def run(args):
         previous.command("item replace block 4 200 2 container.1 with minecraft:coal")
         previous.sprint(240)
         check(previous, True)
-        if args.names:
+        if args.names or args.reopen:
             show_names(previous, "before")
         previous.call("save")
     finally:
@@ -155,8 +188,13 @@ def run(args):
         updated.start()
         updated.sprint(20)
         check(updated, True)
-        if args.names:
+        if args.names or args.reopen:
+            if args.reopen:
+                for pos in wall.values():
+                    require(updated.integer(pos, "AugmentTab") == 1, ("Missing saved tab", pos))
             show_names(updated, "after")
+            if args.reopen:
+                check(updated, True)
         updated.command("gamemode survival")
         updated.command("tick unfreeze")
         updated.call("close")
@@ -180,7 +218,7 @@ def run(args):
         updated.stop()
         updated.start()
         updated.sprint(320)
-        if args.names:
+        if args.names or args.reopen:
             show_names(updated, "restart")
         check(updated, False)
     finally:
@@ -211,7 +249,7 @@ def run(args):
     result = dict(status="passed", original_files=len(snapshot), original_unchanged=True, backup_verified=True,
                   verified_backup_files=len(restored), old_sources=old, new_sources=new, tiers=list(wall), prompt=updated.prompt,
                   verified_after_restart_ticks=320, final_cell=0, final_player=1,
-                  frames={f.name: digest(f) for f in root.glob("*.png")})
+                  layouts=layouts, frames={f.name: digest(f) for f in root.glob("*.png")})
     (root / "results.json").write_text(json.dumps(result, indent=2), encoding="utf8")
 
 
@@ -222,6 +260,8 @@ if __name__ == "__main__":
     for key in ("old-client", "new-client", "foundry", "ctl", "resources", "partner", "run-dir"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     upgrade = parser.add_mutually_exclusive_group()
+    upgrade.add_argument("--reopen", type=lambda p: Path(p).resolve(),
+                         help="supply dev.14 to reopen all 13 named pack 13 furnaces")
     upgrade.add_argument("--names", type=lambda p: Path(p).resolve(),
                          help="supply dev.13 to exercise the named 12 to 13 wall")
     upgrade.add_argument("--swaps", type=lambda p: Path(p).resolve(),

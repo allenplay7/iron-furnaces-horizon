@@ -8,14 +8,14 @@ Other files are ignored. An extra .hmod means a different test environment.
 .PARAMETER Instance
 The directory containing horizon-native-mods, or the extracted pack directory.
 .PARAMETER Build
-Select 13 (default), Standalone13, 12, 11.2, 11.1, 11, Standalone12 or Standalone (dev.11).
+Select 14 (default), Standalone14, 13, Standalone13, 12, 11.2, 11.1, 11, Standalone12 or Standalone (dev.11).
 .EXAMPLE
 ./check_pack_install.ps1 -Instance 'C:\Games\Horizon\Furnace Test'
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true, Position=0)][string]$Instance,
-    [ValidateSet('13', 'Standalone13', '12', 'Standalone12', '11.2', '11.1', '11', 'Standalone')][string]$Build = '13'
+    [ValidateSet('14', 'Standalone14', '13', 'Standalone13', '12', 'Standalone12', '11.2', '11.1', '11', 'Standalone')][string]$Build = '14'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -36,8 +36,15 @@ if ($Build -in '13','Standalone13') {
         'horizon-native-mods/ironfurnaces_foundry-0.3.5-dev.13.hmod' = '03136c069438c063e07a2d6edcfcf27c292e139f9d3083931e20ecc42bf3c482'
     }
 }
-if ($Build -notin 'Standalone','Standalone12','Standalone13') {
-    if ($Build -eq '13') {
+if ($Build -in '14','Standalone14') {
+    $expected = [ordered]@{
+        'horizon-native-mods/ironfurnaces_foundry-0.3.5-dev.14.hmod' = 'b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850'
+    }
+}
+if ($Build -notin 'Standalone','Standalone12','Standalone13','Standalone14') {
+    if ($Build -eq '14') {
+        $expected['horizon-native-mods/ae2_horizon-0.8.6-preview.8+foundry.14.hmod'] = '7a94bc1a8034c087d543f23fbb69c36857950e8efa223d47a665639c329194d5'
+    } elseif ($Build -eq '13') {
         $expected['horizon-native-mods/ae2_horizon-0.8.6-preview.8+foundry.13.hmod'] = 'b5dc61a946bbcf927df57aa83522bbd4ad831bc3a089bcd0562993e498cd812b'
     } elseif ($Build -eq '12') {
         $expected['horizon-native-mods/ae2_horizon-0.8.6-preview.8+foundry.12.hmod'] = 'e21404967f2c16823472409f930fad61581aee00279c51d7a0da20f5ddc4d0a8'
@@ -46,7 +53,7 @@ if ($Build -notin 'Standalone','Standalone12','Standalone13') {
     }
     $expected['horizon-mods/jade_horizon.hmod'] = '38b9db2fd6b120b09cd1dc7b0c583e4bcbb203369a05c689ec1f6c49f1fd6593'
     $expected['horizon-mods/vastores.hmod'] = 'd50a6839ce8f52d0961ba5887431e194a6f7e9756c7958562e2e6d615af36af4'
-    if ($Build -in '11.2','12','13') {
+    if ($Build -in '11.2','12','13','14') {
         $expected['horizon-native-mods/jei_hzn-0.10.12+foundry.11.2.hmod'] = 'd0bfa782fc3c7353b6b909edb1db12056b87582e8f8435eeba40c48f8b29529f'
     } elseif ($Build -eq '11.1') {
         $expected['horizon-native-mods/jei_hzn-0.10.12+foundry.11.1.hmod'] = 'd135fe16d9c89a5478fa232a12d14809088bdcea50bc880907046c3f1b306fbf'

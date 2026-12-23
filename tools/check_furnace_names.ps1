@@ -65,7 +65,7 @@ try {
         if ((Get-FileHash -LiteralPath $path).Hash -ne $frames.$key) { throw "Changed capture $key" }
         $frame = [FoundryFrame]::new($path, 3)
         $visible = $frame.ContainsAt($font, $expected[$key], 0x404040, 96, 130, 240, 540)
-        if ($key -like 'before-*') {
+        if ($key -like 'before-*' -and $result.old_sources.ironfurnaces_foundry[0] -eq '0.3.5-dev.12') {
             $previous = $old[([int]$key.Substring(7) - 1)] + ' Furnace'
             if ($visible -or !$frame.ContainsAt($font, $previous, 0x404040, 96, 130, 240, 540)) {
                 throw "Wrong baseline title on $key"

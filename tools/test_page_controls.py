@@ -1,14 +1,14 @@
 """Click actual JEI controls on the three-column Iron Furnace sidebar."""
 from check_native_build import digest
 from smoke import CASES, main, require
-from test_combined_partners import NOTICE_PAIR, PAGES, SWAPS, NAMES, prepare, validate
+from test_combined_partners import NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, prepare, validate
 from test_pack_hints import checked
 
 
 def pages(s):
     require(s.args.windowed, "Use the rendered client")
     sources = validate(s)
-    require(sources in (PAGES, NOTICE_PAIR, SWAPS, NAMES), "Use pack 11.1, 11.2, 12 or 13")
+    require(sources in (PAGES, NOTICE_PAIR, SWAPS, NAMES, REOPEN), "Use pack 11.1, 11.2, 12, 13 or 14")
     pos = (4, 200, 2)
     s.setblock(pos, "ironfurnaces:iron_furnace")
     s.interact(pos, close=False)

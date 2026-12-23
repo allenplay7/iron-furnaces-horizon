@@ -1,10 +1,10 @@
-"""Offline failure checks for rebuilding the exact pack 13 preview."""
+"""Offline failure checks for rebuilding the exact pack 14 preview."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import rebuild_pack_13 as builder
+import rebuild_pack_14 as builder
 from check_native_build import digest
 
 
@@ -51,8 +51,8 @@ class RebuildTests(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_drift_in_outer_zip_is_rejected_before_delivery(self):
-        def altered(archives, partners_dir, output, *, names):
-            self.assertTrue(names)
+        def altered(archives, partners_dir, output, *, reopen):
+            self.assertTrue(reopen)
             output.write_bytes(b"unexpected")
 
         with patch.object(builder, "check_inputs"), patch.object(builder, "build_native"), \

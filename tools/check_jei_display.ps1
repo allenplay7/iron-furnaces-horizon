@@ -56,8 +56,8 @@ try {
 
 # Check the terminal's right bevel through the vertical span of the JEI
 # page button, then locate the button border and white arrow to its right.
-# The stock-sized AE2 terminal in packs 11 through 13 is 195 logical pixels wide.
-$edge = if ($case.sources.ae2_horizon[0] -in @('0.8.6-preview.8+foundry.11', '0.8.6-preview.8+foundry.12', '0.8.6-preview.8+foundry.13')) { 930 } else { 958 }
+# The stock-sized AE2 terminal in packs 11 through 14 is 195 logical pixels wide.
+$edge = if ($case.sources.ae2_horizon[0] -in @('0.8.6-preview.8+foundry.11', '0.8.6-preview.8+foundry.12', '0.8.6-preview.8+foundry.13', '0.8.6-preview.8+foundry.14')) { 930 } else { 958 }
 foreach ($key in 'silver-terminal','silver-withdrawn') {
     $bitmap = [System.Drawing.Bitmap]::new((Get-VerifiedCapture $key $case.frames.$key))
     try {

@@ -7,15 +7,20 @@ from smoke import require
 from test_rendered_settings import controls
 
 POS = (4, 200, 2)
-SOURCE = "5815c0d457b3e2fc9c37bd64f4a40d4fc5afe43da75803441967b0986b0544f2"
+SOURCES = {
+    "0.3.5-dev.11": "5815c0d457b3e2fc9c37bd64f4a40d4fc5afe43da75803441967b0986b0544f2",
+    "0.3.5-dev.14": "69c9fcd3a3a700ef1a79d26850c76462526167765b16ac0d0b54e29536077d9d",
+}
 PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
 
 
 def menus(s):
     record = json.loads(s.args.game.with_name("native-mods.json").read_text(encoding="utf-8"))
     require(record["horizon"] == PIN and record["target"] == "client" and
-            [(m["id"], m["sha256"]) for m in record["mods"]] ==
-            [("ironfurnaces_foundry", SOURCE)], "Use the standalone dev.11 client")
+            len(record["mods"]) == 1 and not record["left_out"], "Use a standalone client")
+    mod, = record["mods"]
+    require(mod["id"] == "ironfurnaces_foundry" and mod["version"] in SOURCES and
+            SOURCES[mod["version"]] == mod["sha256"], "Expected Foundry dev.11 or dev.14")
     frames, scales = {}, {}
     s.command("tick freeze")
     s.call("close")
@@ -136,7 +141,7 @@ def menus(s):
     s.call("close")
     s.call("options-set", "guiScale", 3)
     s.call("wait", 10)
-    return dict(sdk=PIN, source=SOURCE, scales=scales, frames=frames,
+    return dict(sdk=PIN, source=mod["sha256"], version=mod["version"], scales=scales, frames=frames,
                 factory=dict(cost=24000, outputs=6, remaining_inputs=18), generator=3200,
                 heater=640000, visual_review_required=True)
 

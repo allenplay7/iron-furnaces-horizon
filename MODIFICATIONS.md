@@ -45,3 +45,7 @@ Match the Fabric augment replacement rules. A Creative swap keeps the held item 
 ## Foundry 0.3.5-dev.13
 
 Use the name on a placed furnace item for its menu title when no block name was set. Preserve the original item component and keep long titles clear of the augment tab.
+
+## Foundry 0.3.5-dev.14
+
+Reopen the main machine page after leaving the augment tab. Keep the active page when another player is using the furnace. Refused opens leave the tab unchanged.

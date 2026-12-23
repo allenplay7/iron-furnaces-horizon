@@ -1,7 +1,7 @@
 id = "ironfurnaces_foundry"
 namespaces = ["ironfurnaces"]
 name = "Iron Furnaces: Foundry Edition"
-version = "0.3.5-dev.13"
+version = "0.3.5-dev.14"
 description = "Unofficial Rust port of Astryxion's Iron Furnaces: upgraded furnaces, electric factories, generators and wireless heating."
 authors = ["allenplay7"]
 api = "0.2"
@@ -85,6 +85,19 @@ helper = "src/mixins/machine_open.rs"
 bindings = [
  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
  { name = "pos", ty = "(i32, i32, i32)", value = "pos" },
+]
+
+# Reopen on working slots after successful admission, preserving concurrent views.
+[[native.mixin]]
+id = "machine-page"
+target = "horizon_client::game::native_hooks::Game<'_>::mod_container_guest_opener_changed"
+kind = "HEAD"
+helper = "src/mixins/machine_page.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "conn", ty = "u32", value = "conn" },
+ { name = "pos", ty = "(i32, i32, i32)", value = "pos" },
+ { name = "open", ty = "bool", value = "open" },
 ]
 
 [[native.module]]

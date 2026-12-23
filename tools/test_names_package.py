@@ -11,8 +11,10 @@ from package_ae2_names import VERSION as NEW_AE, build
 from package_page_controls import VERSION
 from smoke import require
 from test_swaps_package import PACKAGE as PREVIOUS
-from rebuild_pack_13 import PACKAGE
 from test_transfer_notice import contents, unpack
+
+
+PACKAGE = "cf4bd5593c9506fcfe9706987bab86717f78e045cb5404bcd4e3bd277f547450"
 
 
 def check(previous, current):

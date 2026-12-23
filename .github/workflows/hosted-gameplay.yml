@@ -944,12 +944,12 @@ jobs:
        github.ref == 'refs/heads/test/foundry-java-energy-direction-c666da0' ||
        github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' ||
        github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' ||
-       github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'))) &&
+       github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'))) &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      FOUNDRY_PACKAGE: ${{ github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.13.hmod' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.12.hmod' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.11.hmod' || github.ref == 'refs/heads/fix/foundry-light-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.10.hmod' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.9.hmod' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.8.hmod' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.7.hmod' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.6.hmod' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.5.hmod' || 'ironfurnaces_foundry-0.3.5-dev.2.hmod' }}
+      FOUNDRY_PACKAGE: ${{ github.ref == 'refs/heads/fix/foundry-reopen-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.14.hmod' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.13.hmod' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.12.hmod' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.11.hmod' || github.ref == 'refs/heads/fix/foundry-light-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.10.hmod' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.9.hmod' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.8.hmod' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.7.hmod' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.6.hmod' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' && 'ironfurnaces_foundry-0.3.5-dev.5.hmod' || 'ironfurnaces_foundry-0.3.5-dev.2.hmod' }}
       HORIZON_PIN: c666da0ce8ba97d5542e9d321d40f9df10455e29
     steps:
       - name: Isolate launcher and test directories
@@ -1132,6 +1132,8 @@ jobs:
             expected=52ef849ffe596683be35d5eacc0262ef111badf6d237c7c4c5962ef6c0e7badf
           elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-rainbow-tickets-c666da0 ]]; then
             expected=45465226d7f2c9fb441991e396aaf4cf575431c0f73028167dfdab2daa75804a
+          elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-reopen-c666da0 ]]; then
+            expected=b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850
           elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-named-furnaces-c666da0 ]]; then
             expected=03136c069438c063e07a2d6edcfcf27c292e139f9d3083931e20ecc42bf3c482
           elif [[ "$GITHUB_REF" == refs/heads/fix/foundry-creative-swaps-c666da0 ]]; then
@@ -1158,7 +1160,7 @@ jobs:
             --resources "$TEST_ROOT/resources" \
             --run-dir "$TEST_ROOT/scenario"
       - name: Verify every blasting fuel, capacity limit and hopper input
-        if: github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           python3 -u tools/test_blasting_fuels.py --accept-eula \
@@ -1191,7 +1193,7 @@ jobs:
             --run-dir "$TEST_ROOT/client-scenario"
           printf 'FOUNDRY_ONLY_CLIENT=%s\n' "$client" >> "$GITHUB_ENV"
       - name: Check augment replacement in Survival and Creative
-        if: github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -1199,15 +1201,23 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/augment-replacement"
       - name: Check named furnaces through upgrade, restart and mining
-        if: github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
             python3 -u tools/test_furnace_names.py --windowed --offscreen --game "$FOUNDRY_ONLY_CLIENT" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/furnace-names"
+      - name: Check opening a furnace after leaving the augment tab
+        if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
+            python3 -u tools/test_menu_reopen.py --windowed --offscreen --game "$FOUNDRY_ONLY_CLIENT" \
+              --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
+              --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/menu-reopen"
       - name: Capture inventory hints at three scales and with changed furnace settings
-        if: github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -1215,28 +1225,28 @@ jobs:
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/item-hints"
       - name: Verify removed and transferred furnace locations release Rainbow tickets
-        if: github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           python3 -u tools/test_rainbow_tickets.py --game "$FOUNDRY_ONLY_CLIENT" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/rainbow-tickets"
       - name: Check flame models and measured light through config reload and restart
-        if: github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           python3 -u tools/test_furnace_light.py --game "$FOUNDRY_ONLY_CLIENT" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/furnace-light"
       - name: Verify Crystal Furnace source water, cooking, restart and drops
-        if: github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           python3 -u tools/test_crystal_water.py --game "$FOUNDRY_ONLY_CLIENT" \
             --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
             --content "$TEST_ROOT/exact-package" --run-dir "$TEST_ROOT/crystal-water"
       - name: Verify generator removal, restored production and stale activity after restart
-        if: github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0'
+        if: github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           python3 -u tools/test_power.py --only generator_swap,factory_swap --game "$FOUNDRY_ONLY_CLIENT" \
@@ -1250,13 +1260,13 @@ jobs:
           record="${records[0]}"
           jq -e --arg pin "$HORIZON_PIN" '.horizon == $pin and .target == "client"' "$record"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
-            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' || github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0')) && '--factory-auto-split' || '' }} \
+            python3 -u tools/test_hosted_player_menu.py --accept-eula --require-gui-atlas ${{ (github.ref == 'refs/heads/release/foundry-0.3.5-dev.2-c666da0' || github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' || (github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' || github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0')) && '--factory-auto-split' || '' }} \
               --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \
               --ctl "$HORIZON_BASE/horizon-ctl" --resources "$TEST_ROOT/resources" \
               --run-dir "$TEST_ROOT/rendered-menu-scenario"
-          if [[ "$GITHUB_REF" == refs/heads/fix/foundry-light-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-item-tooltips-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-creative-swaps-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-named-furnaces-c666da0 ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/fix/foundry-light-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-item-tooltips-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-creative-swaps-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-named-furnaces-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-reopen-c666da0 ]]; then
             extra=()
-            if [[ "$GITHUB_REF" == refs/heads/fix/foundry-item-tooltips-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-creative-swaps-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-named-furnaces-c666da0 ]]; then extra+=(--server-hints); fi
+            if [[ "$GITHUB_REF" == refs/heads/fix/foundry-item-tooltips-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-creative-swaps-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-named-furnaces-c666da0 || "$GITHUB_REF" == refs/heads/fix/foundry-reopen-c666da0 ]]; then extra+=(--server-hints); fi
             LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" \
               python3 -u tools/test_hosted_player_menu.py --accept-eula --furnace-light "${extra[@]}" \
                 --engine "$TEST_ROOT/export/horizon-engine" --client "$(dirname "$record")/horizon-client" \

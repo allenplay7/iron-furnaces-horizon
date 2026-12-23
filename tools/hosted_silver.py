@@ -59,6 +59,57 @@ def named_menu(server, actor, peer):
     return frames
 
 
+def shared_page(server, actor, peer, eventually):
+    """A second viewer must not interrupt the first, then a fresh session resets."""
+    frames = {}
+    pages = {}
+    normal = [300, 301, 302]
+    augments = [303, 304, 305]
+
+    def show(client, key, expected):
+        client.ctl("wait", "12")
+        ui = client.ctl("ui")
+        visible = sorted(int(w["id"][5:]) for w in ui["widgets"]
+                         if w["id"].startswith("slot-") and w["id"][5:].isdigit()
+                         and 300 <= int(w["id"][5:]) < 319)
+        require(ui["screen"] == "container" and visible == expected,
+                (key, ui["screen"], visible, expected))
+        pages[key] = visible
+        path = server.root / (key + ".png")
+        client.ctl("screenshot", str(path))
+        frames[key] = digest(path)
+        print(key, visible, flush=True)
+
+    def open_menu(client, face):
+        client.ctl("interact", "4", "200", "2", face)
+        client.until(lambda state: state.get("screen") == "inventory")
+
+    def close(client):
+        client.ctl("close")
+        client.until(lambda state: state.get("screen") == "playing")
+
+    for first, second, face, other, label in (
+            (actor, peer, "north", "south", "actor"),
+            (peer, actor, "south", "north", "peer")):
+        open_menu(first, face)
+        show(first, label + "-main", normal)
+        width, height = first.ctl("ui")["gui_size"]
+        first.ctl("click-at", str((width - 276) // 2 + 166), str((height - 184) // 2 + 9))
+        eventually("if data block 4 200 2 {AugmentTab:1}")
+        show(first, label + "-tab", augments)
+        open_menu(second, other)
+        show(second, label + "-joined", augments)
+        show(first, label + "-retained", augments)
+        close(second)
+        eventually("if data block 4 200 2 {AugmentTab:1}")
+        close(first)
+        open_menu(second, other)
+        eventually("if data block 4 200 2 {AugmentTab:0}")
+        show(second, label + "-fresh", normal)
+        close(second)
+    return dict(frames=frames, pages=pages)
+
+
 def race(server, actor, peer, mark, eventually):
     clients = (actor, peer)
     verify_sessions(server, clients)

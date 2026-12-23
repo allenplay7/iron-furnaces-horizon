@@ -2,13 +2,13 @@
 import sys
 from smoke import CASES, main, require
 from test_ae2_processing_return import check_wasm_log
-from test_combined_partners import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, prepare, validate
+from test_combined_partners import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, prepare, validate
 from test_item_hints import hints, dynamic
 from test_jei_handbook import guide
 
 
 def checked(s, case):
-    require(validate(s) in (HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES), "Use an exact Foundry dev.11, dev.12 or dev.13 trio")
+    require(validate(s) in (HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN), "Use an exact Foundry dev.11, dev.12, dev.13 or dev.14 trio")
     start = s.generation
     result = case(s)
     for index in range(start, s.generation + 1):

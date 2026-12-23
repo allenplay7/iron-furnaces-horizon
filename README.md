@@ -4,13 +4,15 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
-Use [Foundry 0.3.5-dev.13](docs/FOUNDRY-DEV13.md) or [five-mod pack 13](docs/FOUNDRY-PACK13.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. Named furnaces use their stored item name as the menu title when no block name exists. The menu shortens long labels to leave room for the augment button. Use the matching AE2 +foundry.13 package with dev.13.
+Use [Foundry 0.3.5-dev.14](docs/FOUNDRY-DEV14.md) or [five-mod pack 14](docs/FOUNDRY-PACK14.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. When you return to a furnace, its working slots appear first. Joining a player who is already managing augments keeps the shared tab open. Use matching AE2 +foundry.14 with this preview. Back up the entire stopped instance before testing on a copy.
 
 ## Previous local preview
 
-Use [Foundry 0.3.5-dev.12](docs/FOUNDRY-DEV12.md) or [five-mod pack 12](docs/FOUNDRY-PACK12.md) for Horizon Nightly 2026-12-20 and Minecraft 26.3. Replacing an augment in Creative now keeps the held item without spawning the old augment. Survival still returns the old one. Pack 12 requires the matching AE2 +foundry.12 archive. Use the linked build guide for source and migration checks.
+Use [Foundry 0.3.5-dev.13](docs/FOUNDRY-DEV13.md) or [five-mod pack 13](docs/FOUNDRY-PACK13.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. Named furnaces use their stored item name as the menu title when no block name exists. The menu shortens long labels to leave room for the augment button. Use the matching AE2 +foundry.13 package with dev.13.
 
 ## Earlier preview versions
+
+Use [Foundry 0.3.5-dev.12](docs/FOUNDRY-DEV12.md) or [five-mod pack 12](docs/FOUNDRY-PACK12.md) for Horizon Nightly 2026-12-20 and Minecraft 26.3. Replacing an augment in Creative now keeps the held item without spawning the old augment. Survival still returns the old one. Pack 12 requires the matching AE2 +foundry.12 archive. Use the linked build guide for source and migration checks.
 
 An earlier preview was [pack 11.2](docs/FOUNDRY-PACK11-2.md) with Foundry 0.3.5-dev.11, AE2 +foundry.11 and JEI +foundry.11.2. It keeps the page number visible in the three-column JEI sidebar and includes the shorter transfer message from [pack 11.1](docs/FOUNDRY-PACK11-1.md). Use the installation check for the version you downloaded.
 

@@ -10,7 +10,7 @@ from check_native_build import digest
 from test_transfer_notice import check
 
 
-def verify(previous, current, pages=None, swaps=None, names=None):
+def verify(previous, current, pages=None, swaps=None, names=None, reopen=None):
     check(previous, current)
     if pages:
         from test_page_package import check_pages
@@ -68,7 +68,7 @@ def verify(previous, current, pages=None, swaps=None, names=None):
             latest = root / "names"
             with ZipFile(names) as z:
                 z.extractall(latest)
-            exercise(latest)
+            exercise(latest, build="13")
             exercise(latest, "Missing", "Extra", build="12")
             standalone = root / "names-alone"
             native13 = standalone / "horizon-native-mods"
@@ -78,6 +78,21 @@ def verify(previous, current, pages=None, swaps=None, names=None):
             exercise(standalone, build="Standalone13")
             exercise(standalone, "Missing", "Extra", build="Standalone12")
             furnace13.write_bytes(b"wrong version")
+            exercise(latest, "Different SHA-256", build="13")
+        if reopen:
+            latest = root / "reopen"
+            with ZipFile(reopen) as z:
+                z.extractall(latest)
+            exercise(latest)
+            exercise(latest, "Missing", "Extra", build="13")
+            standalone = root / "reopen-alone"
+            native14 = standalone / "horizon-native-mods"
+            native14.mkdir(parents=True)
+            furnace14, = (latest / "horizon-native-mods").glob("iron*.hmod")
+            shutil.copyfile(furnace14, native14 / furnace14.name)
+            exercise(standalone, build="Standalone14")
+            exercise(standalone, "Missing", "Extra", build="Standalone13")
+            furnace14.write_bytes(b"wrong version")
             exercise(latest, "Different SHA-256")
         exercise(first, "Missing", "Extra")
         native = "horizon-native-mods"
@@ -95,7 +110,7 @@ def verify(previous, current, pages=None, swaps=None, names=None):
         exercise(second, "Different SHA-256", build="11.1")
         (second / "horizon-mods/vastores.hmod").rename(second / native / "vastores.hmod")
         exercise(second, "Different SHA-256", "Missing", "Extra", build="11.1")
-        print(f"All {(11 if pages else 8) + (5 if swaps else 0) + (5 if names else 0)} install checks passed without modifying the fixtures.")
+        print(f"All {(11 if pages else 8) + (5 if swaps else 0) + (5 if names else 0) + (5 if reopen else 0)} install checks passed without modifying the fixtures.")
 
 
 if __name__ == "__main__":
@@ -105,5 +120,6 @@ if __name__ == "__main__":
     parser.add_argument("--pages", type=Path)
     parser.add_argument("--swaps", type=Path)
     parser.add_argument("--names", type=Path)
+    parser.add_argument("--reopen", type=Path)
     args = parser.parse_args()
-    verify(args.previous, args.current, args.pages, args.swaps, args.names)
+    verify(args.previous, args.current, args.pages, args.swaps, args.names, args.reopen)

@@ -16,8 +16,8 @@ from test_dedicated import POS
 from test_foundry_save_migration import NEW_PACKAGE, NEW_PIN
 from test_hosted_player_menu import LauncherFixture
 from test_jei_custom_fuels import write_pack
-from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, paired_sources
-from check_ui_delta import SWAPS as SWAPS_PACKAGE, NAMES as NAMES_PACKAGE
+from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, paired_sources
+from check_ui_delta import SWAPS as SWAPS_PACKAGE, NAMES as NAMES_PACKAGE, REOPEN as REOPEN_PACKAGE
 
 
 def check_build(mode, client, package):
@@ -30,13 +30,13 @@ def check_build(mode, client, package):
         return {}
     if mode == "foundry":
         version = {NEW_PACKAGE: "0.3.5-dev.11", SWAPS_PACKAGE: "0.3.5-dev.12",
-                   NAMES_PACKAGE: "0.3.5-dev.13"}.get(digest(package))
+                   NAMES_PACKAGE: "0.3.5-dev.13", REOPEN_PACKAGE: "0.3.5-dev.14"}.get(digest(package))
         require(version, "Wrong standalone archive")
         build = verify(root, package, NEW_PIN, "client", version)
         return build
     meta = json.loads(record.read_bytes())
     sources = paired_sources(meta, allow_timing=True)
-    require(sources in (HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES), "Wrong partner builds")
+    require(sources in (HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN), "Wrong partner builds")
     verify_libraries(meta, client, sources)
     return {"mods": meta["mods"], "manifest_sha256": digest(record)}
 
