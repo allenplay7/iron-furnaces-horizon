@@ -667,6 +667,11 @@ def run(args):
                 from hosted_silver import install, named_menu, race, shared_page, verify_sessions
                 (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
                 result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
+                if args.depths:
+                    from hosted_depths import install as install_depths
+                    require(pair == REOPEN, "The optional recipes require pack 14")
+                    result["extra_packages"] = install_depths(
+                        args.depths, fixture.world, actor.directory, peer.directory)
                 if args.wsl_distro:
                     result["classification"] = "Offline WSL dedicated server and two rendered Windows survival clients"
                 elif args.launcher:
@@ -710,6 +715,10 @@ def run(args):
             if pair == REOPEN:
                 result["shared_page"] = shared_page(fixture, actor, peer, eventually)
                 mark("shared_tab_retained_then_reset_both_orders")
+                if args.depths:
+                    from hosted_depths import progression
+                    result["depths"] = progression(fixture, actor, peer, eventually)
+                    mark("both_players_crafted_and_applied_upgrades_without_losing_inputs")
         if args.furnace_light:
             from test_furnace_light import multiplayer
             result["light"] = multiplayer(fixture, actor, peer, args.run_dir if args.server_hints else None)
@@ -1286,6 +1295,9 @@ def run(args):
                 fixture.stop()
                 if args.stack_partners and result.get("status") == "passed":
                     verify_sessions(fixture, (actor, peer))
+                    if args.depths:
+                        from hosted_depths import verify_offline
+                        result["local_server"] = verify_offline(fixture.world, allowlist)
             except Exception as error:
                 result.update(status="failed", error=str(error))
                 raise
@@ -1338,6 +1350,7 @@ if __name__ == "__main__":
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
     ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
+    ap.add_argument("--depths", type=Path, help="directory with Vast Depths and foundry_depths for pack 14")
     ap.add_argument("--stack-partners", type=Path,
                     help="add Jade and Vast Ores to the native trio and race two rendered clients for silver")
     ap.add_argument("--jei-world-fuels", action="store_true", help="test a server-only fuel data pack")
@@ -1366,6 +1379,8 @@ if __name__ == "__main__":
         ap.error("--jei-world-fuels requires --jei alone with the default scenario")
     if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
         ap.error("--rainbow-owners runs independently of menu and viewer checks")
+    if args.depths and not args.stack_partners:
+        ap.error("--depths requires --stack-partners")
     if args.stack_partners and not args.jei_world_fuels:
         ap.error("--stack-partners needs --jei --jei-world-fuels")
     if args.viewer_replay and not args.jei_generator:

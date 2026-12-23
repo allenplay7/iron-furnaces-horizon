@@ -2,6 +2,8 @@
 
 Use Horizon Nightly 2026-12-20 at `c666da0ce8ba97d5542e9d321d40f9df10455e29` with Minecraft Java 26.3. Compile native packages together in the launcher. The matching [five-mod setup](FOUNDRY-PACK14.md) requires AE2 +foundry.14. Older AE2 previews pin an earlier Foundry version. Keep only one copy of each mod. Test upgrades on a separate copy of a stopped instance.
 
+See [Windows verification](FOUNDRY-WINDOWS14.md) for checking installed native files, offline multiplayer, XP and the direct pack 11.2 upgrade.
+
 ## Optional seven-mod build
 
 See [Vast Depths](FOUNDRY-DEPTHS.md) for crafting and installation. Use the unchanged 0.4.2 archive from that release and the five-mod ZIP from the rebuild below.

@@ -1,0 +1,36 @@
+"""Use the installed native content directly, with no --dev-mod overlay."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from check_native_build import digest
+from check_windows_pack import check, DEPTHS_PACK, PACKAGE
+from smoke import CASES, main, require
+from test_combined_partners import REOPEN, prepare, validate
+from test_pack_hints import checked
+from test_recipe_awards import award, factory_awards, automation_awards
+
+
+def setup(s):
+    archive = s.args.installed_pack
+    require(digest(archive) in (PACKAGE, DEPTHS_PACK), "Expected a verified pack 14 ZIP")
+    receipt = check(s.args.game.parent, archive)
+    require(s.args.game.name == "horizon-client.exe" and validate(s) == REOPEN,
+            "Use the installed pack 14 client")
+    prepare(s)
+    if receipt["pack_sha256"] == DEPTHS_PACK:
+        from hosted_depths import install
+        from package_depths import ARCHIVE
+        from package_depths_pack import PROVIDER
+        with TemporaryDirectory(dir=s.run) as scratch, ZipFile(archive) as z:
+            for name in (ARCHIVE, PROVIDER):
+                z.extract("horizon-mods/" + name, scratch)
+            receipt["extra_packages"] = install(Path(scratch) / "horizon-mods", s.game_dir)
+    s.results["installed"] = {"status": "passed", "detail": receipt}
+
+
+if __name__ == "__main__":
+    CASES.update(recipe_award=award, factory_awards=factory_awards, automation_awards=automation_awards)
+    for key, test in list(CASES.items()):
+        CASES[key] = lambda s, test=test: checked(s, test)
+    main(setup, partner=True, installed=True)

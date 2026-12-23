@@ -42,7 +42,7 @@ def run(args):
     old, new = TIMING, STOCK
     if args.reopen:
         require(digest(args.reopen) == REOPEN_SHA, "Expected dev.14")
-        old, new = NAMES, REOPEN
+        old, new = (PAGES if args.from_pages else NAMES), REOPEN
     elif args.names:
         require(digest(args.names) == NAMES_SHA, "Expected dev.13")
         old, new = SWAPS, NAMES
@@ -111,7 +111,12 @@ def run(args):
             require(s.call("screen")["screen"] == "container", ("No furnace menu", stage, tier))
             if args.reopen:
                 title = "".join(part["text"] for part in s.call("screen")["title"])
-                require(title == f"Kiln {index:02}", ("Wrong furnace", stage, tier, title))
+                if stage == "before" and args.from_pages:
+                    # dev.11 stores the item component without displaying the custom title.
+                    label = {"gold": "Golden", "million": "Rainbow"}.get(tier, tier.title())
+                    require(title == label + " Furnace", ("Unexpected old title", tier, title))
+                else:
+                    require(title == f"Kiln {index:02}", ("Wrong furnace", stage, tier, title))
                 print(stage, title, flush=True)
                 from check_power_visual import click
                 if stage == "before":
@@ -274,4 +279,9 @@ if __name__ == "__main__":
                          help="test pack 11.1 to 11.2 with dev.11 on both sides")
     upgrade.add_argument("--from-eleven", action="store_true",
                          help="test the direct pack 11 to 11.2 upgrade with dev.11 on both sides")
-    run(parser.parse_args())
+    parser.add_argument("--from-pages", action="store_true",
+                        help="with --reopen, use pack 11.2 as the direct migration source")
+    args = parser.parse_args()
+    if args.from_pages and not args.reopen:
+        parser.error("--from-pages requires --reopen")
+    run(args)

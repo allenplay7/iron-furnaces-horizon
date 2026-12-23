@@ -192,9 +192,11 @@ class Session:
             self.endpoint.unlink()
         args = [str(self.args.game), "--resources", str(self.args.resources),
                 "--game-dir", str(self.game_dir), "--control-socket", str(self.endpoint),
-                "--dev-mod", str(self.args.content), "--world", WORLD, "--seed", "5",
+                "--world", WORLD, "--seed", "5",
                 "--creative", "--name", "FurnaceTest", "--no-pause",
                 "--render-distance", "2", "--timeout-seconds", "1200"]
+        if not getattr(self.args, "installed_pack", None):
+            args.extend(["--dev-mod", str(self.args.content)])
         if not self.args.windowed:
             args.append("--headless")
         elif self.args.offscreen:
@@ -604,12 +606,13 @@ CASES={"timings":timings,"economics":economics,"augments":augments,"upgrades":up
        "menu":menu,"hoppers":hoppers,"blocked":blocked,"batch_capacity":batch_capacity,
        "remainders":remainders,"augment_swap":augment_swap,"persistence":persistence}
 
-def main(prepare=None, *, partner=False):
+def main(prepare=None, *, partner=False, installed=False):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--game",type=Path,required=True)
     p.add_argument("--ctl",type=Path,required=True)
     p.add_argument("--resources",type=Path,required=True)
-    p.add_argument("--content",type=Path,default=ROOT/".build/migration-v3/mod")
+    if not installed:
+        p.add_argument("--content",type=Path,default=ROOT/".build/migration-v3/mod")
     p.add_argument("--run-dir",type=Path,required=True)
     p.add_argument("--windowed",action="store_true",help="Start a rendered game; required for menu clicks")
     p.add_argument("--offscreen",action="store_true",help="Render without a visible window (requires --windowed)")
@@ -617,7 +620,11 @@ def main(prepare=None, *, partner=False):
     p.add_argument("--only",default=",".join(CASES))
     if partner:
         p.add_argument("--partner", type=Path, required=True)
+    if installed:
+        p.add_argument("--installed-pack", type=Path, required=True)
     args=p.parse_args()
+    if installed:
+        args.content = args.game.parent / "horizon-native-mods" / "ironfurnaces_foundry"
     if args.offscreen and not args.windowed:
         p.error("--offscreen requires --windowed")
     for name in ("game","ctl","resources","content"):
