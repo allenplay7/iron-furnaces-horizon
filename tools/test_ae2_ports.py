@@ -2,6 +2,71 @@
 from smoke import require
 
 
+def generator_recovery(s, mark):
+    """Recheck PR #13 with the native pack 14 network. One coal supplies 32,000 FE."""
+    generator = "4 200 2"
+    acceptor = "5 200 2"
+    drive = "6 200 2"
+    terminal = "7 200 2"
+    samples = {}
+
+    def checkpoint(label, stored, remaining, accepted, consumed):
+        s.condition(f"if data block {generator} {{energy:{stored},GeneratorRemaining:{remaining}}}")
+        s.slot(6, "coal", 0)
+        if accepted is None:
+            s.condition(f"unless data block {acceptor} energy")
+        else:
+            s.condition(f"if data block {acceptor} {{energy:{accepted}}}")
+        s.condition(f"if block {acceptor} ae2:energy_acceptor")
+        s.condition(f'if data block {drive} Items[{{Slot:0b,id:"ae2:item_storage_cell_1k",count:1}}]')
+        s.condition(f"if block {terminal} ae2:terminal")
+        require(stored + remaining + (accepted or 0) + consumed == 32000, "Unbalanced fuel budget")
+        flags = {state: s.probe_condition(f"if block {terminal} ae2:terminal[powered={state}]")[0]
+                 for state in ("true", "false")}
+        samples[label] = dict(generator_fe=stored, fuel_remaining_fe=remaining,
+                              acceptor_fe=accepted, consumed_fe=consumed, terminal_powered_probe=flags)
+        mark(label)
+
+    for pos, block in ((generator, "ironfurnaces:iron_furnace"), (acceptor, "ae2:energy_acceptor"),
+                       (drive, "ae2:drive"), (terminal, "ae2:terminal")):
+        s.command(f"setblock {pos} {block}")
+        s.condition(f"if block {pos} {block}")
+    s.sprint(2)
+    s.command(f"item replace block {generator} container.5 with ironfurnaces:augment_generator 1")
+    s.command(f"item replace block {drive} container.0 with ae2:item_storage_cell_1k 1")
+    s.sprint(2)
+    s.command(f"data merge block {generator} {{Side0:0,Side1:0,Side2:0,Side3:0,Side4:0,Side5:0}}")
+    s.command(f"item replace block {generator} container.6 with minecraft:coal 1")
+    s.sprint(20)
+    checkpoint("disabled", 800, 31200, None, 0)
+    # The native network draws 13 FE each four ticks, including channel costs.
+    s.command(f"data merge block {generator} {{Side5:2}}")
+    s.sprint(40)
+    checkpoint("connected", 0, 29600, 2270, 130)
+    s.stop()
+    s.start()
+    checkpoint("reload_connected", 0, 29600, 2270, 130)
+    s.sprint(20)
+    checkpoint("running", 0, 28800, 3005, 195)
+    s.command(f"data merge block {generator} {{Side5:0}}")
+    s.sprint(920)
+    checkpoint("isolated", 28800, 0, 15, 3185)
+    s.sprint(8)
+    checkpoint("drained", 28800, 0, 0, 3200)
+    s.stop()
+    s.start()
+    s.sprint(320)
+    checkpoint("still_disconnected", 28800, 0, 0, 3200)
+    s.command(f"data merge block {generator} {{Side5:2}}")
+    s.sprint(40)
+    checkpoint("restored", 0, 0, 28670, 3330)
+    s.stop()
+    s.start()
+    s.sprint(320)
+    checkpoint("no_duplicate_after_reload", 0, 0, 27630, 4370)
+    return samples
+
+
 def terminal_power(s, mark):
     """Compare the two fuel budgets without login delays, player clicks or transfers."""
     def energy(z):

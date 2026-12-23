@@ -47,7 +47,8 @@ def check_inventory(root):
 def check_automation(root):
     server = digest(root / "pack14-server/horizon-engine")
     for name, count, restarts in (("timing-only", 9, 1), ("component-lots", 7, 3),
-                                  ("factory-contention", 11, 3)):
+                                  ("factory-contention", 11, 3), ("terminal-power", 3, 0),
+                                  ("generator-recovery", 9, 3)):
         data = json.loads((root / f"pack14-{name}/results.json").read_bytes())
         mods = data["native_mods"]
         require(data["status"] == "passed" and data["ae2_mode"] == "pack14-native"
@@ -70,6 +71,31 @@ def check_automation(root):
             require(data["lots"] == dict(lots={"11": 3, "22": 2}, unmarked_raw=1,
                                          ingots=5, spent_fe=20000, restarts=3),
                     "Tagged items or factory charge changed")
+        elif name == "terminal-power":
+            require(data["energy_samples"] == {
+                "8000": {"one_coal": 6000, "five_coal": 134000},
+                "10944": {"one_coal": 0, "five_coal": 124432},
+            }, "Wrong idle ME energy consumption")
+        elif name == "generator-recovery":
+            expected = {
+                "disabled": (800, 31200, None, 0),
+                "connected": (0, 29600, 2270, 130),
+                "reload_connected": (0, 29600, 2270, 130),
+                "running": (0, 28800, 3005, 195),
+                "isolated": (28800, 0, 15, 3185),
+                "drained": (28800, 0, 0, 3200),
+                "still_disconnected": (28800, 0, 0, 3200),
+                "restored": (0, 0, 28670, 3330),
+                "no_duplicate_after_reload": (0, 0, 27630, 4370),
+            }
+            samples = data["energy_samples"]
+            require(data["checks"] == list(expected) and samples.keys() == expected.keys(),
+                    "Missing generator recovery checkpoint")
+            for phase, values in expected.items():
+                sample = samples[phase]
+                require(tuple(sample[field] for field in ("generator_fe", "fuel_remaining_fe",
+                                                           "acceptor_fe", "consumed_fe")) == values,
+                        ("Generator or network energy changed", phase))
         else:
             row = data["contention"]
             require(row["inputs"] == row["outputs"] == 3 and row["factory_fe"] == 12000

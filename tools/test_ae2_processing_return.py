@@ -279,6 +279,13 @@ def run(args):
 
     try:
         s.start()
+        if getattr(args, "generator_recovery", False):
+            require(pack14, "Generator recovery requires the exact pack 14 native build")
+            from test_ae2_ports import generator_recovery
+            result["fixture"] = "One coal, disconnected and restored AE2 drive and terminal"
+            result["energy_samples"] = generator_recovery(s, mark)
+            result["status"] = "passed"
+            return
         if args.terminal_power:
             from test_ae2_ports import terminal_power
             result["fixture"] = "two idle terminal networks with one or five coal"
@@ -899,6 +906,8 @@ if __name__ == "__main__":
     ap.add_argument("--ae2-rebuilt-sha256", help="Expected digest from the pinned CI source rebuild")
     ap.add_argument("--accept-eula", action="store_true", required=True)
     scenario = ap.add_mutually_exclusive_group()
+    scenario.add_argument("--generator-recovery", action="store_true",
+                          help="test generator isolation, full network drain and recovery over three restarts")
     scenario.add_argument("--terminal-power", action="store_true",
                           help="compare one and five coal across a long idle period")
     scenario.add_argument("--provider-ports", action="store_true",

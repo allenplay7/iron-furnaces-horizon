@@ -42,12 +42,18 @@ def run(root):
            lambda r: r["contention"].update(order=[5, 7, 7]))
     reject(root, check_automation, "pack14-factory-contention",
            lambda r: r["server_logs"].reverse())
+    reject(root, check_automation, "pack14-terminal-power",
+           lambda r: r["energy_samples"]["10944"].update(one_coal=13))
+    reject(root, check_automation, "pack14-generator-recovery",
+           lambda r: r["energy_samples"]["still_disconnected"].update(acceptor_fe=1))
+    reject(root, check_automation, "pack14-generator-recovery",
+           lambda r: r["energy_samples"]["no_duplicate_after_reload"].update(acceptor_fe=27631))
     reject(root, check_viewer, "pack14-viewer", lambda r: r.pop("blasting"))
     reject(root, check_viewer, "pack14-viewer",
            lambda r: r["smoking"]["detail"]["checks"].pop("full_retry"))
     reject(root, check_viewer, "pack14-viewer",
            lambda r: r["smelting"]["detail"].update(frame="0" * 64))
-    print("Rejected all 11 altered reports. Original files preserved.")
+    print("Rejected all 14 altered reports. Original files preserved.")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 name: Hosted Horizon gameplay
 on:
   push:
-    branches: [fix/foundry-mixed-split-c666da0, fix/foundry-auto-split-scheduling-c666da0, test/foundry-rendered-auto-split-c666da0, test/foundry-java-energy-direction-c666da0, release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
+    branches: [fix/foundry-reopen-c666da0, fix/foundry-mixed-split-c666da0, fix/foundry-auto-split-scheduling-c666da0, test/foundry-rendered-auto-split-c666da0, test/foundry-java-energy-direction-c666da0, release/foundry-0.3.5-dev.2-c666da0, release/foundry-0.3.4-nightly-7ec3f5b, fix/foundry-gui-atlas-7ec3f5b, fix/foundry-recipe-awards, fix/foundry-recipe-awards-postclick, fix/foundry-cooking-award-filter]
   workflow_dispatch:
 permissions:
   contents: read
@@ -944,7 +944,8 @@ jobs:
        github.ref == 'refs/heads/test/foundry-java-energy-direction-c666da0' ||
        github.ref == 'refs/heads/test/foundry-rendered-auto-split-c666da0' ||
        github.ref == 'refs/heads/fix/foundry-auto-split-scheduling-c666da0' ||
-       github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0' || github.ref == 'refs/heads/fix/foundry-reopen-c666da0'))) &&
+       github.ref == 'refs/heads/fix/foundry-mixed-split-c666da0' || github.ref == 'refs/heads/fix/foundry-tab-hints-c666da0' || github.ref == 'refs/heads/fix/foundry-generation-reset-c666da0' || github.ref == 'refs/heads/fix/foundry-crystal-water-c666da0' || github.ref == 'refs/heads/fix/foundry-rainbow-tickets-c666da0' || github.ref == 'refs/heads/fix/foundry-light-c666da0' || github.ref == 'refs/heads/fix/foundry-item-tooltips-c666da0' || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/foundry-creative-swaps-c666da0' || github.ref == 'refs/heads/fix/foundry-named-furnaces-c666da0')) ||
+       github.ref == 'refs/heads/fix/foundry-reopen-c666da0') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -1599,14 +1600,14 @@ jobs:
           done
           "$TEST_ROOT/launcher/horizon-launcher" native-build "$TEST_ROOT/pack14-mods" \
             --server-output "$TEST_ROOT/pack14-server" --version "$HORIZON_TAG" --trust-native-code
-      - name: Check pack 14 AE2 dispatch, components and competing requests
+      - name: Check pack 14 AE2 dispatch, components, competing requests and generator recovery
         id: pack14_ae2
         if: github.ref == 'refs/heads/fix/foundry-reopen-c666da0'
         run: |
           set -euo pipefail
           native="$TEST_ROOT/pack14-archives"
           server="$TEST_ROOT/pack14-server/horizon-engine"
-          for scenario in timing-only component-lots factory-contention; do
+          for scenario in timing-only component-lots factory-contention terminal-power generator-recovery; do
             python3 -u tools/test_ae2_processing_return.py --accept-eula "--$scenario" \
               --engine "$server" --resources "$TEST_ROOT/resources" \
               --pack14-native "$native" --foundry "dist/$FOUNDRY_PACKAGE" \
