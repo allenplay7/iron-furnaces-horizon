@@ -8,6 +8,8 @@ Use [Foundry 0.3.5-dev.14](docs/FOUNDRY-DEV14.md) or [five-mod pack 14](docs/FOU
 
 For three extra Survival crafting tiers, use [Vast Depths and the optional recipes](docs/FOUNDRY-DEPTHS.md).
 
+See the [draft comparison and review order](docs/FOUNDRY-REVIEW14.md), [save recovery checks](docs/FOUNDRY-MIGRATION14.md) and [Windows furnace walls](docs/FOUNDRY-WINDOWS14.md#render-all-13-tiers-in-three-cooking-modes).
+
 ## Previous local preview
 
 Use [Foundry 0.3.5-dev.13](docs/FOUNDRY-DEV13.md) or [five-mod pack 13](docs/FOUNDRY-PACK13.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. Named furnaces use their stored item name as the menu title when no block name exists. The menu shortens long labels to leave room for the augment button. Use the matching AE2 +foundry.13 package with dev.13.
