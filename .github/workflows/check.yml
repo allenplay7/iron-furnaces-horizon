@@ -79,6 +79,21 @@ jobs:
         run: python3 tools/test_loopback_socket.py
       - name: Check native package and library identity
         run: python3 tools/test_native_build.py
+      - name: Test the installed offline server and pack builder
+        run: |
+          python3 tools/test_installed_mode.py
+          python3 tools/test_rebuild_pack_112.py
+      - uses: actions/checkout@v4
+        with:
+          repository: AllTheMods/AllTheModium
+          ref: b68d348df1efa129e8288eb170f04cc2543b7514
+          path: .build/material-data
+          persist-credentials: false
+          sparse-checkout: |
+            src/generated/resources/data/c/tags/item
+            src/generated/resources/data/allthemodium/recipe
+      - name: Verify conditional recipe inputs and the separate provider control
+        run: python3 tools/check_material_data.py .build/material-data
       - name: Check exact and retargeted legacy fixture receipts
         run: |
           python3 -m py_compile tools/check_server_runtime.py
@@ -94,6 +109,20 @@ jobs:
           repository: HippedPainter68/hippeds-jei
           ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
           path: .build/jei
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gtlux34/ae2-horizon
+          ref: 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          path: .build/ae2-pinned
+          persist-credentials: false
+      - name: Rebuild the three pack 11.2 native archives and test the sidebar
+        run: |
+          set -euo pipefail
+          python3 tools/rebuild_pack_112.py --native-only --ae2 .build/ae2-pinned \
+            --jei .build/jei --output .build/pack-112
+          (cd .build/pack-112 && sha256sum -c SHA256SUMS.txt)
+          python3 tools/test_page_layout.py .build/pack-112/jei_hzn-0.10.12+foundry.11.2.hmod
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
       - name: Verify the optional generator guide and its separate test variant
@@ -190,6 +219,13 @@ jobs:
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
         run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev c666da0ce8ba97d5542e9d321d40f9df10455e29 cargo-horizon-mod
+      - name: Check every native package in the 11.2 build
+        run: |
+          set -euo pipefail
+          cmp dist/ironfurnaces_foundry-0.3.5-dev.11.hmod .build/pack-112/ironfurnaces_foundry-0.3.5-dev.11.hmod
+          for file in .build/pack-112/*.hmod; do
+            cargo horizon-mod check "$file"
+          done
       - name: Assemble official source package and record direct native build result
         id: direct_native
         working-directory: .build/migration-v3/mod

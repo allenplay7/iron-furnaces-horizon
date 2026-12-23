@@ -6,7 +6,26 @@ Use Horizon Nightly 2026-12-20 at `c666da0ce8ba97d5542e9d321d40f9df10455e29` for
 
 The only new runtime change is in the JEI page row. The Iron Furnace leaves three columns for JEI at 1280 × 720 and GUI scale 3. The old arrows covered part of the page number. Each compact arrow now occupies ten logical pixels, leaving 34 pixels for the counter. With two columns, JEI shows the current page if it fits and hides the number if it would overlap the arrows. A single column has no page buttons. Scroll over the list to change pages. The click rectangles track the visible buttons. Wider panels retain the previous button dimensions.
 
-## Rebuild
+## Rebuild from source
+
+Use Git and Python 3.11 or newer. Run the following command from the extracted source root. It creates a new directory containing the three native source packages, the five-mod ZIP and a checksum file. It reads two local Git repositories and the two prebuilt partner files. It does not download dependencies, launch the game or modify an installed instance.
+
+| Argument | Local input |
+| --- | --- |
+| `--ae2` | Git checkout of [gtlux34/ae2-horizon](https://github.com/gtlux34/ae2-horizon/tree/94a3b27debcfff2460dd68ed9f307c0c34e22d79) containing commit `94a3b27debcfff2460dd68ed9f307c0c34e22d79` |
+| `--jei` | Git checkout of [HippedPainter68/hippeds-jei](https://github.com/HippedPainter68/hippeds-jei/tree/4b0f4bb48744a7b2d01286e5781efd938858490d) containing commit `4b0f4bb48744a7b2d01286e5781efd938858490d` |
+| `--partners` | The extracted pack's `horizon-mods` directory containing `jade_horizon.hmod` 0.1.3+foundry.6 and `vastores.hmod` 0.4.1 |
+| `--output` | A new directory outside the game installation |
+
+```text
+python tools/rebuild_pack_112.py --ae2 ../ae2-horizon --jei ../hippeds-jei --partners ../pack/horizon-mods --output ../rebuilt-112
+```
+
+Use `--native-only` in place of `--partners ../pack/horizon-mods` to build the native trio without either prebuilt archive. Source ZIPs for the two Git inputs do not contain the required Git objects. The builder reads the pinned commits even if another branch is checked out. It checks the archive hashes and launcher source identities before copying the results. It rejects changes to the tested release, including byte changes to the packaged notices. For new development, use the individual packaging tools and review new checksums separately.
+
+The five-mod ZIP contains the same three native packages. Install only one copy of each mod. The packages still need launcher compilation on the pinned Nightly. The source workflow rebuilds the native trio, checks the packages with the SDK CLI and exercises the sidebar. The separate direct native linking gate still applies. The two prebuilt partner files and gameplay remain separate checks.
+
+## Rebuild using pack 11.1
 
 Use Python 3.11 or newer. Run from the source root with the original ZIP and new output directories.
 
