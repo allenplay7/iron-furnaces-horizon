@@ -9,7 +9,7 @@ The manual hosted gameplay job for `fix/foundry-reopen-c666da0` runs on Ubuntu. 
 - The AE2 tests run all three native archives with the pinned server. They exercise dispatch between two machines, component-bearing inputs and three simultaneous requests through two factory lanes. Test server starts use loopback offline mode.
 - The JEI client exercises 15 actual transfers per category. The final check compares each screenshot with its recorded digest.
 
-The package upload follows the selected gameplay tests. A failed, skipped or cancelled required result cannot satisfy the dev.14 checks. Earlier failures stay failures even when independent inventory diagnostics succeed. The hosted runner does not upload worlds, prepared Minecraft resources, server logs or native game binaries in the new evidence steps. The separate source workflow retains its direct-link check. A passing local run cannot establish the status of a hosted job.
+The package upload follows the selected gameplay tests. A failed, skipped or cancelled required result cannot satisfy the dev.14 checks. Earlier failures stay failures even when independent inventory diagnostics succeed. The hosted runner does not upload worlds, prepared Minecraft resources, server logs or native game binaries in the new evidence steps. The separate source workflow records the direct-link result and requires a verified launcher build. A passing local run cannot establish the status of a hosted job.
 
 ## Reproduce offline
 
@@ -49,3 +49,24 @@ python3 tools/test_pack14_results.py "$TEST_ROOT"
 Keep the logs, screenshots and exports in place until the two final checks finish. The second test alters 11 reports in memory and verifies that all variants fail. It leaves each original file intact.
 
 For the separate installed Windows checks, run `tools/test_windows_gameplay.py` with the arguments in [Windows verification](FOUNDRY-WINDOWS14.md), selecting `--only stock`, `--only foundry` and `--only recipe_award` in fresh directories.
+
+## Standalone source workflow
+
+The [pinned SDK documentation](https://github.com/horizon-rust/horizon/blob/c666da0ce8ba97d5542e9d321d40f9df10455e29/docs/modding/src/reference/sdk/05-commands.md#L21-L22) directs native mixin builds through the launcher. The command `cargo horizon-mod build` still runs. The source job accepts exit 1 only with the exact four lines emitted by this SDK for the unsupported mixin case. An unrelated error stops the job. Both this case and direct success require the signed launcher build.
+
+The SDK writes a diagnostic source archive with a larger Cargo.lock. Its other 584 members must match the deterministic package byte for byte. The check also requires every registry dependency from the shipped lock in the SDK lock. Only the deterministic dev.14 archive, its validation record and checksums reach the source artifact. Neither the SDK archive nor the compiled libraries go into that artifact. Gameplay evidence belongs to the separate manual workflow.
+
+Use a fresh directory for each build. Native Rust and build scripts run with your permissions. Review the code first. With Linux x86-64, Python 3.12+, OpenSSL 3, JDK 25 and the dependencies in `.github/workflows/check.yml`, run from the repository root. Set HORIZON_SOURCE to the exact Horizon checkout, JAVA_HOME to the JDK and TEMP_BUILD to a new absolute path outside this repository.
+
+```bash
+set -euo pipefail
+python3 tools/test_verified_candidate.py
+python3 tools/package_v3.py
+python3 tools/fetch_ci_minecraft.py "$HORIZON_SOURCE/research-lock.json" "$TEMP_BUILD/minecraft"
+python3 tools/build_launcher_client.py dist/ironfurnaces_foundry-0.3.5-dev.14.hmod \
+  "$TEMP_BUILD/client" --trust-native-code --minecraft "$TEMP_BUILD/minecraft"
+```
+
+This downloads signed launcher 0.2.111, Nightly c666da0 and the matching SDK. The rolling Nightly URL must still serve that exact build. For an offline rerun, use `--cache` with signed release folders named `launcher@0.2.111`, `nightly-2026-12-20-c666da0` and `sdk-c666da0ce8ba97d5542e9d321d40f9df10455e29`. Pass `--tools-home` for a trusted test profile containing cached Rust and native build tools. To reuse prepared resources, replace `--minecraft` with `--prepared-home` pointing to that test profile. The launcher still compiles the mod and patch in a new installation. No account, player save or installed native build is required.
+
+The verification step compares both local libraries with the launcher record and the runtime with the signed SDK. It writes `verified-client.json` under the new build directory. The final step in the workflow repeats those checks and verifies the direct compiler log and both archives before staging. Rerun all three steps whenever the package, native SDK or launcher changes.

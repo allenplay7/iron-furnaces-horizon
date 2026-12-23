@@ -18,11 +18,13 @@ jobs:
           repository: horizon-rust/horizon
           ref: c666da0ce8ba97d5542e9d321d40f9df10455e29
           path: .build/horizon
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: astryxion/Iron-Furnaces
           ref: e1fabfe21abf5b11de1efb2b2f773d5561539d4c
           path: .upstream/iron-furnaces
+          persist-credentials: false
       - name: Verify the exact official SDK index before compilation
         run: |
           set -euo pipefail
@@ -78,7 +80,9 @@ jobs:
       - name: Check private Linux control sockets for reconnects
         run: python3 tools/test_loopback_socket.py
       - name: Check native package and library identity
-        run: python3 tools/test_native_build.py
+        run: |
+          python3 tools/test_native_build.py
+          python3 tools/test_verified_candidate.py
       - name: Test the installed offline server and pack builder
         run: |
           python3 tools/test_installed_mode.py
@@ -254,19 +258,15 @@ jobs:
           status=0
           cargo horizon-mod build > "$RUNNER_TEMP/foundry-direct-build.log" 2>&1 || status=$?
           cat "$RUNNER_TEMP/foundry-direct-build.log"
-          if [[ "$status" -eq 0 ]]; then
-            echo "result=passed" >> "$GITHUB_OUTPUT"
-          elif [[ "$status" -eq 1 ]] &&
-            grep -Fxq 'error: ironfurnaces_foundry: uses game-modifying native features ([[native.mixin]]) which are not yet supported by direct `cargo horizon-mod build`' "$RUNNER_TEMP/foundry-direct-build.log" &&
-            [[ "$(grep -c '^error:' "$RUNNER_TEMP/foundry-direct-build.log")" -eq 1 ]]; then
-            # The pinned CLI writes a source archive before its direct-link refusal.
-            # Keep that refusal as a failed gate below; allow independent checks
-            # to produce diagnostic evidence first. Never remove the mixins.
-            echo "result=unsupported" >> "$GITHUB_OUTPUT"
-            echo "::warning::Direct native linking unsupported; launcher compilation and gameplay are not verified."
-          else
-            exit "$status"
-          fi
+          PYTHONPATH=../../../tools python3 - "$status" "$RUNNER_TEMP/foundry-direct-build.log" <<'PY'
+          import sys
+          from pathlib import Path
+          from stage_verified_candidate import direct_result
+          result = direct_result(int(sys.argv[1]), Path(sys.argv[2]).read_text())
+          if result == "unsupported":
+              print("::warning::This SDK cannot directly link mixins. Launcher compilation is required.")
+          PY
+          echo "status=$status" >> "$GITHUB_OUTPUT"
           test -f target/horizon-mod/ironfurnaces_foundry.hmod
       - name: Check official source package for registry submission
         working-directory: .build/migration-v3/mod
@@ -299,46 +299,39 @@ jobs:
           # after both distribution archives have already been verified.
           cp ../../../native-v3/Cargo.toml Cargo.toml
           cargo test
-      # upload-artifact v4 excludes hidden directories by default. Copy the
-      # exact official SDK output out of .build/ before regenerating the staging tree.
-      - name: Stage the SDK-checked source package and checksum
-        run: |
-          set -euo pipefail
-          mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.14.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.14.hmod > SHA256SUMS)
-          cat release-candidate/SHA256SUMS
+      - name: Keep the SDK archive for comparison before rebuilding the staging tree
+        run: cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod "$RUNNER_TEMP/sdk-source.hmod"
       - name: Check deterministic unified package
         run: |
           cp dist/ironfurnaces_foundry-0.3.5-dev.14.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
           cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.14.hmod.sha256
-      - name: Record direct native linking status
-        env:
-          DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Linux launcher dependencies
         run: |
-          printf 'Direct native build: %s\nActual launcher compile and gameplay: not verified by this workflow\n' "$DIRECT_NATIVE_RESULT" > release-candidate/VALIDATION.txt
-      - name: Save the SDK-checked source package for launcher testing
-        if: steps.direct_native.outputs.result == 'passed'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config
+      - name: Prepare isolated Minecraft inputs
+        run: python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$RUNNER_TEMP/foundry-minecraft"
+      - name: Compile the exact package and mixins with the signed launcher
+        run: |
+          python3 tools/build_launcher_client.py dist/ironfurnaces_foundry-0.3.5-dev.14.hmod \
+            "$RUNNER_TEMP/foundry-client" --trust-native-code --minecraft "$RUNNER_TEMP/foundry-minecraft"
+      - name: Require the native libraries and signed runtime before staging
+        env:
+          DIRECT_STATUS: ${{ steps.direct_native.outputs.status }}
+        run: |
+          set -euo pipefail
+          python3 tools/stage_verified_candidate.py dist/ironfurnaces_foundry-0.3.5-dev.14.hmod \
+            "$RUNNER_TEMP/sdk-source.hmod" "$RUNNER_TEMP/foundry-client" release-candidate \
+            "$DIRECT_STATUS" "$RUNNER_TEMP/foundry-direct-build.log"
+          (cd release-candidate && sha256sum -c SHA256SUMS)
+      - name: Save the launcher-compiled source package for separate gameplay tests
         uses: actions/upload-artifact@v4
         with:
           name: iron-furnaces-foundry-0.3.5-dev.14-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
-      - name: Save diagnostic source archive (not release-ready)
-        if: steps.direct_native.outputs.result == 'unsupported'
-        uses: actions/upload-artifact@v4
-        with:
-          name: iron-furnaces-foundry-0.3.5-dev.14-diagnostic-source-only
-          path: release-candidate/
-          if-no-files-found: error
-      - name: Enforce direct native build gate
-        env:
-          DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
-        run: |
-          if [[ "$DIRECT_NATIVE_RESULT" != passed ]]; then
-            echo "::error::Direct native build unsupported; exact launcher compilation and gameplay evidence required before release."
-            exit 1
-          fi
-      # Full game tests need the matching SDK and privately prepared Minecraft resources.
-      # This workflow deliberately claims source/content checks only.
