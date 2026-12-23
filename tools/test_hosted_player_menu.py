@@ -54,7 +54,7 @@ def run(args):
                 "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
     if args.jei_world_fuels:
-        from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, STOCK, paired_sources
+        from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, STOCK, paired_sources
         from test_jei_custom_fuels import hosted, write_pack
         record = json.loads(args.client.with_name("native-mods.json").read_bytes())
         from package_ae2_timing import verify_libraries
@@ -664,7 +664,7 @@ def run(args):
             result.update(native_sources=pair, jei_observer=False)
             write_pack(fixture.world / "world")
             if args.stack_partners:
-                from hosted_silver import install, race, verify_sessions
+                from hosted_silver import install, named_menu, race, verify_sessions
                 (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
                 result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
                 if args.wsl_distro:
@@ -704,6 +704,9 @@ def run(args):
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
+        if args.stack_partners and pair == NAMES:
+            result["named_frames"] = named_menu(fixture, actor, peer)
+            mark("two_open_named_furnace_menus")
         if args.furnace_light:
             from test_furnace_light import multiplayer
             result["light"] = multiplayer(fixture, actor, peer, args.run_dir if args.server_hints else None)
@@ -753,7 +756,7 @@ def run(args):
             mark("both_clients_online_after_reload_and_inventories_intact")
             if args.stack_partners:
                 result["silver"] = race(fixture, actor, peer, mark, eventually)
-                if pair in (STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS):
+                if pair in (STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES):
                     for attempt in result["silver"]["attempts"]:
                         require(attempt["initial_client_counts"] in ([0, 0], attempt["server_counts"]),
                                 ("Premature client inventory change", attempt))

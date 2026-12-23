@@ -1,4 +1,4 @@
-"""Run AE2 dispatch, component and contention scenarios on a pack 11.1, 11.2 or 12 server."""
+"""Run AE2 dispatch, component and contention scenarios on a pack 11.1, 11.2, 12 or 13 server."""
 import argparse
 import json
 from pathlib import Path
@@ -12,7 +12,7 @@ from test_ae2_contention import factory_contention
 from test_ae2_dispatch import compare_machines
 from test_ae2_lots import lots
 from test_ae2_processing_return import check_wasm_log
-from test_combined_partners import NOTICE_PAIR, PAGES, PIN, SWAPS
+from test_combined_partners import NOTICE_PAIR, PAGES, PIN, SWAPS, NAMES
 from test_dedicated import Dedicated
 
 
@@ -22,8 +22,8 @@ def server_build(engine):
     sources = {m["id"]: (m["version"], m["sha256"]) for m in mods}
     require(record["target"] == "server" and record["horizon"] == PIN and not record["left_out"]
             and len(mods) == len(sources)
-            and sources in (NOTICE_PAIR, PAGES, SWAPS),
-            "Expected a complete pack 11.1, 11.2 or 12 dedicated export")
+            and sources in (NOTICE_PAIR, PAGES, SWAPS, NAMES),
+            "Expected a complete pack 11.1, 11.2, 12 or 13 dedicated export")
     verify_libraries(record, engine, sources)
     return record, sources
 

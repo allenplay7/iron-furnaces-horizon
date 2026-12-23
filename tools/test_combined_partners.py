@@ -7,12 +7,12 @@ from check_native_build import digest
 from package_ae2_timing import verify_libraries
 from smoke import CASES, main, require
 from test_ae2_processing_return import check_wasm_log
-from test_jei_handbook import DISPLAY, PIN, HINTS, NOTICE_PAIR, PAGES, SWAPS, STOCK, TIMING, paired_sources, prepare as options
+from test_jei_handbook import DISPLAY, PIN, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, STOCK, TIMING, paired_sources, prepare as options
 from test_jei_packaged_transfer import TRANSFER_COUNT, transfer
 from test_registry_partners import PARTNERS
 
 
-NATIVE_TRIOS = (TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS)
+NATIVE_TRIOS = (TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES)
 
 
 def partners(sources):

@@ -41,3 +41,7 @@ Clear stale generator output, Rainbow activity and factory activity after a mach
 ## Foundry 0.3.5-dev.12
 
 Match the Fabric augment replacement rules. A Creative swap keeps the held item and discards the replaced augment. A Survival swap consumes one item and returns the replaced augment as a drop.
+
+## Foundry 0.3.5-dev.13
+
+Use the name on a placed furnace item for its menu title when no block name was set. Preserve the original item component and keep long titles clear of the augment tab.

@@ -4,11 +4,15 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
+Use [Foundry 0.3.5-dev.13](docs/FOUNDRY-DEV13.md) or [five-mod pack 13](docs/FOUNDRY-PACK13.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. Named furnaces use their stored item name as the menu title when no block name exists. The menu shortens long labels to leave room for the augment button. Use the matching AE2 +foundry.13 package with dev.13.
+
+## Previous local preview
+
 Use [Foundry 0.3.5-dev.12](docs/FOUNDRY-DEV12.md) or [five-mod pack 12](docs/FOUNDRY-PACK12.md) for Horizon Nightly 2026-12-20 and Minecraft 26.3. Replacing an augment in Creative now keeps the held item without spawning the old augment. Survival still returns the old one. Pack 12 requires the matching AE2 +foundry.12 archive. Use the linked build guide for source and migration checks.
 
 ## Earlier preview versions
 
-The preceding release was [pack 11.2](docs/FOUNDRY-PACK11-2.md) with Foundry 0.3.5-dev.11, AE2 +foundry.11 and JEI +foundry.11.2. It keeps the page number visible in the three-column JEI sidebar and includes the shorter transfer message from [pack 11.1](docs/FOUNDRY-PACK11-1.md). Use the installation check for the version you downloaded.
+An earlier preview was [pack 11.2](docs/FOUNDRY-PACK11-2.md) with Foundry 0.3.5-dev.11, AE2 +foundry.11 and JEI +foundry.11.2. It keeps the page number visible in the three-column JEI sidebar and includes the shorter transfer message from [pack 11.1](docs/FOUNDRY-PACK11-1.md). Use the installation check for the version you downloaded.
 
 The [0.3.2 migration test](docs/FOUNDRY-LEGACY-DEV11.md) used a generated furnace wall on the original November 18 server runtime. Keep personal legacy saves closed. Read the [Windows reload timings](docs/FOUNDRY-RELOADS-DEV11.md) before changing data packs during play.
 

@@ -1,12 +1,12 @@
-"""Run the augment replacement cases with the pinned pack 12 native trio."""
+"""Run the augment replacement cases with the pinned pack 12 or 13 native trio."""
 from smoke import CASES, main, require
 from test_augment_replacement import crouch, exercise
-from test_combined_partners import SWAPS, prepare, validate
+from test_combined_partners import SWAPS, NAMES, prepare, validate
 from test_pack_hints import checked
 
 
 def setup(s):
-    require(validate(s) == SWAPS, "Use the three native packages from pack 12")
+    require(validate(s) in (SWAPS, NAMES), "Use the three native packages from pack 12 or 13")
     prepare(s)
 
 

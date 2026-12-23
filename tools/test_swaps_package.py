@@ -9,10 +9,12 @@ from check_ui_delta import compare
 from package_ae2_hints import VERSION as OLD_AE
 from package_ae2_swaps import VERSION as NEW_AE, build
 from package_page_controls import VERSION
-from rebuild_pack_12 import PACKAGE
 from smoke import require
 from test_page_package import PACKAGE as PREVIOUS
 from test_transfer_notice import contents, unpack
+
+
+PACKAGE = "2b718b069faa78214e805662b8354326fb06b7498b5c3ad55b8c022d9fb6b78b"
 
 
 def check(previous, current):

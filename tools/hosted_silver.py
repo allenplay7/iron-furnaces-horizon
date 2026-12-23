@@ -31,6 +31,34 @@ def verify_sessions(server, clients):
         check_wasm_log(client.log.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
+def named_menu(server, actor, peer):
+    # Mimic a dev.12 placement with a name component and no explicit block title.
+    server.command('data merge block 4 200 2 {components:{"minecraft:custom_name":"Team Kiln"}}')
+    server.condition('if data block 4 200 2 {components:{"minecraft:custom_name":"Team Kiln"}}')
+    server.condition('unless data block 4 200 2 CustomName')
+    frames = {}
+    for label, client, z, face in (("actor", actor, "0.5", "north"), ("peer", peer, "4.5", "south")):
+        server.command(f"tp {client.name} 4.5 200 {z}")
+        time.sleep(1)
+        client.ctl("interact", "4", "200", "2", face)
+        # The general status calls both inventories and containers "inventory".
+        # Read the detailed screen to distinguish an open furnace from a player bag.
+        client.until(lambda state: state.get("screen") == "inventory")
+        client.ctl("wait", "16")
+        screen = client.ctl("screen")
+        require(screen["screen"] == "container" and
+                "".join(part["text"] for part in screen["title"]) == "Team Kiln",
+                ("Wrong shared furnace title", label, screen.get("title")))
+        key = "named-" + label
+        path = server.root / (key + ".png")
+        client.ctl("screenshot", str(path))
+        frames[key] = digest(path)
+    for client in (actor, peer):
+        client.ctl("close")
+        client.until(lambda state: state.get("screen") == "playing")
+    return frames
+
+
 def race(server, actor, peer, mark, eventually):
     clients = (actor, peer)
     verify_sessions(server, clients)

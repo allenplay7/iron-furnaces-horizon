@@ -133,6 +133,33 @@ fn text(
 ) {
     batch.text(value, [x, y], color | 0xff000000, false);
 }
+// The body is 176 pixels wide and the augment tab starts at x=161.
+// Leave a four-pixel gap on its left. Only shorten the rendered label.
+fn fit_title(mut title: String, width: impl Fn(&str) -> f32) -> String {
+    const LIMIT: f32 = 138.0;
+    if width(&title) <= LIMIT {
+        return title;
+    }
+    let available = LIMIT - width("...");
+    for (i, ch) in title.char_indices() {
+        if width(&title[..i + ch.len_utf8()]) > available {
+            title.truncate(i);
+            title.push_str("...");
+            break;
+        }
+    }
+    title
+}
+
+#[cfg(test)]
+#[test]
+fn title_respects_tab_and_character_boundaries() {
+    assert_eq!(fit_title("Full".into(), |_| 138.0), "Full");
+    let width = |s: &str| s.chars().count() as f32 * 6.0;
+    let label = "É".repeat(20);
+    assert_eq!(fit_title(format!("{label}炉ABC"), width), format!("{label}..."));
+}
+
 fn centered(
     game: &dyn ClientHost,
     batch: &mut dyn DrawContext,
@@ -375,6 +402,7 @@ pub fn draw(
         }
     }
     let title = game.screen_title().unwrap_or_else(|| block.to_owned());
+    let title = if heater { title } else { fit_title(title, |s| batch.text_width(s)) };
     centered(
         game,
         batch,

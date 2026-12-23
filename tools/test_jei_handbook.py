@@ -6,6 +6,7 @@ from jei_handbook import pages
 from package_ae2_timing import SOURCE_SHA, VERSION
 import package_ae2_hints
 import package_ae2_swaps
+import package_ae2_names
 import package_transfer_notice
 import package_page_controls
 from smoke import CASES, main, require
@@ -45,8 +46,13 @@ SWAPS = dict(PAGES,
              ae2_horizon=(package_ae2_swaps.VERSION, package_ae2_swaps.SOURCE))
 
 
+NAMES = dict(SWAPS,
+             ironfurnaces_foundry=("0.3.5-dev.13", "f0877dbda9ffe9d8ac3e5de5ee3084831be53eb554ad222338fe75a5f8af1b2d"),
+             ae2_horizon=(package_ae2_names.VERSION, package_ae2_names.SOURCE))
+
+
 def paired_sources(manifest, *, allow_timing=False):
-    allowed = (EXPECTED, DISPLAY, TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS) if allow_timing else (EXPECTED, DISPLAY)
+    allowed = (EXPECTED, DISPLAY, TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES) if allow_timing else (EXPECTED, DISPLAY)
     pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
     require(manifest["target"] == "client" and not manifest["left_out"]
             and manifest["horizon"] == PIN

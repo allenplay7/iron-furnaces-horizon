@@ -5,11 +5,12 @@ from pathlib import Path
 import zipfile
 
 from check_native_build import digest, verify
-from check_ui_delta import LIGHT, HINTS, SWAPS
+from check_ui_delta import LIGHT, HINTS, SWAPS, NAMES
 from smoke import require
 from test_dedicated import Dedicated, PIN
 
-VERSIONS = {LIGHT: "0.3.5-dev.10", HINTS: "0.3.5-dev.11", SWAPS: "0.3.5-dev.12"}
+VERSIONS = {LIGHT: "0.3.5-dev.10", HINTS: "0.3.5-dev.11", SWAPS: "0.3.5-dev.12",
+            NAMES: "0.3.5-dev.13"}
 # Fabric 26.3 generator_blasting recipes at e1fabfe, independent of the server and viewer.
 FUELS = {
     "amethyst_shard": 40000, "copper_ingot": 10000, "diamond": 500000,
@@ -27,7 +28,7 @@ def amounts(value):
 
 def verify_recipes(pack):
     version = VERSIONS.get(digest(pack))
-    require(version, "Expected an exact dev.10, dev.11 or dev.12 archive")
+    require(version, "Expected an exact dev.10, dev.11, dev.12 or dev.13 archive")
     with zipfile.ZipFile(pack) as archive:
         recipes = [json.loads(archive.read(f)) for f in archive.namelist()
                    if f.startswith("data/ironfurnaces/recipe/generator_blasting/") and f.endswith(".json")]

@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import zipfile
 
 from check_native_build import digest
-from check_ui_delta import HINTS as HINTS_SHA, SWAPS as SWAPS_SHA
+from check_ui_delta import HINTS as HINTS_SHA, SWAPS as SWAPS_SHA, NAMES as NAMES_SHA
 from smoke import Session, TIERS, WORLD, create_scratch, require
 from test_ae2_processing_return import FOUNDRY_SHA, check_wasm_log
-from test_combined_partners import PRODUCT, RAW, HINTS, NOTICE_PAIR, PAGES, SWAPS, STOCK, TIMING, prepare, validate
+from test_combined_partners import PRODUCT, RAW, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, STOCK, TIMING, prepare, validate
 from test_foundry_save_migration import world_snapshot
 
 
@@ -27,7 +27,8 @@ class Upgraded(Session):
             require(len(missing) == len(self.changed) and {m["mod"] for m in missing} == set(self.changed),
                     missing)
             for issue in missing:
-                require(issue["saved_version"] == self.changed[issue["mod"]] and not issue["blocks"], issue)
+                require(issue["saved_version"] == self.changed[issue["mod"]] and not issue["blocks"]
+                        and not issue.get("content"), issue)
             buttons = super().call("ui")["widgets"]
             backup, = [w["id"] for w in buttons if w.get("label") == "Back Up and Open"]
             super().call("screenshot", str(self.run.parent / "pack-upgrade.png"))
@@ -39,7 +40,10 @@ def run(args):
     root = args.run_dir
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
     old, new = TIMING, STOCK
-    if args.swaps:
+    if args.names:
+        require(digest(args.names) == NAMES_SHA, "Expected dev.13")
+        old, new = SWAPS, NAMES
+    elif args.swaps:
         require(digest(args.swaps) == SWAPS_SHA, "Expected dev.12")
         old, new = PAGES, SWAPS
     elif args.from_eleven:
@@ -52,6 +56,8 @@ def run(args):
         require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
         old, new = STOCK, HINTS
     expected = HINTS_SHA if old in (HINTS, NOTICE_PAIR, PAGES) else FOUNDRY_SHA
+    if old == SWAPS:
+        expected = SWAPS_SHA
     require(digest(args.foundry) == expected, "Wrong Foundry package for this upgrade")
     create_scratch(args.content_cache, root, args.resources)
     root.mkdir(parents=True)
@@ -76,9 +82,21 @@ def run(args):
         return s
 
     previous = make(args.old_client, Session, "previous", old, args.foundry)
-    updated = make(args.new_client, Upgraded, "updated", new, args.swaps or args.new_foundry or args.foundry)
+    updated = make(args.new_client, Upgraded, "updated", new, args.names or args.swaps or args.new_foundry or args.foundry)
     updated.changed = {key: version for key, (version, _) in old.items() if new[key] != old[key]}
     wall = {tier: (x, 200, 6) for x, (tier, _, _) in enumerate(TIERS, 1)}
+
+    def show_names(s, stage):
+        # No inventory writes. A player may be carrying the withdrawn silver.
+        before = s.call("inventory")["counts"]
+        for index, (tier, pos) in enumerate(wall.items(), 1):
+            s.call("tp", pos[0] + .5, 200, 4.5)
+            s.call("interact", *pos, "north")
+            s.call("wait", 8)
+            require(s.call("screen")["screen"] == "container", ("No furnace menu", stage, tier))
+            s.call("screenshot", str(root / f"{stage}-{index:02}.png"))
+            s.call("close")
+        require(s.call("inventory")["counts"] == before, "Reading titles changed inventory")
 
     def check(s, stored):
         for index, (tier, pos) in enumerate(wall.items(), 1):
@@ -98,7 +116,19 @@ def run(args):
         previous.start()
         previous.command("clear @s")
         for index, (tier, pos) in enumerate(wall.items(), 1):
-            previous.setblock(pos, f"ironfurnaces:{tier}_furnace")
+            if args.names:
+                block = f"ironfurnaces:{tier}_furnace"
+                previous.call("tp", index + .5, 200, 4.5)
+                previous.held(f'{block}[minecraft:custom_name="Kiln {index:02}"]')
+                previous.call("wait", 6)
+                require(previous.call("state")["held"]["item"] == block, ("Missing furnace", tier))
+                previous.call("place", *pos)
+                previous.sprint(1)
+                previous.held(None)
+                reply = previous.command(f'data get block {index} 200 6 components."minecraft:custom_name"')
+                require(any(line.endswith(f'"Kiln {index:02}"') for line in reply["chat"]), (tier, reply))
+            else:
+                previous.setblock(pos, f"ironfurnaces:{tier}_furnace")
             previous.command(f"item replace block {index} 200 6 container.0 with minecraft:raw_iron {index}")
         previous.setblock((4, 200, 2), "ironfurnaces:iron_furnace")
         previous.command("data merge block 4 200 2 {Side5:2,AutoOutput:0}")
@@ -111,6 +141,8 @@ def run(args):
         previous.command("item replace block 4 200 2 container.1 with minecraft:coal")
         previous.sprint(240)
         check(previous, True)
+        if args.names:
+            show_names(previous, "before")
         previous.call("save")
     finally:
         previous.stop()
@@ -123,6 +155,8 @@ def run(args):
         updated.start()
         updated.sprint(20)
         check(updated, True)
+        if args.names:
+            show_names(updated, "after")
         updated.command("gamemode survival")
         updated.command("tick unfreeze")
         updated.call("close")
@@ -146,6 +180,8 @@ def run(args):
         updated.stop()
         updated.start()
         updated.sprint(320)
+        if args.names:
+            show_names(updated, "restart")
         check(updated, False)
     finally:
         updated.stop()
@@ -186,6 +222,8 @@ if __name__ == "__main__":
     for key in ("old-client", "new-client", "foundry", "ctl", "resources", "partner", "run-dir"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     upgrade = parser.add_mutually_exclusive_group()
+    upgrade.add_argument("--names", type=lambda p: Path(p).resolve(),
+                         help="supply dev.13 to exercise the named 12 to 13 wall")
     upgrade.add_argument("--swaps", type=lambda p: Path(p).resolve(),
                          help="supply dev.12 to test the 11.2 to 12 upgrade")
     upgrade.add_argument("--new-foundry", type=lambda p: Path(p).resolve(),

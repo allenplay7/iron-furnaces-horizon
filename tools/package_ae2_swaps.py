@@ -13,15 +13,20 @@ SOURCE = "dbbb61b3987b49b5ddbd477eb62ee37f5f526c1594160012e90b6c68f7212284"
 
 
 def build(source, dest):
-    if digest(source) != previous.ARCHIVE:
-        raise ValueError("Expected the original +foundry.11 AE2 package")
+    retarget(source, dest, previous, VERSION, ARCHIVE, SOURCE, b"0.3.5-dev.11", b"0.3.5-dev.12",
+             b"Local preview 12. Pin Foundry dev.12 for Creative augment swaps. No AE2 code changes.")
+
+
+def retarget(source, dest, prior, version, archive, fingerprint, old, new, notice):
+    if digest(source) != prior.ARCHIVE:
+        raise ValueError(f"Expected the exact {prior.VERSION} AE2 package")
     with ZipFile(source) as base:
         files = {name: base.read(name) for name in base.namelist()}
     for key in ("Cargo.toml", "Cargo.lock", "horizon-mod.toml"):
-        files[key] = replace(files[key], previous.VERSION.encode(), VERSION.encode())
+        files[key] = replace(files[key], prior.VERSION.encode(), version.encode())
     key = "horizon-mod.toml"
-    files[key] = replace(files[key], b"0.3.5-dev.11", b"0.3.5-dev.12", 2)
-    files["NOTICE"] += b"Local preview 12. Pin Foundry dev.12 for Creative augment swaps. No AE2 code changes.\n"
+    files[key] = replace(files[key], old, new, 2)
+    files["NOTICE"] += notice + b"\n"
     with ZipFile(dest, "x") as z:
         for name, content in sorted(files.items()):
             entry = ZipInfo(name)
@@ -30,7 +35,7 @@ def build(source, dest):
             z.writestr(entry, content)
     actual = digest(dest), package_source_digest(dest)[1]
     print(dest.name, *actual)
-    if actual != (ARCHIVE, SOURCE):
+    if actual != (archive, fingerprint):
         raise ValueError("AE2 package identity changed")
 
 

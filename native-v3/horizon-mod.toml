@@ -1,7 +1,7 @@
 id = "ironfurnaces_foundry"
 namespaces = ["ironfurnaces"]
 name = "Iron Furnaces: Foundry Edition"
-version = "0.3.5-dev.12"
+version = "0.3.5-dev.13"
 description = "Unofficial Rust port of Astryxion's Iron Furnaces: upgraded furnaces, electric factories, generators and wireless heating."
 authors = ["allenplay7"]
 api = "0.2"
