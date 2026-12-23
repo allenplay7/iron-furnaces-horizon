@@ -4,7 +4,13 @@ import hashlib
 from smoke import CASES, TIERS, main, require
 
 
-def wall(s, wet=False):
+def wall(s, wet=False, mode="smelting", *, straight=False):
+    recipe_type, ingredient, result = {
+        "smelting": (0, "raw_iron", "iron_ingot"),
+        "smoking": (1, "beef", "cooked_beef"),
+        "blasting": (2, "raw_iron", "iron_ingot"),
+    }[mode]
+    ingredient, result = "minecraft:" + ingredient, "minecraft:" + result
     require(s.args.windowed, "Use --windowed for screenshots")
     cells = [((12-i, 202-skin, 8), tier, skin) for skin in range(3)
              for i, (tier, _, _) in enumerate(TIERS)]
@@ -23,6 +29,8 @@ def wall(s, wet=False):
             s.call("setblock", *pos, f"ironfurnaces:{tier}_furnace")
     s.sprint(1)
     for pos, tier, skin in cells:
+        if recipe_type:
+            s.interact(pos, "ironfurnaces:augment_" + mode)
         if skin:
             s.interact(pos, ("", "ironfurnaces:item_spooky", "ironfurnaces:item_xmas")[skin])
     s.held(None)
@@ -31,7 +39,7 @@ def wall(s, wet=False):
 
     def render(label):
         s.call("tp", 6.5, 200, 1.35)
-        s.call("look", 0, -3)
+        s.call("look", 0, 0 if straight else -3)
         s.call("wait", 14)
         image = s.run / f"wall-{label}.png"
         s.call("screenshot", str(image))
@@ -41,13 +49,14 @@ def wall(s, wet=False):
         state = s.call("block", *pos)["state"]
         require(f"ironfurnaces:{tier}_furnace" in state and f"jovial={skin}" in state
                 and "facing=north" in state, (pos, tier, skin, state))
+        require(f"type={recipe_type}" in state, (mode, pos, state))
         if tier == "crystal":
             require("waterlogged=" + str(wet).lower() in state, (pos, skin, state))
         return state
 
     for pos, tier, skin in cells:
         require("lit=false" in verify(pos, tier, skin), pos)
-        s.call("container", *pos, "minecraft:raw_iron", 1)
+        s.call("container", *pos, ingredient, 1)
         s.call("container", *pos, "minecraft:coal", 1)
     s.call("key", "f1", "tap")
     render("cold")
@@ -74,16 +83,22 @@ def wall(s, wet=False):
     s.sprint(123)
     for pos, tier, skin in cells:
         verify(pos, tier, skin)
-        s.expect_slot(pos, 0, "minecraft:raw_iron", 0)
-        s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
+        s.expect_slot(pos, 0, ingredient, 0)
+        if recipe_type:
+            s.expect_slot(pos, 3, "ironfurnaces:augment_" + mode, 1)
+        s.expect_slot(pos, 2, result, 1)
     s.sprint(320)
     for pos, tier, skin in cells:
         verify(pos, tier, skin)
-        s.expect_slot(pos, 2, "minecraft:iron_ingot", 1)
-    return dict(columns=[tier for tier, _, _ in TIERS], rows=["ordinary", "spooky", "xmas"],
+        s.expect_slot(pos, 2, result, 1)
+    detail = dict(columns=[tier for tier, _, _ in TIERS], rows=["ordinary", "spooky", "xmas"],
                 hot_light=[int(v, 16) for v in levels],
                 waterlogged_crystals=3 if wet else 0,
-                saved_tick=57, ingots_at_180=39, ingots_at_500=39, screenshots=frames)
+                saved_tick=57, recipe=mode, output=result,
+                outputs_at_180=len(cells), outputs_at_500=len(cells), screenshots=frames)
+    if result == "minecraft:iron_ingot":
+        detail.update(ingots_at_180=len(cells), ingots_at_500=len(cells))
+    return detail
 
 
 if __name__ == "__main__":

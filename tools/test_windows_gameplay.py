@@ -1,4 +1,5 @@
 """Use the installed native content directly, with no --dev-mod overlay."""
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -8,11 +9,14 @@ from check_windows_pack import check, DEPTHS_PACK, PACKAGE
 from smoke import CASES, main, require
 from test_combined_partners import REOPEN, prepare, validate
 from test_pack_hints import checked
+from test_furnace_wall import wall
 from test_inventory_sync import repeated_extraction
 from test_recipe_awards import award, factory_awards, automation_awards
 
 
 def setup(s):
+    if any(name.startswith("wall_") for name in s.args.only.split(",")):
+        require("," not in s.args.only, "Use a fresh run for each wall")
     archive = s.args.installed_pack
     require(digest(archive) in (PACKAGE, DEPTHS_PACK), "Expected a verified pack 14 ZIP")
     receipt = check(s.args.game.parent, archive)
@@ -34,6 +38,12 @@ if __name__ == "__main__":
     CASES.update(stock=lambda s: repeated_extraction(s, True),
                  foundry=lambda s: repeated_extraction(s, False))
     CASES.update(recipe_award=award, factory_awards=factory_awards, automation_awards=automation_awards)
+    # Each wall needs a separate world and owns the same two screenshot names.
+    # Keep the normal default suite unchanged and require a single wall mode.
+    if not any(a == "--only" or a.startswith("--only=") for a in sys.argv[1:]):
+        sys.argv.extend(["--only", ",".join(CASES)])
+    for recipe in ("smelting", "smoking", "blasting"):
+        CASES["wall_" + recipe] = lambda s, recipe=recipe: wall(s, mode=recipe, straight=True)
     for key, test in list(CASES.items()):
         CASES[key] = lambda s, test=test: checked(s, test)
     main(setup, partner=True, installed=True)

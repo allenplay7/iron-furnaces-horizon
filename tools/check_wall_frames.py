@@ -1,0 +1,142 @@
+"""Compare six real, straight-on 1280x720 captures to the dev.14 front textures.
+
+Optional screenshot check. Requires Pillow and NumPy. The game camera must use
+70 degrees vertical FOV. Verify each selected texture against every alternative,
+including animation frames. This does not check animation timing.
+"""
+import argparse
+from io import BytesIO
+import json
+import math
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+from PIL import Image
+
+from build_launcher_client import PACKAGE
+from check_native_build import digest
+from check_windows_pack import DEPTHS_PACK
+from package_depths import DEPTHS
+from package_depths_pack import LINK
+from smoke import TIERS, require
+
+MODES = {"smelting": "", "smoking": "_smoke", "blasting": "_blast"}
+TIER_NAMES = [tier for tier, _, _ in TIERS]
+SKINS = ["ordinary", "spooky", "xmas"]
+ASSETS = "assets/ironfurnaces/"
+
+
+def textures(package, upstream=None):
+    require(digest(package) == PACKAGE, "Wrong standalone dev.14 archive")
+    names, frames = [], []
+    with ZipFile(package) as archive:
+        for key in sorted(archive.namelist()):
+            if not (key.startswith(ASSETS + "textures/block/") and "_front" in key and key.endswith(".png")):
+                continue
+            raw = archive.read(key)
+            if upstream is not None:
+                require((upstream / key).read_bytes() == raw, ("Changed upstream texture", key))
+            with Image.open(BytesIO(raw)) as image:
+                require(image.width == 16 and image.height % 16 == 0, ("Unexpected dimensions", key))
+                tiles = np.asarray(image.convert("RGBA"), dtype=float).reshape(-1, 16, 16, 4)
+            for tile in tiles:
+                names.append(Path(key).stem)
+                frames.append(tile)
+    require(len(set(names)) == 90 and len(frames) == 189, "Incomplete dev.14 texture set")
+    return np.asarray(names), np.stack(frames)
+
+
+def samples(path):
+    with Image.open(path) as capture:
+        require(capture.size == (1280, 720), "Expected the 1280x720 English test layout")
+        pixels = np.asarray(capture.convert("RGB"), dtype=float)
+    # Camera (6.5, 201.62, 1.35), looking due south at the north face at z=8.
+    scale = 360 / (math.tan(math.radians(35)) * (8 - 1.35))
+    centers = (np.arange(16) + 0.5) / 16
+    x = np.floor(640 + scale * (np.arange(13)[:, None] - 6.5 + centers)).astype(int)
+    y = np.floor(360 + scale * (np.arange(3)[:, None] - 1.38 + centers)).astype(int)
+    return pixels[y[:, None, :, None], x[None, :, None, :]].reshape(39, 16, 16, 3)
+
+
+def normalize(rows):
+    rows = rows.reshape(len(rows), -1)
+    centered = rows - rows.mean(axis=1, keepdims=True)
+    return centered / np.maximum(1e-8, np.linalg.norm(centered, axis=1, keepdims=True))
+
+
+def identify(cells, bank, mode, hot):
+    names, tiles = bank
+    suffix = "_furnace_front" + ("_on" if hot else "") + MODES[mode]
+    observed = []
+    # Correlation compares the same RGB samples despite the change in brightness
+    # across the wall. Transparent Crystal pixels show the interior and backing.
+    for index, cell in enumerate(cells):
+        row, column = divmod(index, 13)
+        wanted = (TIER_NAMES[column] if row == 0 else SKINS[row]) + suffix
+        frames = tiles[names == wanted]
+        require(len(frames) > 0, ("Missing front", wanted))
+        mask = frames[0, :, :, 3] > 0
+        require(np.all((frames[:, :, :, 3] > 0) == mask), "Changing alpha masks")
+        if not mask.all():
+            behind = cell[~mask]
+            require(wanted.startswith("crystal_") and behind.mean() < 100 and behind.std() > 5,
+                    ("Expected visible shaded interior through the Crystal face", wanted))
+        scores = normalize(tiles[:, mask, :3]) @ normalize(cell[None, mask, :]).T
+        scores = scores[:, 0]
+        best = int(scores.argmax())
+        other = float(scores[names != wanted].max())
+        require(names[best] == wanted and scores[best] >= 0.90 and scores[best] - other >= 0.01,
+                ("Unexpected furnace face", index, wanted, names[best], scores[best], other))
+        observed.append(dict(tier=TIER_NAMES[column], skin=SKINS[row], texture=wanted,
+                             opaque_samples=int(mask.sum()), correlation=round(float(scores[best]), 5),
+                             closest_other=round(other, 5)))
+    return observed
+
+
+def check(root, package, upstream=None):
+    bank = textures(package, upstream)
+    frames = {}
+    first_build = None
+    for mode in MODES:
+        folder = root / mode
+        results = json.loads((folder / "results.json").read_bytes())
+        installed = results["installed"]
+        case = results["wall_" + mode]
+        require(installed["status"] == case["status"] == "passed"
+                and installed["detail"]["pack_sha256"] == DEPTHS_PACK, "Incomplete installed run")
+        build = installed["detail"]
+        require(build["extra_packages"] == dict(vastdepths=DEPTHS, foundry_depths=LINK)
+                and build["verified_files"]["ironfurnaces_foundry"] == 585
+                and len(build["libraries"]) == 4, "Missing installed pack evidence")
+        if first_build is None:
+            first_build = build
+        require(build == first_build, "Build changed between wall captures")
+        detail = case["detail"]
+        require(detail["columns"] == TIER_NAMES and detail["rows"] == SKINS
+                and detail["hot_light"] == [14] * 39 and detail["recipe"] == mode
+                and detail["output"] == ("minecraft:cooked_beef" if mode == "smoking" else "minecraft:iron_ingot")
+                and detail["saved_tick"] == 57 and detail["outputs_at_180"] == detail["outputs_at_500"] == 39,
+                ("Incomplete wall check", mode))
+        for heat in ("cold", "hot"):
+            path = folder / f"wall-{heat}.png"
+            sha = digest(path)
+            require(sha == detail["screenshots"][path.name], ("Changed capture", mode, heat))
+            cells = samples(path)
+            faces = identify(cells, bank, mode, heat == "hot")
+            frames[f"{mode}/{path.name}"] = dict(sha256=sha, faces=faces)
+    return dict(package_sha256=PACKAGE, upstream_art_compared=upstream is not None, frames=frames)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--upstream", type=Path, help="Fabric 26.3/src/main/resources")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    report = check(args.root, args.package, args.upstream)
+    with args.output.open("x", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+        f.write("\n")
+    print("Verified 234 rendered furnace faces on six game captures.")
