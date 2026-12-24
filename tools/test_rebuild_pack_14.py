@@ -71,7 +71,11 @@ class RebuildTests(unittest.TestCase):
     def test_furnace_stage_is_isolated(self):
         package = builder.package_v3.package(workspace=self.inputs)
         self.assertEqual(package.parent, self.inputs / "dist")
-        self.assertEqual(digest(package), builder.EXPECTED["ironfurnaces_foundry"])
+        from build_launcher_client import PACKAGE
+        self.assertEqual(digest(package), PACKAGE)
+        self.assertNotEqual(PACKAGE, builder.EXPECTED["ironfurnaces_foundry"])
+        with self.assertRaisesRegex(ValueError, "unchanged Foundry"):
+            self.build(native=True)
         self.assertTrue((self.inputs / ".build/migration-v3/mod/Cargo.toml").is_file())
 
 

@@ -13,6 +13,11 @@ import zipfile
 from smoke import require
 
 
+def game_for_pin(pin):
+    # The 23 December release is the first tested 26.4.1 SDK.
+    return "26.4.1" if pin == "fe2aeab55844548807f4d4569ef6d4eae54906b1" else "26.3"
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -45,7 +50,7 @@ def check_source(record, package, pin, target, version, project):
     require(metadata.get("id") == project
             and metadata.get("version") == version
             and metadata.get("native", {}).get("horizon") == pin
-            and metadata.get("native", {}).get("game") == "26.3",
+            and metadata.get("native", {}).get("game") == game_for_pin(pin),
             ("wrong package manifest", version, pin))
     mods = record.get("mods", [])
     require(isinstance(mods, list) and len(mods) == 1,

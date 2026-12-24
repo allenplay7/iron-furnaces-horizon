@@ -14,7 +14,7 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
-from check_native_build import digest
+from check_native_build import digest, game_for_pin
 from smoke import require
 
 # Horizon crates/horizon-release-sign/release-keys.txt at both tested commits.
@@ -62,7 +62,7 @@ def check(sdk, pin, exports, *, target="server"):
     executable = "horizon-client" if target == "client" else "horizon-engine"
     sums, archive_hash = signed_assets(sdk, pin, runtime)
     metadata = json.loads((sdk / "sdk.json").read_bytes())
-    require(metadata["build"]["commit"] == pin and metadata["build"]["game"] == "26.3",
+    require(metadata["build"]["commit"] == pin and metadata["build"]["game"] == game_for_pin(pin),
             "Wrong SDK build or game")
     require(exports, "Select at least one native build")
     for root in exports:

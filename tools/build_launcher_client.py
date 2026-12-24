@@ -12,13 +12,13 @@ from check_native_build import digest, verify
 from check_server_runtime import CLIENT_RUNTIME, check, release_sums
 from smoke import require
 
-PIN = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
-TAG = "nightly-2026-12-20-c666da0"
-VERSION = "0.3.5-dev.14"
-PACKAGE = "b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850"
-SDK_JSON = "a7c01405a4f46e878138704581dd6229235df8c4041050bf255c302415566d3a"
-LAUNCHER = "launcher@0.2.111"
-LAUNCHER_SHA = "87d846b80a4817e68548234d7cc1944b88fbf1fa11c7243eb2fb5b998ed39b21"
+PIN = "fe2aeab55844548807f4d4569ef6d4eae54906b1"
+TAG = "nightly-2026-12-23-fe2aeab"
+VERSION = "0.3.5-dev.15"
+PACKAGE = "1cd33ac0a8872fd64c697471338d7bfb4dc73ba941e2218c0147332a5670ef4c"
+SDK_JSON = "89d95a1d806ec4790257a606cad0665437af162654316aa41cfe7546b79d1aee"
+LAUNCHER = "launcher@0.2.117"
+LAUNCHER_SHA = "3f7082d01706bb1c05159f05c41ad088db09de3659d52215855463007294b9b4"
 SDK = "sdk-" + PIN
 ORIGIN = "https://github.com/horizon-rust/horizon/releases/download/"
 
@@ -88,7 +88,7 @@ def check_artifacts(client, package, sdk):
 
 def run(package, root, cache, tools_home, prepared_home, minecraft):
     require(package.name == f"ironfurnaces_foundry-{VERSION}.hmod" and digest(package) == PACKAGE,
-            "Expected the exact dev.14 archive")
+            "Expected the exact dev.15 archive")
     root.mkdir(parents=True, exist_ok=False)
     home = root / "launcher-home"
     (home / "versions").mkdir(parents=True)
@@ -106,8 +106,11 @@ def run(package, root, cache, tools_home, prepared_home, minecraft):
     if tools_home:
         # Use a private copy of the operator's previously prepared inputs and build tools.
         # Never copy an installed native version, its libraries or a prebuilt mod.
-        for folder in ("rust", "cargo", "native/tools", "native/source"):
+        for folder in ("rust", "cargo", "native/tools"):
             shutil.copytree(tools_home / folder, home / folder, symlinks=True)
+        cached_source = Path("native/source") / PIN
+        if (tools_home / cached_source).is_dir():
+            shutil.copytree(tools_home / cached_source, home / cached_source, symlinks=True)
         env["CARGO_NET_OFFLINE"] = "true"
     if prepared_home:
         shutil.copytree(prepared_home / "versions" / TAG / ".local", base / ".local")
@@ -115,9 +118,11 @@ def run(package, root, cache, tools_home, prepared_home, minecraft):
         subprocess.run([base / "horizon-prepare", "--root", base, "--prepare",
                         "--minecraft-dir", minecraft, "--server-jar", minecraft / "server.jar",
                         "--java-home", os.environ["JAVA_HOME"]], env=env, cwd=root, check=True)
-    resources = base / ".local/horizon-client/26.3"
+    resources = base / ".local/horizon-client/26.4.1"
     for name in ("horizon-resources.json", "facts.json", "block-tags.json", "registries.json", "commands.json"):
         require((resources / name).stat().st_size > 0, ("Missing prepared resource", name))
+    metadata = json.loads((resources / "horizon-resources.json").read_bytes())
+    require(metadata.get("minecraft") == "26.4.1", "Wrong prepared Minecraft version")
     subprocess.run([launcher, "native-build", source, "--version", TAG, "--trust-native-code"],
                    env=env, cwd=root, check=True)
     manifest, = (home / "versions").glob("native-*/native-mods.json")

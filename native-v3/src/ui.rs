@@ -86,13 +86,7 @@ pub fn layout(block: &str, data: &[i32]) -> mod_api::Screen {
     mod_api::Screen {
         width: if heater { 176.0 } else { 276.0 },
         height: if heater { 166.0 } else { 184.0 },
-        slots: slots
-            .into_iter()
-            .map(|slot| slot.map(|position| mod_api::ScreenSlot {
-                position,
-                no_item_icon: None,
-            }))
-            .collect(),
+        slots,
         inventory_y: 84.0,
         inventory_x: 8.0,
         own_labels: true,

@@ -7,7 +7,7 @@ from zipfile import ZipFile
 import package_v3
 from stage_verified_candidate import PIN, compare_sources, direct_result, stage
 
-LOG = f"""SDK c666da0 (build {PIN}) in ./.horizon/sdk
+LOG = f"""SDK {PIN[:7]} (build {PIN}) in ./.horizon/sdk
 Built ./target/horizon-mod/ironfurnaces_foundry.hmod
 Nightly compatibility: exact-build-only ([[native.mixin]]). Pinned to Nightly build {PIN}. Rebuild for each Nightly.
 error: ironfurnaces_foundry: uses game-modifying native features ([[native.mixin]]) which are not yet supported by direct `cargo horizon-mod build`

@@ -187,17 +187,15 @@ fn upgrade_inventory_roundtrip_preserves_slots_and_components() {
 }
 
 #[test]
-fn typed_screen_slots_preserve_coordinates_and_hidden_slots() {
+fn screen_slots_preserve_coordinates_and_hidden_slots() {
     let ordinary = crate::ui::layout("ironfurnaces:iron_furnace", &[]);
     for (index, position) in [(0, [56.0, 17.0]), (1, [56.0, 53.0]), (2, [116.0, 35.0])] {
         let slot = ordinary.slots[index].as_ref().expect("visible ordinary slot");
-        assert_eq!(slot.position, position);
-        assert!(slot.no_item_icon.is_none());
+        assert_eq!(*slot, position);
     }
     assert!(ordinary.slots[3..].iter().all(Option::is_none));
     let heater = crate::ui::layout("ironfurnaces:heater", &[]);
     assert_eq!(heater.slots.len(), 1);
     let slot = heater.slots[0].as_ref().expect("visible heater slot");
-    assert_eq!(slot.position, [80.0, 37.0]);
-    assert!(slot.no_item_icon.is_none());
+    assert_eq!(*slot, [80.0, 37.0]);
 }

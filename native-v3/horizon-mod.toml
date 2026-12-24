@@ -1,7 +1,7 @@
 id = "ironfurnaces_foundry"
 namespaces = ["ironfurnaces"]
 name = "Iron Furnaces: Foundry Edition"
-version = "0.3.5-dev.14"
+version = "0.3.5-dev.15"
 description = "Unofficial Rust port of Astryxion's Iron Furnaces: upgraded furnaces, electric factories, generators and wireless heating."
 authors = ["allenplay7"]
 api = "0.2"
@@ -12,8 +12,8 @@ capabilities = ["registries"]
 ironfurnaces = { version = "*", reason = "Install only one Iron Furnaces port. Both use the ironfurnaces namespace. Back up your world before switching." }
 
 [native]
-game = "26.3"
-horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+game = "26.4.1"
+horizon = "fe2aeab55844548807f4d4569ef6d4eae54906b1"
 mixins = "4b21053b491513f3991272cca1898e39889de06c"
 
 # Compatibility hooks for dynamic menu layout; the typed API's Screen event has no data slots.
@@ -26,7 +26,7 @@ bindings = [
  { name = "screen", ty = "&mut OpenNativeScreen", value = "&mut *self" },
  { name = "window", ty = "i32", value = "window" },
  { name = "id", ty = "i16", value = "id" },
- { name = "value", ty = "i16", value = "value" },
+ { name = "value", ty = "i32", value = "value" },
 ]
 [[native.mixin]]
 id = "hidden-slots"

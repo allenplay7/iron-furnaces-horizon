@@ -46,8 +46,8 @@ def main():
     args = parser.parse_args()
     pins = json.loads(args.lock.read_text())["minecraft"]
     version = pins["version"]
-    if version != "26.3":
-        raise ValueError(f"Expected Minecraft 26.3, got {version}")
+    if version not in ("26.3", "26.4.1"):
+        raise ValueError(f"Expected Minecraft 26.3 or 26.4.1, got {version}")
     root = args.destination
     root.mkdir(parents=True, exist_ok=False)
     target = root / "versions" / version

@@ -16,13 +16,13 @@ class NativeBuildTest(unittest.TestCase):
         self.package = self.root / "sample.hmod"
         self.write_fixture("ironfurnaces_foundry")
 
-    def write_fixture(self, project):
+    def write_fixture(self, project, pin="testpin", game="26.3"):
         with ZipFile(self.package, "w") as archive:
             archive.writestr("horizon-mod.toml", f'id="{project}"\nversion="1.0.0"\n'
-                             '[native]\nhorizon="testpin"\ngame="26.3"\n')
+                             f'[native]\nhorizon="{pin}"\ngame="{game}"\n')
             archive.writestr("src/lib.rs", "// fixture")
         manifest, source = package_source_digest(self.package)
-        self.record = dict(horizon="testpin", target="server", libraries=[], mods=[
+        self.record = dict(horizon=pin, target="server", libraries=[], mods=[
             dict(id=manifest["id"], version="1.0.0", sha256=source)])
         for kind, name in (("mod", manifest["id"]), ("patch", "horizon_patch")):
             path = self.root / (name + ".so")
@@ -54,6 +54,21 @@ class NativeBuildTest(unittest.TestCase):
             archive.writestr("src/ui.rs", "// changed")
         with self.assertRaisesRegex(AssertionError, "does not match"):
             self.check()
+
+    def test_game_must_match_sdk(self):
+        for pin, game, wrong in (
+            ("fe2aeab55844548807f4d4569ef6d4eae54906b1", "26.4.1", "26.3"),
+            ("c666da0ce8ba97d5542e9d321d40f9df10455e29", "26.3", "26.4.1"),
+        ):
+            for version in (game, wrong):
+                with self.subTest(pin=pin, version=version):
+                    self.write_fixture("ironfurnaces_foundry", pin, version)
+                    (self.root / "native-mods.json").write_text(json.dumps(self.record))
+                    if version == game:
+                        verify(self.root, self.package, pin, "server", "1.0.0")
+                    else:
+                        with self.assertRaisesRegex(AssertionError, "wrong package manifest"):
+                            verify(self.root, self.package, pin, "server", "1.0.0")
 
     def test_wrong_target(self):
         self.record["target"] = "client"

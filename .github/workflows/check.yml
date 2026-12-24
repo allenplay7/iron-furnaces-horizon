@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: horizon-rust/horizon
-          ref: c666da0ce8ba97d5542e9d321d40f9df10455e29
+          ref: fe2aeab55844548807f4d4569ef6d4eae54906b1
           path: .build/horizon
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
       - name: Verify the exact official SDK index before compilation
         run: |
           set -euo pipefail
-          sdk_tag=sdk-c666da0ce8ba97d5542e9d321d40f9df10455e29
+          sdk_tag=sdk-fe2aeab55844548807f4d4569ef6d4eae54906b1
           mkdir -p "$RUNNER_TEMP/foundry-sdk-index"
           cd "$RUNNER_TEMP/foundry-sdk-index"
           for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
@@ -49,7 +49,7 @@ jobs:
           done < SHA256SUMS.sig
           test "$verified" = true
           expected=$(awk '$2 == "sdk.json" {print $1}' SHA256SUMS)
-          test "$expected" = a7c01405a4f46e878138704581dd6229235df8c4041050bf255c302415566d3a
+          test "$expected" = 89d95a1d806ec4790257a606cad0665437af162654316aa41cfe7546b79d1aee
           printf '%s  %s\n' "$expected" sdk.json | sha256sum -c -
           python3 - <<'PY'
           import json, pathlib, os, tomllib
@@ -67,6 +67,7 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools env -u HORIZON_PIN python3 -c 'from test_dedicated import PIN; assert PIN == "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"'
           PYTHONPATH=tools HORIZON_PIN=c666da0ce8ba97d5542e9d321d40f9df10455e29 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "c666da0ce8ba97d5542e9d321d40f9df10455e29"'
+          PYTHONPATH=tools HORIZON_PIN=fe2aeab55844548807f4d4569ef6d4eae54906b1 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "fe2aeab55844548807f4d4569ef6d4eae54906b1"'
           if PYTHONPATH=tools HORIZON_PIN=invalid python3 -c 'import test_dedicated'; then
             echo 'Unexpected acceptance of unsupported SDK pin' >&2
             exit 1
@@ -129,7 +130,11 @@ jobs:
       - name: Rebuild the three pack 14 native archives and test the sidebar
         run: |
           set -euo pipefail
-          python3 tools/rebuild_pack_14.py --native-only --ae2 .build/ae2-pinned \
+          # The old pack is pinned to Minecraft 26.3. Reproduce it from its own source.
+          mkdir -p .build/dev14-source
+          git archive 6e7d4bf4decb0481e8eb0ba41997f442e1c061b5 -- tools native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev14-source
+          python3 .build/dev14-source/tools/package_v3.py
+          python3 .build/dev14-source/tools/rebuild_pack_14.py --native-only --ae2 .build/ae2-pinned \
             --jei .build/jei --output .build/pack-14
           (cd .build/pack-14 && sha256sum -c SHA256SUMS.txt)
           python3 tools/test_page_layout.py .build/pack-14/jei_hzn-0.10.12+foundry.11.2.hmod
@@ -222,7 +227,7 @@ jobs:
           python3 .build/dev13-source/tools/package_v3.py
           names=.build/dev13-source/dist/ironfurnaces_foundry-0.3.5-dev.13.hmod
           python3 tools/check_ui_delta.py --names "$swaps" "$names"
-          python3 tools/check_ui_delta.py --reopen "$names" dist/ironfurnaces_foundry-0.3.5-dev.14.hmod
+          python3 tools/check_ui_delta.py --reopen "$names" .build/dev14-source/dist/ironfurnaces_foundry-0.3.5-dev.14.hmod
           python3 tools/stage_legacy_bridge.py "$prior" .build/legacy-bridge
           echo '08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017  .build/legacy-bridge/legacy-bridge.hmod' | sha256sum -c -
       - name: Verify packaged registry dependency graph against the pinned Horizon source
@@ -239,15 +244,16 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.14.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.15.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
-        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev c666da0ce8ba97d5542e9d321d40f9df10455e29 cargo-horizon-mod
-      - name: Check every native package in the pack 14 build
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev fe2aeab55844548807f4d4569ef6d4eae54906b1 cargo-horizon-mod
+      - name: Check the standalone package and each historical pack 14 archive
         run: |
           set -euo pipefail
-          cmp dist/ironfurnaces_foundry-0.3.5-dev.14.hmod .build/pack-14/ironfurnaces_foundry-0.3.5-dev.14.hmod
+          cargo horizon-mod check dist/ironfurnaces_foundry-0.3.5-dev.15.hmod
+          cmp .build/dev14-source/dist/ironfurnaces_foundry-0.3.5-dev.14.hmod .build/pack-14/ironfurnaces_foundry-0.3.5-dev.14.hmod
           for file in .build/pack-14/*.hmod; do
             cargo horizon-mod check "$file"
           done
@@ -287,7 +293,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.5-dev.14.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.15.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -305,9 +311,9 @@ jobs:
         run: cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod "$RUNNER_TEMP/sdk-source.hmod"
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.5-dev.14.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.15.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.14.hmod.sha256
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.15.hmod.sha256
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -320,20 +326,20 @@ jobs:
         run: python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$RUNNER_TEMP/foundry-minecraft"
       - name: Compile the exact package and mixins with the signed launcher
         run: |
-          python3 tools/build_launcher_client.py dist/ironfurnaces_foundry-0.3.5-dev.14.hmod \
+          python3 tools/build_launcher_client.py dist/ironfurnaces_foundry-0.3.5-dev.15.hmod \
             "$RUNNER_TEMP/foundry-client" --trust-native-code --minecraft "$RUNNER_TEMP/foundry-minecraft"
       - name: Require the native libraries and signed runtime before staging
         env:
           DIRECT_STATUS: ${{ steps.direct_native.outputs.status }}
         run: |
           set -euo pipefail
-          python3 tools/stage_verified_candidate.py dist/ironfurnaces_foundry-0.3.5-dev.14.hmod \
+          python3 tools/stage_verified_candidate.py dist/ironfurnaces_foundry-0.3.5-dev.15.hmod \
             "$RUNNER_TEMP/sdk-source.hmod" "$RUNNER_TEMP/foundry-client" release-candidate \
             "$DIRECT_STATUS" "$RUNNER_TEMP/foundry-direct-build.log"
           (cd release-candidate && sha256sum -c SHA256SUMS)
       - name: Save the launcher-compiled source package for separate gameplay tests
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.14-nightly-candidate
+          name: iron-furnaces-foundry-0.3.5-dev.15-nightly-candidate
           path: release-candidate/
           if-no-files-found: error

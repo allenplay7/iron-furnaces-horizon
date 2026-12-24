@@ -1,9 +1,9 @@
-# Registry dependency closure pinned to Horizon c666da0ce8ba97d5542e9d321d40f9df10455e29.
+# Registry dependency closure pinned to Horizon fe2aeab55844548807f4d4569ef6d4eae54906b1.
 version = 4
 
 [[package]]
 name = "iron-furnaces-horizon"
-version = "0.3.5-dev.14"
+version = "0.3.5-dev.15"
 dependencies = ["serde_json"]
 
 [[package]]
