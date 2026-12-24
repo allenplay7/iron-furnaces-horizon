@@ -2,6 +2,8 @@
 
 The tested standalone target is Minecraft Java 26.4.1, Horizon Nightly `nightly-2026-12-23-fe2aeab` and the Windows x64 launcher 0.2.117. The Windows SDK has distinct server slices for the API, engine and runtime. They are signed under `sdk-fe2aeab55844548807f4d4569ef6d4eae54906b1`. Native Foundry code is unsigned and runs with local permissions. Review the source first. Keep old instances and saves intact.
 
+For a seven-mod game, [build the pack 15.1 dedicated server](FOUNDRY-DEPTHS-SERVER15.md) and use the same pack on each client. The guide includes two-player tests for AE2 withdrawals, spectator access and Rainbow ownership.
+
 ## Build and verify
 
 Use a separate launcher installation with the matching Nightly and prepared game resources. Use short local paths with enough space for compiler and server copies. The commands below use PowerShell 7.3+, Python 3.11+ and a new output path. They start in the extracted source. Set `$launcher` to the official Windows x64 executable and `$downloads` to the directory containing the dev.15 mod. Set `$server` to a new folder. The launcher may need to fetch build inputs on its first use.

@@ -6,6 +6,8 @@ See [Survival and machine checks](FOUNDRY-SURVIVAL15.md) for the additional pack
 
 For standalone dev.15 use the [Windows dedicated server guide](FOUNDRY-SERVER15.md). Both clients and the server need the same mod set. Keep pack 15.1 in its own instance.
 
+For a seven-mod game, [build the pack 15.1 dedicated server](FOUNDRY-DEPTHS-SERVER15.md) and use the same pack on each client. The guide includes two-player tests for AE2 withdrawals, spectator access and Rainbow ownership.
+
 ## Guide correction 15.1
 
 The original seven-mod guide used the active localized upgrade names at the top of each page, then referred to the default Java furnace names in the instructions. The two sets of names can describe the same ID. The corrected JEI preview resolves the three optional furnace names through the same catalog as the title. The other six archives are unchanged, including the furnace itself. It still uses the default names if a catalog entry is missing.

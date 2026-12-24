@@ -96,6 +96,9 @@ jobs:
           python3 tools/test_windows_gameplay.py --help > /dev/null
           python3 tools/test_windows_runtime.py
           python3 tools/test_windows_server15.py
+          python3 tools/test_windows_depths15.py
+          python3 tools/check_depths_server15_results.py --help > /dev/null
+          python3 tools/test_depths_server15_results.py --help > /dev/null
           python3 tools/check_dedicated15_results.py --help > /dev/null
           python3 -m py_compile tools/test_dedicated15_results.py
           python3 -m py_compile tools/check_pack14_build.py tools/check_pack14_results.py tools/test_pack14_results.py
