@@ -19,3 +19,10 @@ SOURCES = {
     "ae2_horizon": (NAMES["ae2_horizon"], "e0b1607e756d2c2bcf4cb969afb7fb87f585faa440461cd57b9defd82f5f1c73"),
     "jei_hzn": (NAMES["jei_hzn"], "6d86d004d2ba2a39fd1d1b2dab4f2da744b58818d2ba3222fa517fab5eae07c9"),
 }
+
+# Only JEI changes in the seven-mod guide correction.
+GUIDE_VERSION = NAMES["jei_hzn"] + ".1"
+GUIDE_PACK = "8dddc42c7b3a2c683d5517a22e5bf61dde86dcf93d6548a48167dfa7582c65d2"
+GUIDE_JEI = "2b70a66cd8fa68cb8b7a37cf032bf00fa4147b71f246a2fc6cbf1bca0e2eb903"
+GUIDE_TRIO = dict(SOURCES, jei_hzn=(GUIDE_VERSION,
+                  "47e4f666e583e7eb7ed75ecf23e04143cb1cdd3503f453b62ddd11cb70553112"))

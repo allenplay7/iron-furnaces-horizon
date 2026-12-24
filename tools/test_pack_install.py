@@ -10,7 +10,7 @@ from check_native_build import digest
 from test_transfer_notice import check
 
 
-def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, depths=None, pack15=None):
+def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, depths=None, pack15=None, correction=None):
     check(previous, current)
     if pages:
         from test_page_package import check_pages
@@ -132,6 +132,17 @@ def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, d
                     exercise(folder, "Extra", build="15")
                 furnace.write_bytes(b"changed")
                 exercise(folder, "Different SHA-256", build=label)
+        if correction:
+            from trio15_pins import GUIDE_PACK
+            assert digest(correction) == GUIDE_PACK
+            folder = root / "guide [test]"
+            with ZipFile(correction) as z:
+                z.extractall(folder)
+            exercise(folder, build="15.1Depths")
+            exercise(folder, "Missing", "Extra", build="15Depths")
+            viewer, = (folder / "horizon-native-mods").glob("jei*.hmod")
+            viewer.write_bytes(b"wrong viewer")
+            exercise(folder, "Different SHA-256", build="15.1Depths")
         exercise(first, "Missing", "Extra")
         native = "horizon-native-mods"
         furnace, = (second / native).glob("iron*.hmod")
@@ -148,7 +159,7 @@ def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, d
         exercise(second, "Different SHA-256", build="11.1")
         (second / "horizon-mods/vastores.hmod").rename(second / native / "vastores.hmod")
         exercise(second, "Different SHA-256", "Missing", "Extra", build="11.1")
-        print(f"All {(11 if pages else 8) + (5 if swaps else 0) + (5 if names else 0) + (5 if reopen else 0) + (5 if depths else 0) + (12 if pack15 else 0)} install checks passed without modifying the fixtures.")
+        print(f"All {(11 if pages else 8) + (5 if swaps else 0) + (5 if names else 0) + (5 if reopen else 0) + (5 if depths else 0) + (12 if pack15 else 0) + (3 if correction else 0)} install checks passed without modifying the fixtures.")
 
 
 if __name__ == "__main__":
@@ -161,5 +172,6 @@ if __name__ == "__main__":
     parser.add_argument("--reopen", type=Path)
     parser.add_argument("--depths", type=Path)
     parser.add_argument("--pack15", type=Path, help="directory with all three pack 15 ZIPs")
+    parser.add_argument("--correction", type=Path, help="seven-mod 15.1 ZIP")
     args = parser.parse_args()
-    verify(args.previous, args.current, args.pages, args.swaps, args.names, args.reopen, args.depths, args.pack15)
+    verify(args.previous, args.current, args.pages, args.swaps, args.names, args.reopen, args.depths, args.pack15, args.correction)

@@ -8,7 +8,7 @@ from check_native_build import digest
 from check_windows_pack import check, DEPTHS_PACK, PACKAGE
 from smoke import CASES, main, require
 from test_combined_partners import combined, REOPEN, TRIO15, prepare, validate
-from trio15_pins import ZIP_DIGESTS
+from trio15_pins import ZIP_DIGESTS, GUIDE_PACK, GUIDE_TRIO
 from test_pack_hints import checked
 from test_furnace_wall import wall
 from test_inventory_sync import repeated_extraction
@@ -25,15 +25,15 @@ def setup(s):
     if any(name in separate for name in s.args.only.split(",")):
         require(s.args.only in separate, "Use a fresh run for each partner case")
     archive = s.args.installed_pack
-    require(digest(archive) in (PACKAGE, DEPTHS_PACK, ZIP_DIGESTS[5], ZIP_DIGESTS[7]),
+    require(digest(archive) in (PACKAGE, DEPTHS_PACK, ZIP_DIGESTS[5], ZIP_DIGESTS[7], GUIDE_PACK),
             "Expected a verified five- or seven-mod pack 14 or 15 ZIP")
     receipt = check(s.args.game.parent, archive)
-    require(s.args.game.name == "horizon-client.exe" and validate(s) in (REOPEN, TRIO15),
+    require(s.args.game.name == "horizon-client.exe" and validate(s) in (REOPEN, TRIO15, GUIDE_TRIO),
             "Use the matching installed client")
     if s.args.only in DEPTHS_CASES:
-        require(receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7]), "Use the seven-mod pack")
+        require(receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7], GUIDE_PACK), "Use the seven-mod pack")
     prepare(s)
-    if receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7]):
+    if receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7], GUIDE_PACK):
         from hosted_depths import install
         from package_depths import ARCHIVE
         from package_depths_pack import PROVIDER

@@ -7,7 +7,8 @@ from zipfile import ZipFile
 from build_trio15 import verify_archives, build
 from package_pack15 import inputs, check
 from test_jei_handbook import paired_sources, PIN as OLD, REOPEN
-from trio15_pins import PIN, SOURCES
+from trio15_pins import PIN, SOURCES, GUIDE_TRIO, GUIDE_PACK
+from package_guide15 import corrected_inputs, OLD as OLD_JEI, NEW, build as fix_guide, NAME
 
 
 def manifest(sources=SOURCES, pin=PIN):
@@ -22,12 +23,32 @@ class PackTests(unittest.TestCase):
         self.root = Path(scratch.name)
 
     def test_pins_and_versions(self):
-        for pair, pin in ((SOURCES, PIN), (REOPEN, OLD)):
+        for pair, pin in ((SOURCES, PIN), (GUIDE_TRIO, PIN), (REOPEN, OLD)):
             self.assertEqual(paired_sources(manifest(pair, pin), allow_timing=True), pair)
             for other in (PIN, OLD):
                 if other != pin:
                     with self.assertRaises(AssertionError):
                         paired_sources(manifest(pair, other), allow_timing=True)
+
+    def test_guide_correction(self):
+        self.assertEqual(inputs(7).items() - corrected_inputs().items(), {(OLD_JEI, inputs(7)[OLD_JEI])})
+        self.assertEqual(set(corrected_inputs()) - set(inputs(7)), {NEW})
+        self.assertEqual(len(corrected_inputs()), 7)
+        self.assertEqual(set(GUIDE_TRIO.items()) - set(SOURCES.items()), {("jei_hzn", GUIDE_TRIO["jei_hzn"])})
+        self.assertEqual(len(GUIDE_PACK), 64)
+
+    def test_guide_requires_exact_source(self):
+        mixed = dict(SOURCES, jei_hzn=(GUIDE_TRIO["jei_hzn"][0], SOURCES["jei_hzn"][1]))
+        with self.assertRaises(AssertionError):
+            paired_sources(manifest(mixed), allow_timing=True)
+
+    def test_guide_rejects_changed_base(self):
+        from package_pack15 import PACKS
+        with ZipFile(self.root / PACKS[7], "w") as z:
+            z.writestr(OLD_JEI, b"changed")
+        with self.assertRaises((AssertionError, KeyError)):
+            fix_guide(self.root, self.root)
+        self.assertFalse((self.root / NAME).exists())
 
     def test_wrong_or_extra_mod(self):
         for case in ("duplicate", "replaced", "omitted", "server"):

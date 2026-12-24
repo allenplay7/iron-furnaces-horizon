@@ -54,7 +54,7 @@ def run(args):
                 "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
     if args.jei_world_fuels:
-        from trio15_pins import SOURCES as TRIO15
+        from trio15_pins import SOURCES as TRIO15, GUIDE_TRIO
         from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, STOCK, paired_sources
         from test_jei_custom_fuels import hosted, write_pack
         record = json.loads(args.client.with_name("native-mods.json").read_bytes())
@@ -670,7 +670,7 @@ def run(args):
                 result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
                 if args.depths:
                     from hosted_depths import install as install_depths
-                    require(pair in (REOPEN, TRIO15), "The optional recipes require pack 14 or 15")
+                    require(pair in (REOPEN, TRIO15, GUIDE_TRIO), "The optional recipes require pack 14 or 15")
                     result["extra_packages"] = install_depths(
                         args.depths, fixture.world, actor.directory, peer.directory)
                 if args.wsl_distro:
@@ -710,10 +710,10 @@ def run(args):
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
-        if args.stack_partners and pair in (NAMES, REOPEN, TRIO15):
+        if args.stack_partners and pair in (NAMES, REOPEN, TRIO15, GUIDE_TRIO):
             result["named_frames"] = named_menu(fixture, actor, peer)
             mark("two_open_named_furnace_menus")
-            if pair in (REOPEN, TRIO15):
+            if pair in (REOPEN, TRIO15, GUIDE_TRIO):
                 result["shared_page"] = shared_page(fixture, actor, peer, eventually)
                 mark("shared_tab_retained_then_reset_both_orders")
                 if args.depths:
@@ -769,7 +769,7 @@ def run(args):
             mark("both_clients_online_after_reload_and_inventories_intact")
             if args.stack_partners:
                 result["silver"] = race(fixture, actor, peer, mark, eventually)
-                if pair in (STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, TRIO15):
+                if pair in (STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, TRIO15, GUIDE_TRIO):
                     for attempt in result["silver"]["attempts"]:
                         require(attempt["initial_client_counts"] in ([0, 0], attempt["server_counts"]),
                                 ("Premature client inventory change", attempt))

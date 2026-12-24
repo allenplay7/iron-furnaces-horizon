@@ -46,11 +46,11 @@ def run(args):
     if pack15:
         from check_windows_pack import check as installed_check, DEPTHS_PACK
         from hosted_depths import install
-        from trio15_pins import SOURCES, ZIP_DIGESTS
-        old, new = REOPEN, SOURCES
+        from trio15_pins import SOURCES, ZIP_DIGESTS, GUIDE_PACK, GUIDE_TRIO
+        old, new = REOPEN, GUIDE_TRIO if digest(pack15) == GUIDE_PACK else SOURCES
         require(args.old_resources and args.pack14, "Both original resources and pack 14 are required")
         require(not root.is_relative_to(args.old_resources), "Keep old resources separate")
-        require(digest(args.pack14) == DEPTHS_PACK and digest(pack15) == ZIP_DIGESTS[7],
+        require(digest(args.pack14) == DEPTHS_PACK and digest(pack15) in (ZIP_DIGESTS[7], GUIDE_PACK),
                 "Expected the seven-mod packs for 14 and 15")
         for game, source, package, res, version in (
                 (args.old_client, old, args.pack14, args.old_resources, "26.3"),

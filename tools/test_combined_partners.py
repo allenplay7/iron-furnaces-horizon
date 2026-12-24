@@ -10,10 +10,10 @@ from test_ae2_processing_return import check_wasm_log
 from test_jei_handbook import DISPLAY, PIN, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, STOCK, TIMING, paired_sources, prepare as options
 from test_jei_packaged_transfer import TRANSFER_COUNT, transfer
 from test_registry_partners import PARTNERS
-from trio15_pins import SOURCES as TRIO15, PIN as PIN15
+from trio15_pins import SOURCES as TRIO15, PIN as PIN15, GUIDE_TRIO
 
 
-NATIVE_TRIOS = (TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, TRIO15)
+NATIVE_TRIOS = (TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, TRIO15, GUIDE_TRIO)
 
 
 def partners(sources):
@@ -186,7 +186,7 @@ def combined(s):
     s.stop()
     check_modules()
     require(len(set(frames.values())) == len(frames), frames)
-    return dict(sdk=PIN15 if sources == TRIO15 else PIN, sources=sources, extra_transfers=extra, partners=packs, checks=checks,
+    return dict(sdk=PIN15 if sources in (TRIO15, GUIDE_TRIO) else PIN, sources=sources, extra_transfers=extra, partners=packs, checks=checks,
                 iron=baseline, frames=frames, paid_ticks=paid, screenshot_review_required=True)
 
 

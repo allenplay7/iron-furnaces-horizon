@@ -129,10 +129,12 @@ def check(root, package, upstream=None, *, standalone=False, pack15=False):
             build = installed["detail"]
             pack_hash = DEPTHS_PACK
             if pack15:
-                from trio15_pins import SOURCES, ZIP_DIGESTS
-                pack_hash = ZIP_DIGESTS[7]
+                from trio15_pins import SOURCES, ZIP_DIGESTS, GUIDE_PACK, GUIDE_TRIO
+                corrected = build["pack_sha256"] == GUIDE_PACK
+                pack_hash = GUIDE_PACK if corrected else ZIP_DIGESTS[7]
+                sources = GUIDE_TRIO if corrected else SOURCES
                 require(set(results) == {"installed", "wall_" + mode}
-                        and build["native_sources"] == {k: list(v) for k, v in SOURCES.items()}
+                        and build["native_sources"] == {k: list(v) for k, v in sources.items()}
                         and build["verified_files"] == {"ae2_horizon": 1494, "ironfurnaces_foundry": 585,
                                                         "jei_hzn": 121},
                         "Incomplete installed Windows pack 15")
