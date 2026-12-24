@@ -7,21 +7,28 @@ from check_native_build import digest
 from check_ui_delta import REOPEN as FURNACE
 from package_depths import ARCHIVE, DEPTHS, METALS, TIERS, definitions
 from smoke import CASES, main, require
-from test_combined_partners import REOPEN, prepare, validate
+from test_combined_partners import REOPEN, TRIO15, prepare, validate
+from trio15_pins import PACKAGE as FURNACE15
 from test_crafting_table import ingredients
 from test_pack_hints import checked
 
 from package_depths_pack import LINK
 
 
+INVENTORY = ("stock", "foundry", "recipe_award", "factory_awards", "automation_awards")
+WALLS = ("wall_smelting", "wall_blasting", "wall_smoking")
+
+
 def setup(s):
     prepare(s)
-    require(validate(s) == REOPEN, "Expected pack 14")
-    require(s.args.only in ("depths", "control", "mining", "terrain"), "Run each case in a separate new world")
+    trio = validate(s)
+    require(trio in (REOPEN, TRIO15), "Expected pack 14 or 15")
+    require(s.args.only in ("depths", "control", "mining", "terrain", *WALLS, *INVENTORY), "Run each case in a separate new world")
     root = s.args.content
     provider = root / "vastdepths-0.4.2.hmod"
-    furnace = root / "ironfurnaces_foundry-0.3.5-dev.14.hmod"
-    require(digest(furnace) == FURNACE, "Unexpected furnace archive")
+    version = trio["ironfurnaces_foundry"][0]
+    furnace = root / f"ironfurnaces_foundry-{version}.hmod"
+    require(digest(furnace) == (FURNACE15 if trio == TRIO15 else FURNACE), "Unexpected furnace archive")
     s.recipes = definitions(provider)
     s.args.content = s.run / "foundry"
     with ZipFile(furnace) as z:
@@ -208,8 +215,29 @@ def mining(s):
     return dict(packages=s.receipt, frames=frames, checks=checks, sources=validate(s))
 
 
+def pack_gameplay(s):
+    from test_furnace_wall import wall
+    from test_inventory_sync import repeated_extraction
+    from test_recipe_awards import award, automation_awards, factory_awards
+    from test_combined_partners import partners
+    sources = validate(s)
+    require(sources == TRIO15, "Expected the 26.4.1 native trio")
+    key = s.args.only
+    if key in WALLS:
+        details = wall(s, mode=key.removeprefix("wall_"), straight=True)
+    elif key in ("stock", "foundry"):
+        details = repeated_extraction(s, key == "stock")
+    else:
+        details = {"recipe_award": award, "automation_awards": automation_awards,
+                   "factory_awards": factory_awards}[key](s)
+    details.update(sources=sources, packages=s.receipt, partners=partners(sources))
+    return details
+
+
 if __name__ == "__main__":
     CASES.clear()
     CASES["depths"] = CASES["control"] = lambda s: checked(s, exercise)
     CASES["mining"] = lambda s: checked(s, mining)
+    for key in (*WALLS, *INVENTORY):
+        CASES[key] = lambda s: checked(s, pack_gameplay)
     main(setup, partner=True)

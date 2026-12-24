@@ -94,8 +94,9 @@ def identify(cells, bank, mode, hot):
     return observed
 
 
-def check(root, package, upstream=None, *, standalone=False):
-    if standalone:
+def check(root, package, upstream=None, *, standalone=False, pack15=False):
+    require(not (standalone and pack15), "Choose one wall profile")
+    if standalone or pack15:
         from build_launcher_client import PACKAGE as expected
     else:
         expected = PACKAGE
@@ -107,7 +108,17 @@ def check(root, package, upstream=None, *, standalone=False):
         results = json.loads((folder / "results.json").read_bytes())
         case = results["wall_" + mode]
         require(case["status"] == "passed", ("Failed wall", mode))
-        if standalone:
+        if pack15:
+            from test_combined_partners import partners
+            from trio15_pins import SOURCES
+            data = case["detail"]
+            require(set(results) == {"wall_" + mode}
+                    and data["sources"] == {k: list(v) for k, v in SOURCES.items()}
+                    and data["partners"] == [list(p) for p in partners(SOURCES)]
+                    and data["packages"] == dict(vastdepths=DEPTHS, foundry_depths=LINK),
+                    "Incomplete pack 15 run")
+        elif standalone:
+            require("sources" not in case["detail"], "Use --pack15 for seven mods")
             require(set(results) == {"wall_" + mode}, "Use one standalone world per mode")
         else:
             installed = results["installed"]
@@ -144,8 +155,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--standalone", action="store_true",
                         help="Compare standalone dev.15 captures. Does not validate an installed pack.")
+    parser.add_argument("--pack15", action="store_true", help="Check all seven pack 15 mods")
     args = parser.parse_args()
-    report = check(args.root, args.package, args.upstream, standalone=args.standalone)
+    report = check(args.root, args.package, args.upstream, standalone=args.standalone, pack15=args.pack15)
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
         f.write("\n")

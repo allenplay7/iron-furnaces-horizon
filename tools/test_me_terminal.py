@@ -43,7 +43,16 @@ def finish(server, client, peer, wasm_clients, result):
 def run(args):
     timing_package = getattr(args, "ae2_timing_package", None)
     stock_package = getattr(args, "stock_package", None)
-    if stock_package:
+    trio15 = getattr(args, "trio15_native", None)
+    if trio15:
+        from build_trio15 import check_build, VERSION, PIN as TRIO_PIN
+        require(PIN == TRIO_PIN, "Select the dev.15 SDK")
+        foundry_archive = trio15 / f"ironfurnaces_foundry-{VERSION}.hmod"
+        for target, engine in (("client", args.client), ("server", args.engine)):
+            hashes, trio = check_build(trio15, engine, foundry_archive, target)
+        package_hash = hashes["ae2_horizon"]
+        args.native_pair = True
+    elif stock_package:
         from package_stock_terminal import STOCK_ARCHIVE
         from package_ae2_timing import verify_libraries
         from test_jei_handbook import STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, paired_sources
@@ -73,7 +82,7 @@ def run(args):
     if args.encode_pattern and not paired:
         raise ValueError("Pattern encoding requires a paired preview.8 fixture")
     partner = None
-    if stock_package:
+    if stock_package or trio15:
         archive_sha = package_hash
         foundry = trio["ironfurnaces_foundry"][1]
         partner = trio["ae2_horizon"][1]
@@ -115,10 +124,12 @@ def run(args):
     result = dict(sdk=PIN, client_sha256=sha256(args.client), server_sha256=sha256(args.engine),
                   foundry_source_sha256=foundry, ae2_sha256=archive_sha,
                   ae2_native_source_sha256=partner, checks=[], status="incomplete")
+    if trio15:
+        result.update(package_hashes=hashes, offline_loopback=True)
     mark = result["checks"].append
 
     def capture(client, name):
-        if not (timing_package or stock_package):
+        if not (timing_package or stock_package or trio15):
             return
         # The initial offline-server chat warning fades after joining.
         time.sleep(5)
@@ -137,7 +148,7 @@ def run(args):
 
     def connect(c):
         install(c.directory)
-        if timing_package or stock_package:
+        if timing_package or stock_package or trio15:
             # Keep test commands and first-run tutorial toasts off the artifact.
             (c.directory / "options.txt").write_text(
                 "tutorialStep:none\nchatVisibility:2\nguiScale:2\n", encoding="ascii")
@@ -167,7 +178,8 @@ def run(args):
         data = next(line for line in lines if "has the following block data:" in line)
         if present:
             require('a: [L; 1L]' in data and 'k: ["minecraft:iron_ingot|0|0|"]' in data, data)
-            s.condition(f'unless data entity {owner} Inventory[{{id:"minecraft:iron_ingot"}}]')
+            if owner is not None:
+                s.condition(f'unless data entity {owner} Inventory[{{id:"minecraft:iron_ingot"}}]')
         else:
             require("minecraft:iron_ingot" not in data, data)
             s.condition(f'if data entity {owner} Inventory[{{id:"minecraft:iron_ingot",count:1}}]')
@@ -179,6 +191,24 @@ def run(args):
                 return
             time.sleep(.2)
         raise AssertionError(inventory)
+
+    def terminal_stock(client, visible):
+        # The block flag alone cannot establish storage access. Read the actual
+        # view sent to the player and independently check the drive and inventory.
+        for _ in range(40):
+            menu = client.ctl("menu")
+            slots = {entry["slot"]: entry.get("stack") for entry in menu["slots"]}
+            # The controller reports occupied slots only. An empty list is
+            # valid only in a live container with nothing on the cursor.
+            row = slots.get(300)
+            if client.ctl("screen")["screen"] == "container" and menu["carried"] is None:
+                if not visible and not slots:
+                    return
+                if (visible and set(slots) == {300} and row and
+                        row["item"] == "minecraft:iron_ingot" and row["count"] == 1):
+                    return
+            time.sleep(.2)
+        raise AssertionError(("Unexpected terminal view", visible, slots.get(300), list(slots)))
 
     peer = None
     other = "FoundryMEPeer"
@@ -248,6 +278,20 @@ def run(args):
         mark("shift_click_deposit")
         c.ctl("close")
         c.stop()
+        if trio15:
+            s.command("tick freeze")
+            s.command("data merge block 5 200 2 {Side5:0}")
+            before = s.number("data get block 6 200 2", r"\benergy: (\d+)")
+            require(before > 0, "Expected stored network energy before isolation")
+            # The drive and terminal bill 13 FE every four ticks. Allow one
+            # more billing interval and a full refresh with no energy.
+            ticks = ((before + 12) // 13) * 4 + 32
+            s.sprint(ticks)
+            s.condition("if data block 6 200 2 {energy:0}")
+            # Player data is unavailable while logged out. Recheck it after login.
+            stored(True, owner=None)
+            result["outage"] = dict(before_fe=before, disconnected_ticks=ticks, drained_fe=0)
+            mark("generator_disconnected_and_drive_retained_ingot")
         s.stop()
         s.start()
         c = LoopbackClient(args, s, NAME, "-withdraw", rendered=True)
@@ -256,6 +300,23 @@ def run(args):
         stored(True)
         mark("one_ingot_in_drive_and_none_in_player_after_restart")
         open_at(c, 8)
+        if trio15:
+            s.condition("if data block 6 200 2 {energy:0}")
+            terminal_stock(c, False)
+            capture(c, "terminal-outage")
+            c.ctl("click-slot", "300", "shift")
+            time.sleep(1)
+            count(c, 0)
+            stored(True)
+            s.condition("if data block 6 200 2 {energy:0}")
+            mark("unpowered_withdrawal_rejected_after_restart")
+            s.command("data merge block 5 200 2 {Side5:2}")
+            terminal_stock(c, True)
+            restored = s.number("data get block 6 200 2", r"\benergy: (\d+)")
+            require(restored > cost, "Generator failed to supply network after reconnect")
+            stored(True)
+            result["outage"].update(restored_fe=restored)
+            mark("same_open_menu_refreshed_on_generator_reconnect")
         clients = [c]
         if paired:
             peer = LoopbackClient(args, s, other, "-peer", rendered=True)
@@ -308,6 +369,8 @@ if __name__ == "__main__":
     runtime.add_argument("--native-pair", action="store_true", help="test preview.8 with two offline players")
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    runtime.add_argument("--trio15-native", type=lambda p: Path(p).resolve(),
+                         help="Exact native dev.15 archives. Test the open terminal during power recovery.")
     runtime.add_argument("--stock-package", type=lambda p: Path(p).resolve())
     runtime.add_argument("--ae2-timing-package", type=lambda p: Path(p).resolve())
     ap.add_argument("--wsl-distro")

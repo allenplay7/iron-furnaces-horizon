@@ -12,7 +12,7 @@ def equip_wall_cell(s, pos, item):
     x, _, z = pos
     y = 200
     s.call("close")
-    s.call("tp", x + .5, y, z - 2)
+    s.command(f"tp @s {x + .5} {y} {z - 2}")
     s.held(item)
     for _ in range(20):
         state = s.call("state")
@@ -24,8 +24,25 @@ def equip_wall_cell(s, pos, item):
     else:
         raise AssertionError(("Wall setup did not synchronize", pos, item,
                               state["player"]["block_pos"], held))
-    s.call("interact", *pos, "north")
+    # Point at the installed block and let the client acknowledge the
+    # server teleport before sending a single interaction, even on row one.
+    s.call("look-at-block", *pos, "north")
+    s.call("wait", 3)
+    reply = s.call("interact", *pos, "north")
     s.call("close")
+    if item.startswith("ironfurnaces:augment_"):
+        # The machine sets its type property on the next simulation tick.
+        # Before that tick, check the actual item in the recipe augment slot.
+        s.expect_slot(pos, 3, item, 1)
+        return
+    expected = {"item_spooky": "jovial=1", "item_xmas": "jovial=2"}[item.split(":")[1]]
+    for _ in range(20):
+        s.call("wait", 2)
+        block = s.call("block", *pos)["state"]
+        if expected in block:
+            return
+    raise AssertionError(("Wall interaction did not apply", pos, item, reply, block,
+                          s.call("state").get("held"), s.slots(pos)))
 
 
 def wall(s, wet=False, mode="smelting", *, straight=False):
@@ -59,6 +76,9 @@ def wall(s, wet=False, mode="smelting", *, straight=False):
             equip_wall_cell(s, pos, ("", "ironfurnaces:item_spooky", "ironfurnaces:item_xmas")[skin])
     s.held(None)
     s.sprint(1)
+    # Synchronize block state packets while empty. Keep all measured recipe
+    # ticks and client checks below unchanged.
+    s.call("wait", 14)
     frames = {}
 
     def render(label):

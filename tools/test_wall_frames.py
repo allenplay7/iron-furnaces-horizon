@@ -14,8 +14,8 @@ def rejected(cells, bank, mode, hot):
     raise AssertionError(("Damaged capture accepted", mode, hot))
 
 
-def test(root, package, *, standalone=False):
-    report = check(root, package, standalone=standalone)
+def test(root, package, *, standalone=False, pack15=False):
+    report = check(root, package, standalone=standalone, pack15=pack15)
     bank = textures(package, expected=report["package_sha256"])
     cases = 0
     for mode in MODES:
@@ -45,5 +45,6 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("--standalone", action="store_true")
+    parser.add_argument("--pack15", action="store_true")
     args = parser.parse_args()
-    print(f"Rejected {test(args.root, args.package, standalone=args.standalone)} incorrect texture comparisons.")
+    print(f"Rejected {test(args.root, args.package, standalone=args.standalone, pack15=args.pack15)} incorrect texture comparisons.")

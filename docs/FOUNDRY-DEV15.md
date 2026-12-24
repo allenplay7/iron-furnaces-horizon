@@ -6,7 +6,7 @@ Use Horizon Nightly 2026-12-23, commit `fe2aeab55844548807f4d4569ef6d4eae54906b1
 
 The new SDK supplies screen positions directly. Hidden slots are still absent from the active layout. The screen hook now receives the complete signed 32-bit data value. Container side controls remain world-relative. Both item and energy providers use the discoverable offer API before the game's fallback handlers. The tests exercise these changes with operating machines and player menus.
 
-The new build does not update the AE2, JEI, Jade, Vast Ores or Vast Depths packages. Keep pack 14 on its original pin. Never replace only Foundry in that pack. To reproduce pack 14, use the matching source at `6e7d4bf4decb0481e8eb0ba41997f442e1c061b5`.
+Use [pack 15](FOUNDRY-PACK15.md) for the matching AE2 and JEI builds and optional content. Keep pack 14 on its original pin. Never replace only Foundry in that pack. To reproduce pack 14, use the matching source at `6e7d4bf4decb0481e8eb0ba41997f442e1c061b5`.
 
 ## Reproduce the standalone tests
 

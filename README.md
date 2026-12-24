@@ -4,7 +4,7 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 ## Local preview in this checkout
 
-[Standalone Foundry dev.15](docs/FOUNDRY-DEV15.md) targets Horizon Nightly 2026-12-23, Minecraft Java 26.4.1. Build the archive with `python3 tools/package_v3.py`. Test in an isolated instance. This native mod requires a rebuild in the launcher. Keep the December 20 packs together on their original version.
+[Standalone Foundry dev.15](docs/FOUNDRY-DEV15.md) targets Horizon Nightly 2026-12-23, Minecraft Java 26.4.1. Build the archive with `python3 tools/package_v3.py`. Test in an isolated instance. This native mod requires a rebuild in the launcher. See the [three, five and seven-mod previews](docs/FOUNDRY-PACK15.md) for compatible AE2 and JEI builds. Keep the December 20 packs together on their original version.
 
 ## Previous builds for Minecraft 26.3
 

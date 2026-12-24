@@ -180,13 +180,19 @@ def same_product(s, mark):
 
 
 def run(args):
-    require(PIN == "c666da0ce8ba97d5542e9d321d40f9df10455e29", "Unexpected target SDK")
+    trio15 = getattr(args, "trio15_native", None)
+    expected_pin = ("fe2aeab55844548807f4d4569ef6d4eae54906b1" if trio15 else
+                    "c666da0ce8ba97d5542e9d321d40f9df10455e29")
+    require(PIN == expected_pin, "Unexpected target SDK")
     foundry_sha = sha256(args.foundry)
     timing_package = getattr(args, "ae2_timing_package", None)
-    pack14 = getattr(args, "pack14_native", None)
-    if pack14:
-        from check_pack14_build import check_build
-        hashes, trio = check_build(pack14, args.engine, args.foundry, "server")
+    pack_dir = trio15 or getattr(args, "pack14_native", None)
+    if pack_dir:
+        if trio15:
+            from build_trio15 import check_build
+        else:
+            from check_pack14_build import check_build
+        hashes, trio = check_build(pack_dir, args.engine, args.foundry, "server")
         args.ae2_native_source_sha256 = trio["ae2_horizon"][1]
     if timing_package:
         import package_ae2_timing as companion
@@ -198,7 +204,7 @@ def run(args):
         require(not args.ae2_rebuilt_sha256, "Choose exactly one AE2 runtime")
         require(len(native) == 64 and all(c in "0123456789abcdef" for c in native),
                 "Invalid native source digest")
-        ae2_sha = (hashes["ae2_horizon"] if pack14 else
+        ae2_sha = (hashes["ae2_horizon"] if pack_dir else
                    companion.ARCHIVE_SHA if timing_package else None)
         module_sha = None
     else:
@@ -222,13 +228,13 @@ def run(args):
                         "Rebuilt AE2 package targets the wrong SDK")
             else:
                 require(module_sha == MODULE_SHA, "Unexpected published AE2 WASM digest")
-    require(pack14 or foundry_sha == FOUNDRY_SHA or (native and foundry_sha == PRIOR_SHA),
+    require(pack_dir or foundry_sha == FOUNDRY_SHA or (native and foundry_sha == PRIOR_SHA),
             "Unexpected Foundry archive digest")
     provenance(args.engine, "server")
     mods = json.loads(args.engine.with_name("native-mods.json").read_text())["mods"]
     expected = {"ironfurnaces_foundry": ("0.3.5-dev.10",
                 "d3ae13497d63c364698c06cb61abfc310512857bbaadeb6dbeb4942881687819")}
-    if pack14:
+    if pack_dir:
         expected = trio
     elif native:
         if foundry_sha == PRIOR_SHA:
@@ -238,7 +244,7 @@ def run(args):
     require(len(mods) == len(expected) and
             {m["id"]: (m["version"], m["sha256"]) for m in mods} == expected,
             "Unexpected native source or version")
-    s = ProcessingServer(args, fixture_client=bool(pack14))
+    s = ProcessingServer(args, fixture_client=bool(pack_dir))
     if not native:
         folder = s.world / "horizon-mods"
         folder.mkdir()
@@ -253,8 +259,8 @@ def run(args):
                   native_mods=mods,
                   fixture="command-seeded pending CPU job and raw input; actual machine/provider/CPU ticks",
                   checks=[])
-    if pack14:
-        result.update(ae2_mode="pack14-native", package_hashes=hashes, offline_loopback=True)
+    if pack_dir:
+        result.update(ae2_mode="trio15-native" if trio15 else "pack14-native", package_hashes=hashes, offline_loopback=True)
     mark = result["checks"].append
 
     def waiting():
@@ -280,7 +286,7 @@ def run(args):
     try:
         s.start()
         if getattr(args, "generator_recovery", False):
-            require(pack14, "Generator recovery requires the exact pack 14 native build")
+            require(pack_dir, "Generator recovery requires the verified native trio")
             from test_ae2_ports import generator_recovery
             result["fixture"] = "One coal, disconnected and restored AE2 drive and terminal"
             result["energy_samples"] = generator_recovery(s, mark)
@@ -313,7 +319,7 @@ def run(args):
         if args.timing_only:
             from stage_ae2_preview import EXPECTED, TIMING, TIMING10
             from test_ae2_dispatch import compare_machines
-            timing = (trio["ae2_horizon"][1] if pack14 else
+            timing = (trio["ae2_horizon"][1] if pack_dir else
                       companion.SOURCE_SHA if timing_package else
                       TIMING10 if foundry_sha == FOUNDRY_SHA else TIMING)
             require(native in (EXPECTED, timing) or ae2_sha == AE2_DIRECT_SHA,
@@ -877,13 +883,13 @@ def run(args):
     finally:
         try:
             s.stop()
-            if pack14 and result["status"] == "passed":
+            if pack_dir and result["status"] == "passed":
                 logs = []
                 for i in range(1, s.generation + 1):
                     log = s.root / f"server-{i}.log"
                     require(b"RUNNING IN OFFLINE" in log.read_bytes(), "Expected offline server")
                     logs.append(sha256(log))
-                require(logs and result["checks"], "Missing pack 14 evidence")
+                require(logs and result["checks"], "Missing native pack evidence")
                 result.update(server_logs=logs, restarts=len(logs) - 1)
         except Exception as error:
             if result["status"] != "failed":
@@ -897,6 +903,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     runtime = ap.add_mutually_exclusive_group(required=True)
     runtime.add_argument("--ae2", type=lambda p: Path(p).resolve())
+    runtime.add_argument("--trio15-native", type=lambda p: Path(p).resolve(),
+                         help="Directory with the three exact dev.15 native archives")
     runtime.add_argument("--pack14-native", type=lambda p: Path(p).resolve(),
                          help="Directory with the three exact native pack 14 archives")
     runtime.add_argument("--ae2-timing-package", type=lambda p: Path(p).resolve())
