@@ -66,6 +66,8 @@ Use the original 26.3 resources and installed Windows pack 14 version alongside 
 python tools/test_stock_upgrade.py --old-client VERSION14/horizon-client.exe --new-client $client --old-resources RES14 --resources RES15 --ctl $ctl --pack14 Iron-Furnaces-Vast-Depths-14.zip --pack15 $pack --foundry ironfurnaces_foundry-0.3.5-dev.14.hmod --partner MODS --run-dir RUN/migration
 ```
 
+For a direct seven-mod pack 15 to 15.1 test, change the old client to the original installed pack 15 version. Use RES15 on both sides and the dev.15 furnace archive. Replace the old `--pack14` option and its value with `--from-pack15 Iron-Furnaces-Vast-Depths-15.zip`, keep the corrected ZIP as the `--pack15` target, and select `RUN/direct` for output. Only the JEI code version should change. Repeat the migration title command below with `RUN/direct`.
+
 ## Review the evidence
 
 For an archived run, first verify the downloads against the distributed checksums. Extract the captures ZIP to RUN. The report checker compares recorded observations with the originals and checks the file hashes. It cannot independently establish the provenance of a report. Run the visual checks on the PNGs themselves. The wall scripts need Pillow and NumPy. The title checks use the English font from prepared resources.

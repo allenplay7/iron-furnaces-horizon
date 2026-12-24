@@ -16,17 +16,20 @@ from test_combined_partners import REOPEN, partners
 from trio15_pins import PIN, SOURCES, ZIP_DIGESTS, PACKAGE as FURNACE_PACKAGE
 
 
-def check_migration(m, installed, native):
-    old = {k: list(v) for k, v in REOPEN.items()}
+def check_migration(m, installed, native, *, direct=False):
+    old = {k: list(v) for k, v in (SOURCES if direct else REOPEN).items()}
+    game = "26.4.1" if direct else "26.3"
+    origin = "pack15" if direct else "26.3"
+    changed = {k: v[0] for k, v in old.items() if v != native[k]}
     require(m["status"] == "passed" and (m["old_sources"], m["new_sources"]) == (old, native)
-            and (m["old_resources"], m["new_resources"]) == ("26.3", "26.4.1"), "Upgrade route")
-    earlier = m["installed"]["26.3"]
-    require(earlier["pack_sha256"] == DEPTHS_PACK and earlier["native_sources"] == old
+            and (m["old_resources"], m["new_resources"]) == (game, "26.4.1"), "Upgrade route")
+    earlier = m["installed"][origin]
+    require(earlier["pack_sha256"] == (ZIP_DIGESTS[7] if direct else DEPTHS_PACK) and earlier["native_sources"] == old
             and earlier["extra_packages"] == EXTRA and m["installed"]["26.4.1"] == installed,
             "Installed migration builds")
     items = m["prompt"]["missing"]
-    require(m["prompt"]["mode"] == "missing-mods" and len(items) == 3
-            and {v["mod"]: v["saved_version"] for v in items} == {k: v[0] for k, v in old.items()}
+    require(m["prompt"]["mode"] == "missing-mods" and len(items) == len(changed)
+            and {v["mod"]: v["saved_version"] for v in items} == changed
             and all(not v["blocks"] and not v.get("content") and v["code"]
                     and v["current_version"] == native[v["mod"]][0] for v in items), "Upgrade warning")
     files = m["original_snapshot"]
@@ -84,7 +87,12 @@ def verify(report, screens):
                   xp="recipe_award factory_awards automation_awards",
                   **{k: "wall_" + k for k in MODES},
                   **{k: k for k in ("guide", "terrain", "depths", "mining", "combined")})
-    require(set(runs) == {*groups, "duo", "migration"}, "Unexpected run list")
+    expected = {*groups, "duo", "migration"}
+    if corrected:
+        expected.add("direct")
+    require(set(runs) == expected, "Unexpected run list")
+    if corrected:
+        check_migration(runs["direct"], installed, native, direct=True)
     details = {}
     for name, keys in groups.items():
         cases = runs[name]

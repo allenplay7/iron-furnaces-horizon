@@ -42,6 +42,12 @@ def test(report, screens):
         ("runs/depths/depths/detail/checks", {}),
         ("files/migration/after-01.png", "0" * 64),
     ]
+    if "direct" in original["runs"]:
+        controls.extend([
+            ("runs/direct/prompt/missing", []),
+            ("runs/direct/layouts/restart-01/tab", 1),
+            ("runs/direct/verified_backup/level.dat", "0" * 64),
+        ])
     for path, replacement in controls:
         data = deepcopy(original)
         node = data

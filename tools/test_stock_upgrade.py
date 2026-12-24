@@ -41,26 +41,32 @@ def run(args):
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
     old, new = TIMING, STOCK
     pack15 = getattr(args, "pack15", None)
+    from_pack15 = getattr(args, "from_pack15", None)
     check_tabs = bool(pack15 or args.reopen)
     records = {}
     if pack15:
         from check_windows_pack import check as installed_check, DEPTHS_PACK
         from hosted_depths import install
-        from trio15_pins import SOURCES, ZIP_DIGESTS, GUIDE_PACK, GUIDE_TRIO
-        old, new = REOPEN, GUIDE_TRIO if digest(pack15) == GUIDE_PACK else SOURCES
-        require(args.old_resources and args.pack14, "Both original resources and pack 14 are required")
+        from trio15_pins import SOURCES, ZIP_DIGESTS, GUIDE_PACK, GUIDE_TRIO, PACKAGE as PACKAGE15
+        old = SOURCES if from_pack15 else REOPEN
+        new = GUIDE_TRIO if digest(pack15) == GUIDE_PACK else SOURCES
+        original_pack = from_pack15 or args.pack14
+        original_game = "26.4.1" if from_pack15 else "26.3"
+        original_key = "pack15" if from_pack15 else "26.3"
+        require(args.old_resources and original_pack, "Original resources and pack are required")
         require(not root.is_relative_to(args.old_resources), "Keep old resources separate")
-        require(digest(args.pack14) == DEPTHS_PACK and digest(pack15) in (ZIP_DIGESTS[7], GUIDE_PACK),
-                "Expected the seven-mod packs for 14 and 15")
-        for game, source, package, res, version in (
-                (args.old_client, old, args.pack14, args.old_resources, "26.3"),
-                (args.new_client, new, pack15, args.resources, "26.4.1")):
+        require(digest(original_pack) == (ZIP_DIGESTS[7] if from_pack15 else DEPTHS_PACK)
+                and digest(pack15) in (ZIP_DIGESTS[7], GUIDE_PACK) and old != new,
+                "Expected different supported seven-mod packs")
+        for game, source, package, res, version, key in (
+                (args.old_client, old, original_pack, args.old_resources, original_game, original_key),
+                (args.new_client, new, pack15, args.resources, "26.4.1", "26.4.1")):
             require(game.name == "horizon-client.exe", "Select the installed client")
             require(json.loads((res / "horizon-resources.json").read_bytes())["minecraft"] == version,
                     "Unexpected Minecraft resources")
             receipt = installed_check(game.parent, package)
             require(receipt["native_sources"] == source, "Incorrect native migration pair")
-            records[version] = receipt
+            records[key] = receipt
         require(args.ctl.samefile(args.new_client.with_name("horizon-ctl.exe")), "Wrong new controller")
     elif args.reopen:
         require(digest(args.reopen) == REOPEN_SHA, "Expected dev.14")
@@ -81,6 +87,8 @@ def run(args):
         require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
         old, new = STOCK, HINTS
     expected = HINTS_SHA if old in (HINTS, NOTICE_PAIR, PAGES) else FOUNDRY_SHA
+    if from_pack15:
+        expected = PACKAGE15
     if old == REOPEN:
         expected = REOPEN_SHA
     if old == NAMES:
@@ -96,7 +104,7 @@ def run(args):
             content = game.parent / "horizon-native-mods/ironfurnaces_foundry"
             resources = args.old_resources if label == "previous" else args.resources
             ctl = game.with_name("horizon-ctl.exe")
-            installed = args.pack14 if label == "previous" else pack15
+            installed = original_pack if label == "previous" else pack15
         else:
             content = root / ("content-" + label)
             with zipfile.ZipFile(package) as z:
@@ -108,7 +116,7 @@ def run(args):
         prepare(s)
         if pack15:
             extras = install(args.partner, s.game_dir)
-            records["26.3" if label == "previous" else "26.4.1"]["extra_packages"] = extras
+            records[original_key if label == "previous" else "26.4.1"]["extra_packages"] = extras
         require(validate(s) == expected, label)
         if args.content_cache:
             # Only generated resource overlays use alternate scratch space.
@@ -291,7 +299,7 @@ def run(args):
                   verified_after_restart_ticks=320, final_cell=0, final_player=1,
                   layouts=layouts, frames={f.name: digest(f) for f in root.glob("*.png")})
     if pack15:
-        result.update(installed=records, old_resources="26.3", new_resources="26.4.1",
+        result.update(installed=records, old_resources=original_game, new_resources="26.4.1",
                       original_snapshot=snapshot, verified_backup=restored,
                       input_counts={tier: i for i, tier in enumerate(wall, 1)})
     (root / "results.json").write_text(json.dumps(result, indent=2), encoding="utf8")
@@ -305,8 +313,11 @@ if __name__ == "__main__":
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     upgrade = parser.add_mutually_exclusive_group()
     parser.add_argument("--old-resources", type=lambda p: Path(p).resolve(),
-                        help="use the prepared 26.3 resources for the original world")
-    parser.add_argument("--pack14", type=lambda p: Path(p).resolve(),
+                        help="use the prepared resources matching the original installation")
+    origin = parser.add_mutually_exclusive_group()
+    origin.add_argument("--from-pack15", type=lambda p: Path(p).resolve(),
+                        help="original seven-mod 15 ZIP when upgrading to the corrected 15.1 ZIP")
+    origin.add_argument("--pack14", type=lambda p: Path(p).resolve(),
                         help="original seven-mod ZIP for --pack15")
     upgrade.add_argument("--pack15", type=lambda p: Path(p).resolve(),
                          help="use both installed Windows clients and the seven-mod pack 15 ZIP")
@@ -329,6 +340,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.from_pages and not args.reopen:
         parser.error("--from-pages requires --reopen")
-    if bool(args.pack15) != bool(args.pack14) or bool(args.pack15) != bool(args.old_resources):
-        parser.error("Use --pack15, --pack14 and --old-resources together")
+    if bool(args.pack15) != bool(args.pack14 or args.from_pack15) or bool(args.pack15) != bool(args.old_resources):
+        parser.error("Use --pack15, --old-resources and one of --pack14 or --from-pack15")
     run(args)
