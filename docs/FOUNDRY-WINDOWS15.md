@@ -2,6 +2,8 @@
 
 The [pack 15 recipes and downloads](FOUNDRY-PACK15.md) target Horizon Nightly 2026-12-23 (`fe2aeab55844548807f4d4569ef6d4eae54906b1`) and Minecraft Java 26.4.1. Use a separate test instance. The unsigned native mods run with local permissions.
 
+See [Survival and machine checks](FOUNDRY-SURVIVAL15.md) for the additional pack 15.1 cases.
+
 ## Guide correction 15.1
 
 The original seven-mod guide used the active localized upgrade names at the top of each page, then referred to the default Java furnace names in the instructions. The two sets of names can describe the same ID. The corrected JEI preview resolves the three optional furnace names through the same catalog as the title. The other six archives are unchanged, including the furnace itself. It still uses the default names if a catalog entry is missing.

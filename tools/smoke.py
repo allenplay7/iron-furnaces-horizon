@@ -606,7 +606,7 @@ CASES={"timings":timings,"economics":economics,"augments":augments,"upgrades":up
        "menu":menu,"hoppers":hoppers,"blocked":blocked,"batch_capacity":batch_capacity,
        "remainders":remainders,"augment_swap":augment_swap,"persistence":persistence}
 
-def main(prepare=None, *, partner=False, installed=False):
+def main(prepare=None, *, partner=False, installed=False, session_class=Session):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--game",type=Path,required=True)
     p.add_argument("--ctl",type=Path,required=True)
@@ -633,7 +633,7 @@ def main(prepare=None, *, partner=False, installed=False):
     if args.run_dir.resolve().is_relative_to(args.resources): p.error("run directory must be outside resources")
     selected=args.only.split(",")
     if not all(name in CASES for name in selected): p.error("unknown case in --only")
-    session=Session(args)
+    session=session_class(args)
     try:
         if prepare:
             prepare(session)

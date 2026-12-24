@@ -16,7 +16,7 @@ def identity(server, name):
     raise AssertionError(f"Could not read offline player identity for {name}")
 
 
-def exercise(s, actor, peer, mark):
+def exercise(s, actor, peer, mark, prepare_return=None):
     owner = identity(s, actor.name)
     other = identity(s, peer.name)
     require(owner != other, "Distinct players required")
@@ -112,10 +112,13 @@ def exercise(s, actor, peer, mark):
     for p in positions:
         s.command(f"data merge block {p} {{RedstoneMode:1}}")
     s.command("tick unfreeze")
-    returning = LoopbackClient(s.args, s, actor.name, "-owner-back")
+    returning = LoopbackClient(s.args, s, actor.name, "-owner-back", rendered=bool(prepare_return))
+    if prepare_return:
+        prepare_return(returning)
     try:
         returning.start()
-        returning.until(lambda state: bool(state.get("server") and state.get("player")))
+        returning.until(lambda state: bool(state.get("server") and state.get("player")),
+                        timeout=getattr(s.args, "join_timeout", None))
         s.command("tick freeze")
         require(identity(s, actor.name) == owner, "Owner changed on reconnect")
         s.condition(f"if entity @a[name={peer.name}]")
@@ -151,6 +154,10 @@ def exercise(s, actor, peer, mark):
         # Block tick order can expose the boundary on this tick or the next.
         require(samples in ([50000, 0, 50000, 50000], [50000, 50000, 0, 50000]), samples)
         mark("one_idle_bonus_tick_at_emerald_fuel_boundary_then_automatic_resume")
+        if prepare_return:
+            from test_ae2_processing_return import check_wasm_log
+            check_wasm_log(returning.log.read_text(encoding="utf-8", errors="replace").splitlines())
+            mark("returning_owner_loaded_verified_partners")
         return dict(required_tiers=list(tiers), before_logout_fe_per_three_ticks=first,
                     during_logout_fe_per_eight_ticks=0, after_rejoin_fe_per_three_ticks=resumed,
                     paused_budgets=paused, emerald_boundary_fe=samples,

@@ -11,17 +11,22 @@ from test_dedicated import POS
 
 
 def install(folder, sources, server, clients):
+    for directory in (server.world, *(c.directory for c in clients)):
+        install_client(folder, sources, directory)
+    return partners(sources)
+
+
+def install_client(folder, sources, directory):
     require(sources in NATIVE_TRIOS, "Use the exact three native builds")
     packs = partners(sources)
-    for directory in (server.world, *(c.directory for c in clients)):
-        mods = directory / "horizon-mods"
-        mods.mkdir()
-        for mod, _, sha in packs:
-            name = mod + ".hmod"
-            shutil.copyfile(folder / name, mods / name)
-            require(digest(mods / name) == sha, "Wrong partner package " + mod)
-        (directory / "horizon-mods.txt").write_text(
-            "".join(f"mod.{mod}:true\n" for mod, _, _ in packs), encoding="ascii")
+    mods = directory / "horizon-mods"
+    mods.mkdir()
+    for mod, _, sha in packs:
+        name = mod + ".hmod"
+        shutil.copyfile(folder / name, mods / name)
+        require(digest(mods / name) == sha, "Wrong partner package " + mod)
+    (directory / "horizon-mods.txt").write_text(
+        "".join(f"mod.{mod}:true\n" for mod, _, _ in packs), encoding="ascii")
     return packs
 
 

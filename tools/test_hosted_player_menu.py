@@ -53,7 +53,7 @@ def run(args):
                 and re.fullmatch(r"native-[0-9a-f]+-[0-9a-f]+", args.client.parent.name),
                 "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
-    if args.jei_world_fuels:
+    if args.jei_world_fuels or args.stack_partners:
         from trio15_pins import SOURCES as TRIO15, GUIDE_TRIO
         from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, STOCK, paired_sources
         from test_jei_custom_fuels import hosted, write_pack
@@ -99,7 +99,7 @@ def run(args):
                       native_sources={m["id"]: (m["version"], m["sha256"]) for m in record["mods"]},
                       classification="Launcher server, offline loopback, two native test clients")
         expected = {"ironfurnaces_foundry", "jei_hzn"} if args.jei else {"ironfurnaces_foundry"}
-        if args.jei_world_fuels:
+        if args.jei_world_fuels or args.stack_partners:
             expected = set(pair)
         require(set(result["native_sources"]) == expected, "Unexpected launcher mod set")
     elif args.installed_server:
@@ -115,7 +115,7 @@ def run(args):
         require(sources(records[0]) == sources(records[1]), "Client/server source mismatch")
         result["native_sources"] = sources(records[0])
         if args.jei:
-            expected = set(pair) if args.jei_world_fuels else {"ironfurnaces_foundry", "jei_hzn"}
+            expected = set(pair) if args.jei_world_fuels or args.stack_partners else {"ironfurnaces_foundry", "jei_hzn"}
             require(set(result["native_sources"]) == expected,
                     "Expected the paired JEI and Foundry builds")
         result["classification"] = "Windows rendered actor and headless peer, offline Linux WSL loopback"
@@ -660,10 +660,11 @@ def run(args):
         mark("jei_actual_player_ingredient_transfer")
 
     try:
-        if args.jei_world_fuels:
+        if args.jei_world_fuels or args.stack_partners:
             (actor.directory / "options.txt").write_text("tutorialStep:none\nchatVisibility:2\n", encoding="ascii")
             result.update(native_sources=pair, jei_observer=False)
-            write_pack(fixture.world / "world")
+            if args.jei_world_fuels:
+                write_pack(fixture.world / "world")
             if args.stack_partners:
                 from hosted_silver import install, named_menu, race, shared_page, verify_sessions
                 (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
@@ -710,7 +711,7 @@ def run(args):
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
-        if args.stack_partners and pair in (NAMES, REOPEN, TRIO15, GUIDE_TRIO):
+        if args.stack_partners and args.jei_world_fuels and pair in (NAMES, REOPEN, TRIO15, GUIDE_TRIO):
             result["named_frames"] = named_menu(fixture, actor, peer)
             mark("two_open_named_furnace_menus")
             if pair in (REOPEN, TRIO15, GUIDE_TRIO):
@@ -729,7 +730,16 @@ def run(args):
             return
         if args.rainbow_owners:
             from test_rainbow_owners import exercise
-            result["rainbow"] = exercise(fixture, actor, peer, mark)
+            def prepare_return(client):
+                from hosted_silver import install_client
+                require(install_client(args.stack_partners, pair, client.directory) == result["partners"],
+                        "Changed reconnect partners")
+                if args.depths:
+                    require(install_depths(args.depths, client.directory) == result["extra_packages"],
+                            "Changed reconnect content")
+
+            result["rainbow"] = exercise(fixture, actor, peer, mark,
+                                         prepare_return if args.stack_partners else None)
             result.update(status="passed", simultaneous_clients=2)
             return
         iron_recipe = "iron_ingot_from_smelting_raw_iron"
@@ -1382,8 +1392,8 @@ if __name__ == "__main__":
         ap.error("--rainbow-owners runs independently of menu and viewer checks")
     if args.depths and not args.stack_partners:
         ap.error("--depths requires --stack-partners")
-    if args.stack_partners and not args.jei_world_fuels:
-        ap.error("--stack-partners needs --jei --jei-world-fuels")
+    if args.stack_partners and not (args.jei_world_fuels or args.rainbow_owners or args.spectator_menu):
+        ap.error("--stack-partners needs a world-fuel, ownership or spectator test")
     if args.viewer_replay and not args.jei_generator:
         ap.error("--viewer-replay requires --jei-generator")
     if not args.engine and args.wsl_distro:

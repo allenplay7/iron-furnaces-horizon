@@ -18,10 +18,17 @@ from test_recipe_awards import award, factory_awards, automation_awards
 DEPTHS_CASES = ("depths", "mining", "terrain")
 
 
+def isolated_power(s, case):
+    s.call("close")
+    s.command("tick freeze")
+    s.call("fill", -4, 200, -4, 23, 204, 15, "minecraft:air")
+    return case(s)
+
+
 def setup(s):
     if any(name.startswith("wall_") for name in s.args.only.split(",")):
         require("," not in s.args.only, "Use a fresh run for each wall")
-    separate = (*DEPTHS_CASES, "combined", "guide")
+    separate = (*DEPTHS_CASES, "seasonal", "rainbow_coal", "combined", "guide", "survival_drops")
     if any(name in separate for name in s.args.only.split(",")):
         require(s.args.only in separate, "Use a fresh run for each partner case")
     archive = s.args.installed_pack
@@ -61,8 +68,19 @@ if __name__ == "__main__":
     from test_jei_handbook import guide
     CASES.update(depths=exercise, mining=mining, terrain=veins, combined=combined,
                  guide=lambda s: guide(s, allow_timing=True))
+    from test_crafting_table import exercise as craft
+    from test_rendered_settings import controls
+    from test_survival_drops import survival_drops
+    from test_survival_upgrades import routes
+    CASES.update(crafting=craft, silver_crafting=lambda s: craft(s, optional=True, silver=True),
+                 settings=controls, survival_drops=survival_drops, survival_upgrade_routes=routes)
+    from test_skin_fuel import seasonal, rainbow_coal
+    CASES.update(seasonal=seasonal, rainbow_coal=rainbow_coal)
+    from test_power import CASES as power_cases, PowerSession
+    for name, power_case in power_cases.items():
+        CASES["power_" + name] = lambda s, case=power_case: isolated_power(s, case)
     for recipe in ("smelting", "smoking", "blasting"):
         CASES["wall_" + recipe] = lambda s, recipe=recipe: wall(s, mode=recipe, straight=True)
     for key, test in list(CASES.items()):
         CASES[key] = lambda s, test=test: checked(s, test)
-    main(setup, partner=True, installed=True)
+    main(setup, partner=True, installed=True, session_class=PowerSession)

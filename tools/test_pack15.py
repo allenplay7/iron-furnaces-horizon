@@ -8,7 +8,8 @@ from build_trio15 import verify_archives, build
 from package_pack15 import inputs, check
 from test_jei_handbook import paired_sources, PIN as OLD, REOPEN
 from trio15_pins import PIN, SOURCES, GUIDE_TRIO, GUIDE_PACK
-from package_guide15 import corrected_inputs, OLD as OLD_JEI, NEW, build as fix_guide, NAME
+from package_guide15 import (corrected, viewer_only, corrected_inputs, OLD as OLD_JEI, NEW,
+                             build as fix_guide, NAME)
 
 
 def manifest(sources=SOURCES, pin=PIN):
@@ -21,6 +22,21 @@ class PackTests(unittest.TestCase):
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
+
+    def test_all_power_cases_in_windows_groups(self):
+        from check_survival15_results import MACHINES, POWER
+        self.assertCountEqual([case for group in MACHINES.values() for case in group.split()], POWER)
+
+    def test_trailing_empty_slots_after_frozen_reload(self):
+        from test_skin_fuel import inventory
+        from unittest.mock import Mock
+        session = Mock()
+        session.slots.return_value = [{"item": "minecraft:raw_iron", "count": 2}]
+        slots = inventory(session, (0, 200, 0))
+        self.assertEqual(slots, session.slots.return_value + [None] * 18)
+        session.slots.return_value = [None] * 20
+        with self.assertRaises(AssertionError):
+            inventory(session, (0, 200, 0))
 
     def test_pins_and_versions(self):
         for pair, pin in ((SOURCES, PIN), (GUIDE_TRIO, PIN), (REOPEN, OLD)):
@@ -36,6 +52,16 @@ class PackTests(unittest.TestCase):
         self.assertEqual(len(corrected_inputs()), 7)
         self.assertEqual(set(GUIDE_TRIO.items()) - set(SOURCES.items()), {("jei_hzn", GUIDE_TRIO["jei_hzn"])})
         self.assertEqual(len(GUIDE_PACK), 64)
+
+    def test_viewer_requires_verified_trio(self):
+        output = self.root / "guide"
+        with self.assertRaisesRegex(AssertionError, "archive set"):
+            viewer_only(self.root, output)
+        self.assertFalse(output.exists())
+
+    def test_viewer_rejects_repacked_input(self):
+        with self.assertRaisesRegex(AssertionError, "base viewer"):
+            corrected(b"unverified")
 
     def test_guide_requires_exact_source(self):
         mixed = dict(SOURCES, jei_hzn=(GUIDE_TRIO["jei_hzn"][0], SOURCES["jei_hzn"][1]))

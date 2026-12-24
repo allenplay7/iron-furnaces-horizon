@@ -18,6 +18,29 @@ STOPPED = "wasm mod libae2_horizon.so stopped its group: Load"
 
 
 class PartnerLoading(unittest.TestCase):
+    def test_returning_player_checks_both_archives(self):
+        from hashlib import sha256
+        from hosted_silver import install_client
+        from trio15_pins import GUIDE_TRIO
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            mods = ("jade", "vastores")
+            packages = [(name, "test", sha256(name.encode()).hexdigest()) for name in mods]
+            for name in mods:
+                (root / (name + ".hmod")).write_bytes(name.encode())
+            with patch("hosted_silver.partners", return_value=packages):
+                valid = root / "owner"
+                valid.mkdir()
+                self.assertEqual(install_client(root, GUIDE_TRIO, valid), packages)
+                self.assertEqual((valid / "horizon-mods.txt").read_text().splitlines(),
+                                 ["mod.jade:true", "mod.vastores:true"])
+                (root / "vastores.hmod").write_bytes(b"changed")
+                wrong = root / "changed"
+                wrong.mkdir()
+                with self.assertRaisesRegex(AssertionError, "Wrong partner package vastores"):
+                    install_client(root, GUIDE_TRIO, wrong)
+                self.assertFalse((wrong / "horizon-mods.txt").exists())
+
     def test_exact_jei_pairs(self):
         for pair in (EXPECTED, DISPLAY):
             mods = [dict(id=k, version=v, sha256=h) for k, (v, h) in pair.items()]
