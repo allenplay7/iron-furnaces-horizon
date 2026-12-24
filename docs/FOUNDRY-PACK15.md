@@ -31,6 +31,8 @@ python3 tools/test_pack15.py
 
 The ordinary mods in `.build/horizon-mods` are the unchanged archives from the seven-mod pack 14 ZIP. Only the last two packaging commands need partner inputs. Omit the options after the output directory to verify an existing ZIP. All seven archives have pinned SHA-256 values. The verifier also checks the file list, inner licenses and complete ZIP hash. To verify an installed Windows native source tree, use `tools/check_windows_pack.py VERSION_FOLDER ZIP`. This is a read-only comparison and does not establish runtime compatibility.
 
+For seven mods use **pack 15.1**. Its last three upgrade pages use the same furnace names as the item list. Rebuild from pack 15 with `python tools/package_guide15.py INPUT OUTPUT`. The [Windows pack 15 guide](FOUNDRY-WINDOWS15.md) covers the launcher build, installed seven-mod tests, two offline players and the generated pack 14 upgrade.
+
 ## Offline test profile
 
 Use a dedicated development installation with prepared 26.4.1 resources. Set `HORIZON_PIN` to the full revision above. Use the launcher to compile the same native sources for both targets. Verify the two manifests with `build_trio15.check_build`. The CLI registry check only validates the package format. These builds require the exact Nightly.

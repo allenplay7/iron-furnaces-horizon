@@ -6,6 +6,8 @@ An unofficial Rust port of [Astryxion's Iron Furnaces](https://github.com/astryx
 
 [Standalone Foundry dev.15](docs/FOUNDRY-DEV15.md) targets Horizon Nightly 2026-12-23, Minecraft Java 26.4.1. Build the archive with `python3 tools/package_v3.py`. Test in an isolated instance. This native mod requires a rebuild in the launcher. See the [three, five and seven-mod previews](docs/FOUNDRY-PACK15.md) for compatible AE2 and JEI builds. Keep the December 20 packs together on their original version.
 
+For seven mods use **pack 15.1**. Its last three upgrade pages use the same furnace names as the item list. Rebuild from pack 15 with `python tools/package_guide15.py INPUT OUTPUT`. The [Windows pack 15 guide](docs/FOUNDRY-WINDOWS15.md) covers the launcher build, installed seven-mod tests, two offline players and the generated pack 14 upgrade.
+
 ## Previous builds for Minecraft 26.3
 
 Use [Foundry 0.3.5-dev.14](docs/FOUNDRY-DEV14.md) or [five-mod pack 14](docs/FOUNDRY-PACK14.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. When you return to a furnace, its working slots appear first. Joining a player who is already managing augments keeps the shared tab open. Use matching AE2 +foundry.14 with this preview. Back up the entire stopped instance before testing on a copy.
