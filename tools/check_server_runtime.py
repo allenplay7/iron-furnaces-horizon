@@ -1,4 +1,4 @@
-"""Verify Linux or Windows client and Linux server files against a signed Horizon SDK release.
+"""Verify Linux or Windows client and dedicated server files against a signed Horizon SDK release.
 
 Requires Python 3.11+, OpenSSL 3 and a local SDK release directory. This checks
 the launcher record and the files shipped in the runtime archive. Verify local
@@ -22,6 +22,7 @@ PUBLIC_KEY = "MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw="
 RUNTIME = "runtime-x86_64-unknown-linux-gnu-server.tar.xz"
 CLIENT_RUNTIME = "runtime-x86_64-unknown-linux-gnu.tar.xz"
 WINDOWS_RUNTIME = "runtime-x86_64-pc-windows-gnu.tar.xz"
+WINDOWS_SERVER_RUNTIME = "runtime-x86_64-pc-windows-gnu-server.tar.xz"
 
 
 def release_sums(sdk, tag, signature_name="SHA256SUMS.sig"):
@@ -61,9 +62,11 @@ def check(sdk, pin, exports, *, target="server", windows=False):
     require(target in ("client", "server"), "Invalid build target")
     runtime = CLIENT_RUNTIME if target == "client" else RUNTIME
     executable = "horizon-client" if target == "client" else "horizon-engine"
-    require(not windows or target == "client", "Only the Windows client is supported")
     if windows:
-        runtime, executable = WINDOWS_RUNTIME, "horizon-client.exe"
+        # The SDK ships bin/horizon-client.exe for both targets. The
+        # launcher exports the server binary under its dedicated name.
+        runtime = WINDOWS_RUNTIME if target == "client" else WINDOWS_SERVER_RUNTIME
+        executable += ".exe"
     sums, archive_hash = signed_assets(sdk, pin, runtime)
     metadata = json.loads((sdk / "sdk.json").read_bytes())
     require(metadata["build"]["commit"] == pin and metadata["build"]["game"] == game_for_pin(pin),
@@ -114,7 +117,7 @@ if __name__ == "__main__":
     parser.add_argument("sdk", type=Path)
     parser.add_argument("pin")
     parser.add_argument("--target", choices=("client", "server"), default="server")
-    parser.add_argument("--windows", action="store_true", help="Check a Windows x64 prebuilt client")
+    parser.add_argument("--windows", action="store_true", help="Check a Windows x64 prebuilt runtime")
     parser.add_argument("exports", nargs="+", type=Path)
     args = parser.parse_args()
     print(json.dumps(check(args.sdk, args.pin, args.exports, target=args.target, windows=args.windows), indent=2))

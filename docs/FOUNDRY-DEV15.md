@@ -2,6 +2,8 @@
 
 Use Horizon Nightly 2026-12-23, commit `fe2aeab55844548807f4d4569ef6d4eae54906b1`, Minecraft Java 26.4.1 and the native build route. Local tests used Linux x86-64 under WSL, launcher 0.2.117, Rust 1.99.1 and JDK 25. This unsigned development build retains the Foundry project ID and ironfurnaces namespace. [Dev.14 and the partner packs](FOUNDRY-DEV14.md) remain on December 20.
 
+The [Windows dedicated server guide](FOUNDRY-SERVER15.md) covers the signed Windows runtime, the launcher export and the offline comparison with these Linux tests.
+
 ## Port
 
 The new SDK supplies screen positions directly. Hidden slots are still absent from the active layout. The screen hook now receives the complete signed 32-bit data value. Container side controls remain world-relative. Both item and energy providers use the discoverable offer API before the game's fallback handlers. The tests exercise these changes with operating machines and player menus.

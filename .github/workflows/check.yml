@@ -95,6 +95,9 @@ jobs:
           python3 tools/check_survival15_results.py --help > /dev/null
           python3 tools/test_windows_gameplay.py --help > /dev/null
           python3 tools/test_windows_runtime.py
+          python3 tools/test_windows_server15.py
+          python3 tools/check_dedicated15_results.py --help > /dev/null
+          python3 -m py_compile tools/test_dedicated15_results.py
           python3 -m py_compile tools/check_pack14_build.py tools/check_pack14_results.py tools/test_pack14_results.py
           python3 -m py_compile tools/test_pack_swaps.py tools/test_augment_replacement.py tools/test_furnace_names.py tools/test_pack_names.py tools/test_anvil_names.py tools/test_names_package.py tools/test_reopen_package.py tools/test_menu_reopen.py
       - uses: actions/checkout@v4
@@ -265,6 +268,13 @@ jobs:
           for file in .build/pack-14/*.hmod .build/trio15/*.hmod .build/guide15/*.hmod; do
             cargo horizon-mod check "$file"
           done
+      - name: Test the Foundry adapter with the exact pack 15.1 viewer
+        run: |
+          set -euo pipefail
+          viewers=(.build/guide15/*.hmod)
+          test "${#viewers[@]}" = 1
+          python3 -m zipfile -e "${viewers[0]}" .build/guide15-source
+          python3 tools/check_v3.py --source .build/horizon --jei-source .build/guide15-source --test
       - name: Assemble official source package and record direct native build result
         id: direct_native
         working-directory: .build/migration-v3/mod

@@ -4,6 +4,8 @@ The [pack 15 recipes and downloads](FOUNDRY-PACK15.md) target Horizon Nightly 20
 
 See [Survival and machine checks](FOUNDRY-SURVIVAL15.md) for the additional pack 15.1 cases.
 
+For standalone dev.15 use the [Windows dedicated server guide](FOUNDRY-SERVER15.md). Both clients and the server need the same mod set. Keep pack 15.1 in its own instance.
+
 ## Guide correction 15.1
 
 The original seven-mod guide used the active localized upgrade names at the top of each page, then referred to the default Java furnace names in the instructions. The two sets of names can describe the same ID. The corrected JEI preview resolves the three optional furnace names through the same catalog as the title. The other six archives are unchanged, including the furnace itself. It still uses the default names if a catalog entry is missing.

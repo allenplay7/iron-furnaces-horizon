@@ -28,9 +28,10 @@ class WindowsRuntime(TestCase):
         for name in self.names[:-1]:
             (self.root / Path(name).name).write_bytes(name.encode())
 
-    def check(self, names=None):
+    def check(self, names=None, target="client"):
+        bundle = runtime.WINDOWS_RUNTIME if target == "client" else runtime.WINDOWS_SERVER_RUNTIME
         (self.root / "native-mods.json").write_text(json.dumps(self.record))
-        with tarfile.open(self.sdk / runtime.WINDOWS_RUNTIME, "w:xz") as archive:
+        with tarfile.open(self.sdk / bundle, "w:xz") as archive:
             for name in names or self.names:
                 info = tarfile.TarInfo(name)
                 info.size = len(name.encode())
@@ -38,8 +39,8 @@ class WindowsRuntime(TestCase):
         # This fixture covers archive layout and executable comparison only.
         # The real signed_assets check runs separately on the downloaded SDK.
         with patch.object(runtime, "signed_assets", return_value=("fixture", "fixture")) as read:
-            result = runtime.check(self.sdk, PIN, [self.root], target="client", windows=True)
-            read.assert_called_once_with(self.sdk, PIN, runtime.WINDOWS_RUNTIME)
+            result = runtime.check(self.sdk, PIN, [self.root], target=target, windows=True)
+            read.assert_called_once_with(self.sdk, PIN, bundle)
         return result
 
     def test_runtime_without_linker_inputs(self):
@@ -66,9 +67,35 @@ class WindowsRuntime(TestCase):
             with self.assertRaisesRegex(AssertionError, "Incomplete"):
                 self.check([entry for entry in self.names if entry != name])
 
-    def test_server_rejected_before_read(self):
-        with self.assertRaisesRegex(AssertionError, "Windows client"):
-            runtime.check(self.sdk, PIN, [self.root], target="server", windows=True)
+    def server(self):
+        self.record["target"] = "server"
+        (self.root / "horizon-engine.exe").write_bytes(b"bin/horizon-client.exe")
+
+    def test_server_runtime(self):
+        self.server()
+        result = self.check(target="server")
+        self.assertEqual(set(result["runtime_files_sha256"]),
+                         {"horizon-engine.exe", "horizon_mod_host.dll", "mod_api.dll"})
+
+    def test_server_cannot_use_client_record(self):
+        with self.assertRaisesRegex(AssertionError, "Wrong prebuilt native target"):
+            self.check(target="server")
+
+    def test_client_cannot_use_server_record(self):
+        self.server()
+        with self.assertRaisesRegex(AssertionError, "Wrong prebuilt native target"):
+            self.check()
+
+    def test_server_does_not_fall_back_to_matching_client(self):
+        self.server()
+        (self.root / "horizon-engine.exe").write_bytes(b"wrong")
+        with self.assertRaisesRegex(AssertionError, "mismatch"):
+            self.check(target="server")
+
+    def test_server_requires_host(self):
+        self.server()
+        with self.assertRaisesRegex(AssertionError, "Incomplete"):
+            self.check([n for n in self.names if "host" not in n], target="server")
 
 
 if __name__ == "__main__":
