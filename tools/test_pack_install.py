@@ -10,7 +10,7 @@ from check_native_build import digest
 from test_transfer_notice import check
 
 
-def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, depths=None):
+def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, depths=None, pack15=None):
     check(previous, current)
     if pages:
         from test_page_package import check_pages
@@ -109,6 +109,29 @@ def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, d
             exercise(optional, "Missing", build="14Depths")
             (content / PROVIDER).unlink()
             exercise(optional)
+        if pack15:
+            from package_pack15 import PACKS
+            from trio15_pins import ZIP_DIGESTS
+            for count, label in ((3, "Native15"), (5, "15"), (7, "15Depths")):
+                source = pack15 / PACKS[count]
+                assert digest(source) == ZIP_DIGESTS[count], source
+                folder = root / (label + " [fresh]")
+                with ZipFile(source) as z:
+                    z.extractall(folder)
+                exercise(folder, build=label)
+                exercise(folder, "Missing", "Extra", build="14Depths")
+                furnace, = (folder / "horizon-native-mods").glob("iron*.hmod")
+                if count == 3:
+                    isolated = root / "single15"
+                    target = isolated / "horizon-native-mods"
+                    target.mkdir(parents=True)
+                    shutil.copyfile(furnace, target / furnace.name)
+                    exercise(isolated, build="Standalone15")
+                    exercise(isolated, "Missing", build="Native15")
+                if count == 7:
+                    exercise(folder, "Extra", build="15")
+                furnace.write_bytes(b"changed")
+                exercise(folder, "Different SHA-256", build=label)
         exercise(first, "Missing", "Extra")
         native = "horizon-native-mods"
         furnace, = (second / native).glob("iron*.hmod")
@@ -125,7 +148,7 @@ def verify(previous, current, pages=None, swaps=None, names=None, reopen=None, d
         exercise(second, "Different SHA-256", build="11.1")
         (second / "horizon-mods/vastores.hmod").rename(second / native / "vastores.hmod")
         exercise(second, "Different SHA-256", "Missing", "Extra", build="11.1")
-        print(f"All {(11 if pages else 8) + (5 if swaps else 0) + (5 if names else 0) + (5 if reopen else 0) + (5 if depths else 0)} install checks passed without modifying the fixtures.")
+        print(f"All {(11 if pages else 8) + (5 if swaps else 0) + (5 if names else 0) + (5 if reopen else 0) + (5 if depths else 0) + (12 if pack15 else 0)} install checks passed without modifying the fixtures.")
 
 
 if __name__ == "__main__":
@@ -137,5 +160,6 @@ if __name__ == "__main__":
     parser.add_argument("--names", type=Path)
     parser.add_argument("--reopen", type=Path)
     parser.add_argument("--depths", type=Path)
+    parser.add_argument("--pack15", type=Path, help="directory with all three pack 15 ZIPs")
     args = parser.parse_args()
-    verify(args.previous, args.current, args.pages, args.swaps, args.names, args.reopen, args.depths)
+    verify(args.previous, args.current, args.pages, args.swaps, args.names, args.reopen, args.depths, args.pack15)

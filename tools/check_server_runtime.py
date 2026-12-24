@@ -1,4 +1,4 @@
-"""Verify Linux client or dedicated runtime files against a signed Horizon SDK release.
+"""Verify Linux or Windows client and Linux server files against a signed Horizon SDK release.
 
 Requires Python 3.11+, OpenSSL 3 and a local SDK release directory. This checks
 the launcher record and the files shipped in the runtime archive. Verify local
@@ -21,6 +21,7 @@ from smoke import require
 PUBLIC_KEY = "MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw="
 RUNTIME = "runtime-x86_64-unknown-linux-gnu-server.tar.xz"
 CLIENT_RUNTIME = "runtime-x86_64-unknown-linux-gnu.tar.xz"
+WINDOWS_RUNTIME = "runtime-x86_64-pc-windows-gnu.tar.xz"
 
 
 def release_sums(sdk, tag, signature_name="SHA256SUMS.sig"):
@@ -56,10 +57,13 @@ def signed_assets(sdk, pin, runtime=RUNTIME):
     return sums, expected[runtime]
 
 
-def check(sdk, pin, exports, *, target="server"):
+def check(sdk, pin, exports, *, target="server", windows=False):
     require(target in ("client", "server"), "Invalid build target")
     runtime = CLIENT_RUNTIME if target == "client" else RUNTIME
     executable = "horizon-client" if target == "client" else "horizon-engine"
+    require(not windows or target == "client", "Only the Windows client is supported")
+    if windows:
+        runtime, executable = WINDOWS_RUNTIME, "horizon-client.exe"
     sums, archive_hash = signed_assets(sdk, pin, runtime)
     metadata = json.loads((sdk / "sdk.json").read_bytes())
     require(metadata["build"]["commit"] == pin and metadata["build"]["game"] == game_for_pin(pin),
@@ -71,6 +75,8 @@ def check(sdk, pin, exports, *, target="server"):
                 and record["horizon_mixins"] == metadata["mixins"]["rev"]
                 and record["rust"] == metadata["toolchain"]["rust"]
                 and record["route"] == "prebuilt", "Wrong prebuilt native target")
+        if windows:
+            require(record["rust_target"] == "x86_64-pc-windows-gnu", "Wrong Windows ABI")
     files = {}
     with tarfile.open(sdk / runtime, "r|xz") as archive:
         for entry in archive:
@@ -80,7 +86,10 @@ def check(sdk, pin, exports, *, target="server"):
             require(entry.isfile(), ("Unexpected runtime entry", entry.name))
             if path == PurePosixPath("horizon-prebuilt.json"):
                 continue
-            if path == PurePosixPath("bin/horizon-client"):
+            if windows and path.parent == PurePosixPath("deps") and path.name.endswith(".dll.a"):
+                # The signed SDK includes import libraries only needed at link time.
+                continue
+            if path == PurePosixPath("bin/horizon-client.exe" if windows else "bin/horizon-client"):
                 name = executable
             else:
                 require(path.parent == PurePosixPath("deps"), ("Unexpected path", entry.name))
@@ -92,7 +101,8 @@ def check(sdk, pin, exports, *, target="server"):
                 local = root / name
                 require(not local.is_symlink() and digest(local) == files[name],
                         ("Native runtime mismatch", name))
-    require({executable, "libhorizon_mod_host.so"} <= files.keys(),
+    host = "horizon_mod_host.dll" if windows else "libhorizon_mod_host.so"
+    require({executable, host} <= files.keys(),
             "Incomplete native runtime")
     return dict(sdk_tag="sdk-" + pin, release_signature_verified=True,
                 signed_sums_sha256=sums, runtime_archive_sha256=archive_hash,
@@ -104,6 +114,7 @@ if __name__ == "__main__":
     parser.add_argument("sdk", type=Path)
     parser.add_argument("pin")
     parser.add_argument("--target", choices=("client", "server"), default="server")
+    parser.add_argument("--windows", action="store_true", help="Check a Windows x64 prebuilt client")
     parser.add_argument("exports", nargs="+", type=Path)
     args = parser.parse_args()
-    print(json.dumps(check(args.sdk, args.pin, args.exports, target=args.target), indent=2))
+    print(json.dumps(check(args.sdk, args.pin, args.exports, target=args.target, windows=args.windows), indent=2))

@@ -92,6 +92,7 @@ jobs:
           python3 -m py_compile tools/test_furnace_wall.py tools/check_wall_frames.py tools/test_wall_frames.py
           python3 tools/test_rebuild_pack_14.py
           python3 tools/test_pack15.py
+          python3 tools/test_windows_runtime.py
           python3 -m py_compile tools/check_pack14_build.py tools/check_pack14_results.py tools/test_pack14_results.py
           python3 -m py_compile tools/test_pack_swaps.py tools/test_augment_replacement.py tools/test_furnace_names.py tools/test_pack_names.py tools/test_anvil_names.py tools/test_names_package.py tools/test_reopen_package.py tools/test_menu_reopen.py
       - uses: actions/checkout@v4

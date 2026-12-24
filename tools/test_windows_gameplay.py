@@ -7,7 +7,7 @@ from zipfile import ZipFile
 from check_native_build import digest
 from check_windows_pack import check, DEPTHS_PACK, PACKAGE
 from smoke import CASES, main, require
-from test_combined_partners import REOPEN, TRIO15, prepare, validate
+from test_combined_partners import combined, REOPEN, TRIO15, prepare, validate
 from trio15_pins import ZIP_DIGESTS
 from test_pack_hints import checked
 from test_furnace_wall import wall
@@ -15,15 +15,23 @@ from test_inventory_sync import repeated_extraction
 from test_recipe_awards import award, factory_awards, automation_awards
 
 
+DEPTHS_CASES = ("depths", "mining", "terrain")
+
+
 def setup(s):
     if any(name.startswith("wall_") for name in s.args.only.split(",")):
         require("," not in s.args.only, "Use a fresh run for each wall")
+    separate = (*DEPTHS_CASES, "combined", "guide")
+    if any(name in separate for name in s.args.only.split(",")):
+        require(s.args.only in separate, "Use a fresh run for each partner case")
     archive = s.args.installed_pack
     require(digest(archive) in (PACKAGE, DEPTHS_PACK, ZIP_DIGESTS[5], ZIP_DIGESTS[7]),
             "Expected a verified five- or seven-mod pack 14 or 15 ZIP")
     receipt = check(s.args.game.parent, archive)
     require(s.args.game.name == "horizon-client.exe" and validate(s) in (REOPEN, TRIO15),
             "Use the matching installed client")
+    if s.args.only in DEPTHS_CASES:
+        require(receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7]), "Use the seven-mod pack")
     prepare(s)
     if receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7]):
         from hosted_depths import install
@@ -33,6 +41,10 @@ def setup(s):
             for name in (ARCHIVE, PROVIDER):
                 z.extract("horizon-mods/" + name, scratch)
             receipt["extra_packages"] = install(Path(scratch) / "horizon-mods", s.game_dir)
+            if s.args.only in DEPTHS_CASES:
+                from package_depths import definitions
+                s.recipes = definitions(Path(scratch) / "horizon-mods" / PROVIDER)
+                s.receipt = receipt["extra_packages"]
     s.results["installed"] = {"status": "passed", "detail": receipt}
 
 
@@ -44,6 +56,11 @@ if __name__ == "__main__":
     # Keep the normal default suite unchanged and require a single wall mode.
     if not any(a == "--only" or a.startswith("--only=") for a in sys.argv[1:]):
         sys.argv.extend(["--only", ",".join(CASES)])
+    from test_depths import exercise, mining
+    from test_depths_terrain import veins
+    from test_jei_handbook import guide
+    CASES.update(depths=exercise, mining=mining, terrain=veins, combined=combined,
+                 guide=lambda s: guide(s, allow_timing=True))
     for recipe in ("smelting", "smoking", "blasting"):
         CASES["wall_" + recipe] = lambda s, recipe=recipe: wall(s, mode=recipe, straight=True)
     for key, test in list(CASES.items()):

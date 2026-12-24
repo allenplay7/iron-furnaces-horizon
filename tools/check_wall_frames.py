@@ -103,12 +103,16 @@ def check(root, package, upstream=None, *, standalone=False, pack15=False):
     bank = textures(package, upstream, expected=expected)
     frames = {}
     first_build = None
+    installed_mode = None
     for mode in MODES:
         folder = root / mode
         results = json.loads((folder / "results.json").read_bytes())
+        if installed_mode is None:
+            installed_mode = "installed" in results
+        require(installed_mode == ("installed" in results), "Mixed wall profiles")
         case = results["wall_" + mode]
         require(case["status"] == "passed", ("Failed wall", mode))
-        if pack15:
+        if pack15 and "installed" not in results:
             from test_combined_partners import partners
             from trio15_pins import SOURCES
             data = case["detail"]
@@ -122,9 +126,18 @@ def check(root, package, upstream=None, *, standalone=False, pack15=False):
             require(set(results) == {"wall_" + mode}, "Use one standalone world per mode")
         else:
             installed = results["installed"]
-            require(installed["status"] == case["status"] == "passed"
-                    and installed["detail"]["pack_sha256"] == DEPTHS_PACK, "Incomplete installed run")
             build = installed["detail"]
+            pack_hash = DEPTHS_PACK
+            if pack15:
+                from trio15_pins import SOURCES, ZIP_DIGESTS
+                pack_hash = ZIP_DIGESTS[7]
+                require(set(results) == {"installed", "wall_" + mode}
+                        and build["native_sources"] == {k: list(v) for k, v in SOURCES.items()}
+                        and build["verified_files"] == {"ae2_horizon": 1494, "ironfurnaces_foundry": 585,
+                                                        "jei_hzn": 121},
+                        "Incomplete installed Windows pack 15")
+            require(installed["status"] == case["status"] == "passed"
+                    and build["pack_sha256"] == pack_hash, "Incomplete installed run")
             require(build["extra_packages"] == dict(vastdepths=DEPTHS, foundry_depths=LINK)
                     and build["verified_files"]["ironfurnaces_foundry"] == 585
                     and len(build["libraries"]) == 4, "Missing installed pack evidence")

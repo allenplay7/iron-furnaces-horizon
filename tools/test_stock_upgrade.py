@@ -1,4 +1,4 @@
-"""Check a stopped five-mod save copy after a native pack upgrade."""
+"""Check a stopped five- or seven-mod save copy after a native pack upgrade."""
 import argparse
 import hashlib
 import json
@@ -40,7 +40,29 @@ def run(args):
     root = args.run_dir
     require(not root.exists() and not root.is_relative_to(args.resources), "Use a fresh run directory")
     old, new = TIMING, STOCK
-    if args.reopen:
+    pack15 = getattr(args, "pack15", None)
+    check_tabs = bool(pack15 or args.reopen)
+    records = {}
+    if pack15:
+        from check_windows_pack import check as installed_check, DEPTHS_PACK
+        from hosted_depths import install
+        from trio15_pins import SOURCES, ZIP_DIGESTS
+        old, new = REOPEN, SOURCES
+        require(args.old_resources and args.pack14, "Both original resources and pack 14 are required")
+        require(not root.is_relative_to(args.old_resources), "Keep old resources separate")
+        require(digest(args.pack14) == DEPTHS_PACK and digest(pack15) == ZIP_DIGESTS[7],
+                "Expected the seven-mod packs for 14 and 15")
+        for game, source, package, res, version in (
+                (args.old_client, old, args.pack14, args.old_resources, "26.3"),
+                (args.new_client, new, pack15, args.resources, "26.4.1")):
+            require(game.name == "horizon-client.exe", "Select the installed client")
+            require(json.loads((res / "horizon-resources.json").read_bytes())["minecraft"] == version,
+                    "Unexpected Minecraft resources")
+            receipt = installed_check(game.parent, package)
+            require(receipt["native_sources"] == source, "Incorrect native migration pair")
+            records[version] = receipt
+        require(args.ctl.samefile(args.new_client.with_name("horizon-ctl.exe")), "Wrong new controller")
+    elif args.reopen:
         require(digest(args.reopen) == REOPEN_SHA, "Expected dev.14")
         old, new = (PAGES if args.from_pages else NAMES), REOPEN
     elif args.names:
@@ -59,6 +81,8 @@ def run(args):
         require(digest(args.new_foundry) == HINTS_SHA, "Expected dev.11")
         old, new = STOCK, HINTS
     expected = HINTS_SHA if old in (HINTS, NOTICE_PAIR, PAGES) else FOUNDRY_SHA
+    if old == REOPEN:
+        expected = REOPEN_SHA
     if old == NAMES:
         expected = NAMES_SHA
     if old == SWAPS:
@@ -68,12 +92,23 @@ def run(args):
     root.mkdir(parents=True)
 
     def make(game, cls, label, expected, package):
-        content = root / ("content-" + label)
-        with zipfile.ZipFile(package) as z:
-            z.extractall(content)
-        s = cls(SimpleNamespace(game=game, resources=args.resources, ctl=args.ctl, partner=args.partner,
-                                run_dir=root / label, windowed=True, offscreen=True, content=content))
+        if pack15:
+            content = game.parent / "horizon-native-mods/ironfurnaces_foundry"
+            resources = args.old_resources if label == "previous" else args.resources
+            ctl = game.with_name("horizon-ctl.exe")
+            installed = args.pack14 if label == "previous" else pack15
+        else:
+            content = root / ("content-" + label)
+            with zipfile.ZipFile(package) as z:
+                z.extractall(content)
+            resources, ctl, installed = args.resources, args.ctl, None
+        s = cls(SimpleNamespace(game=game, resources=resources, ctl=ctl, partner=args.partner,
+                                run_dir=root / label, windowed=True, offscreen=True, content=content,
+                                installed_pack=installed))
         prepare(s)
+        if pack15:
+            extras = install(args.partner, s.game_dir)
+            records["26.3" if label == "previous" else "26.4.1"]["extra_packages"] = extras
         require(validate(s) == expected, label)
         if args.content_cache:
             # Only generated resource overlays use alternate scratch space.
@@ -109,7 +144,7 @@ def run(args):
                     break
             s.call("wait", 5)
             require(s.call("screen")["screen"] == "container", ("No furnace menu", stage, tier))
-            if args.reopen:
+            if check_tabs:
                 title = "".join(part["text"] for part in s.call("screen")["title"])
                 if stage == "before" and args.from_pages:
                     # dev.11 stores the item component without displaying the custom title.
@@ -154,7 +189,7 @@ def run(args):
         previous.start()
         previous.command("clear @s")
         for index, (tier, pos) in enumerate(wall.items(), 1):
-            if args.names or args.reopen:
+            if args.names or check_tabs:
                 block = f"ironfurnaces:{tier}_furnace"
                 previous.call("tp", index + .5, 200, 4.5)
                 previous.held(f'{block}[minecraft:custom_name="Kiln {index:02}"]')
@@ -179,7 +214,7 @@ def run(args):
         previous.command("item replace block 4 200 2 container.1 with minecraft:coal")
         previous.sprint(240)
         check(previous, True)
-        if args.names or args.reopen:
+        if args.names or check_tabs:
             show_names(previous, "before")
         previous.call("save")
     finally:
@@ -193,12 +228,12 @@ def run(args):
         updated.start()
         updated.sprint(20)
         check(updated, True)
-        if args.names or args.reopen:
-            if args.reopen:
+        if args.names or check_tabs:
+            if check_tabs:
                 for pos in wall.values():
                     require(updated.integer(pos, "AugmentTab") == 1, ("Missing saved tab", pos))
             show_names(updated, "after")
-            if args.reopen:
+            if check_tabs:
                 check(updated, True)
         updated.command("gamemode survival")
         updated.command("tick unfreeze")
@@ -223,7 +258,7 @@ def run(args):
         updated.stop()
         updated.start()
         updated.sprint(320)
-        if args.names or args.reopen:
+        if args.names or check_tabs:
             show_names(updated, "restart")
         check(updated, False)
     finally:
@@ -255,6 +290,10 @@ def run(args):
                   verified_backup_files=len(restored), old_sources=old, new_sources=new, tiers=list(wall), prompt=updated.prompt,
                   verified_after_restart_ticks=320, final_cell=0, final_player=1,
                   layouts=layouts, frames={f.name: digest(f) for f in root.glob("*.png")})
+    if pack15:
+        result.update(installed=records, old_resources="26.3", new_resources="26.4.1",
+                      original_snapshot=snapshot, verified_backup=restored,
+                      input_counts={tier: i for i, tier in enumerate(wall, 1)})
     (root / "results.json").write_text(json.dumps(result, indent=2), encoding="utf8")
 
 
@@ -265,6 +304,12 @@ if __name__ == "__main__":
     for key in ("old-client", "new-client", "foundry", "ctl", "resources", "partner", "run-dir"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     upgrade = parser.add_mutually_exclusive_group()
+    parser.add_argument("--old-resources", type=lambda p: Path(p).resolve(),
+                        help="use the prepared 26.3 resources for the original world")
+    parser.add_argument("--pack14", type=lambda p: Path(p).resolve(),
+                        help="original seven-mod ZIP for --pack15")
+    upgrade.add_argument("--pack15", type=lambda p: Path(p).resolve(),
+                         help="use both installed Windows clients and the seven-mod pack 15 ZIP")
     upgrade.add_argument("--reopen", type=lambda p: Path(p).resolve(),
                          help="supply dev.14 to reopen all 13 named pack 13 furnaces")
     upgrade.add_argument("--names", type=lambda p: Path(p).resolve(),
@@ -284,4 +329,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.from_pages and not args.reopen:
         parser.error("--from-pages requires --reopen")
+    if bool(args.pack15) != bool(args.pack14) or bool(args.pack15) != bool(args.old_resources):
+        parser.error("Use --pack15, --pack14 and --old-resources together")
     run(args)

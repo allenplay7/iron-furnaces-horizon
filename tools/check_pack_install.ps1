@@ -8,14 +8,14 @@ Other files are ignored. An extra .hmod means a different test environment.
 .PARAMETER Instance
 The directory containing horizon-native-mods, or the extracted pack directory.
 .PARAMETER Build
-Select 14 (default), 14Depths, Standalone14, 13, Standalone13, 12, 11.2, 11.1, 11, Standalone12 or Standalone (dev.11).
+Select 15Depths, 15, Native15, Standalone15, 14 (legacy default), 14Depths, Standalone14, 13, Standalone13, 12, 11.2, 11.1, 11, Standalone12 or Standalone (dev.11).
 .EXAMPLE
 ./check_pack_install.ps1 -Instance 'C:\Games\Horizon\Furnace Test'
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true, Position=0)][string]$Instance,
-    [ValidateSet('14', '14Depths', 'Standalone14', '13', 'Standalone13', '12', 'Standalone12', '11.2', '11.1', '11', 'Standalone')][string]$Build = '14'
+    [ValidateSet('15Depths', '15', 'Native15', 'Standalone15', '14', '14Depths', 'Standalone14', '13', 'Standalone13', '12', 'Standalone12', '11.2', '11.1', '11', 'Standalone')][string]$Build = '14'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -41,7 +41,15 @@ if ($Build -in '14','14Depths','Standalone14') {
         'horizon-native-mods/ironfurnaces_foundry-0.3.5-dev.14.hmod' = 'b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850'
     }
 }
-if ($Build -notin 'Standalone','Standalone12','Standalone13','Standalone14') {
+if ($Build -in '15Depths','15','Native15','Standalone15') {
+    $expected = [ordered]@{
+        'horizon-native-mods/ironfurnaces_foundry-0.3.5-dev.15.hmod' = '1cd33ac0a8872fd64c697471338d7bfb4dc73ba941e2218c0147332a5670ef4c'
+    }
+    if ($Build -ne 'Standalone15') {
+        $expected['horizon-native-mods/ae2_horizon-0.8.6-preview.8+foundry.15.hmod'] = '78ccada9648c730c84394f4b744863ede3da55b94ae7da91b84b19f27e947924'
+        $expected['horizon-native-mods/jei_hzn-0.10.12+foundry.15.hmod'] = '2149c361e5a87a49be2cb607881b746cdb1ded10b5ce26b65da2f72393f2c2f6'
+    }
+} elseif ($Build -notin 'Standalone','Standalone12','Standalone13','Standalone14') {
     if ($Build -in '14','14Depths') {
         $expected['horizon-native-mods/ae2_horizon-0.8.6-preview.8+foundry.14.hmod'] = '7a94bc1a8034c087d543f23fbb69c36857950e8efa223d47a665639c329194d5'
     } elseif ($Build -eq '13') {
@@ -51,8 +59,6 @@ if ($Build -notin 'Standalone','Standalone12','Standalone13','Standalone14') {
     } else {
         $expected['horizon-native-mods/ae2_horizon-0.8.6-preview.8+foundry.11.hmod'] = '24c97db2ab03c9e1e90c9401d9dec1193511e1464bad36ed2ccebe6c1f273ed0'
     }
-    $expected['horizon-mods/jade_horizon.hmod'] = '38b9db2fd6b120b09cd1dc7b0c583e4bcbb203369a05c689ec1f6c49f1fd6593'
-    $expected['horizon-mods/vastores.hmod'] = 'd50a6839ce8f52d0961ba5887431e194a6f7e9756c7958562e2e6d615af36af4'
     if ($Build -in '11.2','12','13','14','14Depths') {
         $expected['horizon-native-mods/jei_hzn-0.10.12+foundry.11.2.hmod'] = 'd0bfa782fc3c7353b6b909edb1db12056b87582e8f8435eeba40c48f8b29529f'
     } elseif ($Build -eq '11.1') {
@@ -61,7 +67,11 @@ if ($Build -notin 'Standalone','Standalone12','Standalone13','Standalone14') {
         $expected['horizon-native-mods/jei_hzn-0.10.12+foundry.11.hmod'] = '1b6839221481934f6ebde2eeb55f6e65d0f274cdc6e079aa8e20713d38bf5d58'
     }
 }
-if ($Build -eq '14Depths') {
+if ($Build -notin 'Standalone','Standalone12','Standalone13','Standalone14','Standalone15','Native15') {
+    $expected['horizon-mods/jade_horizon.hmod'] = '38b9db2fd6b120b09cd1dc7b0c583e4bcbb203369a05c689ec1f6c49f1fd6593'
+    $expected['horizon-mods/vastores.hmod'] = 'd50a6839ce8f52d0961ba5887431e194a6f7e9756c7958562e2e6d615af36af4'
+}
+if ($Build -in '14Depths','15Depths') {
     $expected['horizon-mods/vastdepths-0.4.2.hmod'] = '295bdcfe744f61acbabcdae483f4faa9dab7115b3f8f19f04bba00f740ce0d02'
     $expected['horizon-mods/foundry_depths-0.1.0.hmod'] = '9e9ef16c68f8664ff987037fbf9f1142a1eeb6afe21e0413e65bb342b58e9d97'
 }
