@@ -1,7 +1,31 @@
 """Render a generated wall and verify all 39 furnaces through a save and reload."""
 import hashlib
+import sys
 
 from smoke import CASES, TIERS, main, require
+
+
+def equip_wall_cell(s, pos, item):
+    """Wait for the rendered client to observe both setup commands before one use."""
+    # Stand on the floor within reach of all three rows. Gravity still moves
+    # the local player between frames when simulation ticks are frozen.
+    x, _, z = pos
+    y = 200
+    s.call("close")
+    s.call("tp", x + .5, y, z - 2)
+    s.held(item)
+    for _ in range(20):
+        state = s.call("state")
+        held = state.get("held") or {}
+        if (state["player"]["block_pos"] == [x, y, z - 2]
+                and held.get("item") == item and held.get("count") == 1):
+            break
+        s.call("wait", 2)
+    else:
+        raise AssertionError(("Wall setup did not synchronize", pos, item,
+                              state["player"]["block_pos"], held))
+    s.call("interact", *pos, "north")
+    s.call("close")
 
 
 def wall(s, wet=False, mode="smelting", *, straight=False):
@@ -30,9 +54,9 @@ def wall(s, wet=False, mode="smelting", *, straight=False):
     s.sprint(1)
     for pos, tier, skin in cells:
         if recipe_type:
-            s.interact(pos, "ironfurnaces:augment_" + mode)
+            equip_wall_cell(s, pos, "ironfurnaces:augment_" + mode)
         if skin:
-            s.interact(pos, ("", "ironfurnaces:item_spooky", "ironfurnaces:item_xmas")[skin])
+            equip_wall_cell(s, pos, ("", "ironfurnaces:item_spooky", "ironfurnaces:item_xmas")[skin])
     s.held(None)
     s.sprint(1)
     frames = {}
@@ -103,5 +127,14 @@ def wall(s, wet=False, mode="smelting", *, straight=False):
 
 if __name__ == "__main__":
     CASES.clear()
+    # Keep the historical one-wall invocation. Select an explicit straight-on
+    # variant per world when comparing all six captures.
     CASES["wall"] = wall
-    main()
+    if any(arg == "--only" or arg.startswith("--only=") for arg in sys.argv):
+        for mode in ("smelting", "smoking", "blasting"):
+            CASES["wall_" + mode] = lambda s, mode=mode: wall(s, mode=mode, straight=True)
+
+    def setup(session):
+        require("," not in session.args.only, "Run each wall in its own world")
+
+    main(setup)

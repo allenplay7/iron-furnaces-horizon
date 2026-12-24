@@ -1,7 +1,7 @@
-"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.11 or dev.14.
+"""Dedicated migration regression: legacy, released or preview saves -> Foundry dev.11, dev.14 or dev.15.
 
 Build each native server export from its corresponding verified archive using
-the official signed SDK and matching prepared Minecraft 26.3 resources before
+the official signed SDK and matching prepared Minecraft resources for each pin before
 calling this harness. Check the exact archive, launcher-recorded source digest,
 mod inventory and export pin before starting either server. A launcher record
 is not a cryptographic attestation of the executable; retain signed SDK build
@@ -20,7 +20,7 @@ import time
 import zipfile
 from types import SimpleNamespace
 
-from check_native_build import digest, verify
+from check_native_build import digest, game_for_pin, verify
 from smoke import TIERS, require
 from test_dedicated import Dedicated, POS
 
@@ -51,7 +51,11 @@ TARGETS = {
     "0.3.5-dev.11": NEW_PACKAGE,
     "0.3.5-dev.14": "b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850",
 }
+TARGET_PINS = {key: NEW_PIN for key in TARGETS}
+TARGETS["0.3.5-dev.15"] = "1cd33ac0a8872fd64c697471338d7bfb4dc73ba941e2218c0147332a5670ef4c"
+TARGET_PINS["0.3.5-dev.15"] = "fe2aeab55844548807f4d4569ef6d4eae54906b1"
 LATER_BASELINES = {
+    "0.3.5-dev.14": TARGETS["0.3.5-dev.14"],
     "0.3.5-dev.11": NEW_PACKAGE,
     "0.3.5-dev.12": "6d475136c4650d751bddf1ca7ea27a886133a7372a939ad7dd6710927cf31d98",
     "0.3.5-dev.13": "03136c069438c063e07a2d6edcfcf27c292e139f9d3083931e20ecc42bf3c482",
@@ -81,6 +85,9 @@ def provenance(engine, resources, package, pin, expected, version, project="iron
         require((resources / name).is_file() and (resources / name).stat().st_size > 0,
                 ("missing prepared input", name))
         resource_digests[name] = digest(resources / name)
+    metadata = json.loads((resources / "horizon-resources.json").read_bytes())
+    require(metadata.get("minecraft") == game_for_pin(pin),
+            ("Wrong prepared Minecraft resources for SDK", pin))
     return {"project": project, "sdk": pin, "package_sha256": expected, "version": version,
             "recorded_mod_source_sha256": build["source_sha256"],
             "libraries": build["libraries"], "base": record["base"],
@@ -466,8 +473,11 @@ def main():
     if (bool(args.bridge_engine) != bool(args.bridge_package)
             or (args.bridge_engine and args.from_version != "0.3.2")):
         parser.error("The migration bridge requires both bridge paths and a 0.3.2 baseline")
-    if args.from_version in LATER_BASELINES and args.to_version == "0.3.5-dev.11":
-        parser.error("Choose dev.14 when upgrading from dev.11 or later")
+    if args.from_version in LATER_BASELINES:
+        if int(args.to_version.split(".")[-1]) <= int(args.from_version.split(".")[-1]):
+            parser.error("Choose a newer Foundry preview than the baseline")
+    if args.from_version == "0.3.2" and args.to_version == "0.3.5-dev.15":
+        parser.error("The 0.3.2 bridge requires a 26.3 intermediate save")
     project, old_pin, old_package = BASELINES[args.from_version]
     if args.legacy_rehearsal:
         if args.from_version != "0.3.2":
@@ -488,7 +498,7 @@ def main():
     receipt = {
         "classification": "dedicated gameplay, copied disposable old-release save, no clients",
         "old": provenance(args.old_engine, args.old_resources, args.old_package, old_pin, old_package, args.from_version, project),
-        "new": provenance(args.new_engine, args.new_resources, args.new_package, NEW_PIN,
+        "new": provenance(args.new_engine, args.new_resources, args.new_package, TARGET_PINS[args.to_version],
                           TARGETS[args.to_version], args.to_version),
         "export_package_binding": "archive, launcher source and native library digests checked",
         "offline_loopback": True,

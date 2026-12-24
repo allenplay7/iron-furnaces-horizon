@@ -1,6 +1,6 @@
 """Run real furnace tests on a disposable, loopback-only dedicated Horizon server.
 
-Requires a matching native server export and privately prepared Minecraft 26.3
+Requires a matching native server export and privately prepared Minecraft 26.3 or 26.4.1
 resources. No client is connected: this checks the dedicated simulation, not
 multiplayer synchronization or JEI. Never upload the export, resources or world.
 """
@@ -26,6 +26,7 @@ from smoke import TIERS, require
 SUPPORTED_PINS = (
     "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
     "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+    "fe2aeab55844548807f4d4569ef6d4eae54906b1",
 )
 PIN = os.environ.get("HORIZON_PIN", SUPPORTED_PINS[0])
 if PIN not in SUPPORTED_PINS:
@@ -102,7 +103,8 @@ class Dedicated:
 
         engine = linux_path(self.args.engine)
         home = linux_path(self.world)
-        resources = engine.rsplit("/", 1)[0] + "/.local/horizon-client/26.3"
+        from check_native_build import game_for_pin
+        resources = engine.rsplit("/", 1)[0] + "/.local/horizon-client/" + game_for_pin(PIN)
         return ["wsl.exe", "-d", distro, "--cd", home, "--exec",
                 "env", "-i", "PATH=/usr/bin:/bin", "HOME=" + home,
                 "HORIZON_NO_AUDIO=1", "HORIZON_NO_DISCORD=1",
@@ -2045,6 +2047,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("engine", "resources", "run-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--offline", action="store_true",
+                        help="Use offline mode on the loopback-only test server.")
     parser.add_argument("--accept-eula", action="store_true",
                         help="Only pass if you have accepted the Minecraft EULA.")
     args = parser.parse_args()
@@ -2069,8 +2073,8 @@ def main():
         parser.error(f"Native export must record server target and exact Horizon revision {PIN}")
     with args.engine.open("rb") as binary:
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
-    session = Dedicated(args)
-    result = {"expected_sdk": PIN, "recorded_sdk": provenance["horizon"],
+    session = Dedicated(args, fixture_client=args.offline)
+    result = {"offline": args.offline, "expected_sdk": PIN, "recorded_sdk": provenance["horizon"],
               "recorded_target": provenance["target"], "engine_sha256": digest,
               "native_export_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
               "classification": "dedicated gameplay, no clients", "cases": session.results}

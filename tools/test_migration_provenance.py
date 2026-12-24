@@ -28,6 +28,7 @@ class MigrationProvenanceTest(unittest.TestCase):
         self.resources.mkdir()
         for name in RESOURCES:
             (self.resources / name).write_bytes(b"synthetic resource")
+        (self.resources / "horizon-resources.json").write_text('{"minecraft":"26.3"}')
         manifest = (
             'id = "ironfurnaces_foundry"\nversion = "0.3.5-dev.14"\n[native]\n'
             'game = "26.3"\nhorizon = "' + NEW_PIN + '"\n'
@@ -108,6 +109,11 @@ class MigrationProvenanceTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.verify()
 
+
+    def test_wrong_prepared_game(self):
+        (self.resources / "horizon-resources.json").write_text('{"minecraft":"26.4.1"}')
+        with self.assertRaisesRegex(AssertionError, "Wrong prepared Minecraft resources"):
+            self.verify()
 
     def test_wrong_export_pin(self):
         self.data["horizon"] = OLD_PIN

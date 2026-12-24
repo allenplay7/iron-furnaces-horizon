@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from smoke import require
 from test_dedicated import Dedicated
 from test_foundry_save_migration import (
-    BASELINES, NEW_PIN, TARGETS, check_component_blocked, check_idle_tiers,
+    BASELINES, TARGET_PINS, TARGETS, check_component_blocked, check_idle_tiers,
     check_pending, check_rainbow, check_remote_pending, check_wet_pending,
     completed, digest, provenance, remote_loaded, restore_fixture,
     snapshot_digest, world_snapshot,
@@ -30,7 +30,7 @@ def run(args):
     require(provenance(engine, resources, args.old_package, pin, package, version, project)
             == record["old"], "Use the original export and prepared resources")
     target = record["new"]
-    require(target["project"] == "ironfurnaces_foundry" and target["sdk"] == NEW_PIN
+    require(target["project"] == "ironfurnaces_foundry" and target["sdk"] == TARGET_PINS[target["version"]]
             and target["package_sha256"] == TARGETS[target["version"]], "Unknown migration target")
     old = root / "old/server"
     archive = root / "stopped-world.zip"

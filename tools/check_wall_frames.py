@@ -1,4 +1,4 @@
-"""Compare six real, straight-on 1280x720 captures to the dev.14 front textures.
+"""Compare six real, straight-on 1280x720 captures to the packaged front textures.
 
 Optional screenshot check. Requires Pillow and NumPy. The game camera must use
 70 degrees vertical FOV. Verify each selected texture against every alternative,
@@ -14,21 +14,21 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
-from build_launcher_client import PACKAGE
 from check_native_build import digest
 from check_windows_pack import DEPTHS_PACK
 from package_depths import DEPTHS
 from package_depths_pack import LINK
 from smoke import TIERS, require
 
+PACKAGE = "b1f8f6956705684e17d00e135cf6ed930e2dbbf599b04070e159825db39a9850"
 MODES = {"smelting": "", "smoking": "_smoke", "blasting": "_blast"}
 TIER_NAMES = [tier for tier, _, _ in TIERS]
 SKINS = ["ordinary", "spooky", "xmas"]
 ASSETS = "assets/ironfurnaces/"
 
 
-def textures(package, upstream=None):
-    require(digest(package) == PACKAGE, "Wrong standalone dev.14 archive")
+def textures(package, upstream=None, *, expected=PACKAGE):
+    require(digest(package) == expected, "Unexpected Foundry archive")
     names, frames = [], []
     with ZipFile(package) as archive:
         for key in sorted(archive.namelist()):
@@ -43,7 +43,7 @@ def textures(package, upstream=None):
             for tile in tiles:
                 names.append(Path(key).stem)
                 frames.append(tile)
-    require(len(set(names)) == 90 and len(frames) == 189, "Incomplete dev.14 texture set")
+    require(len(set(names)) == 90 and len(frames) == 189, "Incomplete texture set")
     return np.asarray(names), np.stack(frames)
 
 
@@ -94,24 +94,32 @@ def identify(cells, bank, mode, hot):
     return observed
 
 
-def check(root, package, upstream=None):
-    bank = textures(package, upstream)
+def check(root, package, upstream=None, *, standalone=False):
+    if standalone:
+        from build_launcher_client import PACKAGE as expected
+    else:
+        expected = PACKAGE
+    bank = textures(package, upstream, expected=expected)
     frames = {}
     first_build = None
     for mode in MODES:
         folder = root / mode
         results = json.loads((folder / "results.json").read_bytes())
-        installed = results["installed"]
         case = results["wall_" + mode]
-        require(installed["status"] == case["status"] == "passed"
-                and installed["detail"]["pack_sha256"] == DEPTHS_PACK, "Incomplete installed run")
-        build = installed["detail"]
-        require(build["extra_packages"] == dict(vastdepths=DEPTHS, foundry_depths=LINK)
-                and build["verified_files"]["ironfurnaces_foundry"] == 585
-                and len(build["libraries"]) == 4, "Missing installed pack evidence")
-        if first_build is None:
-            first_build = build
-        require(build == first_build, "Build changed between wall captures")
+        require(case["status"] == "passed", ("Failed wall", mode))
+        if standalone:
+            require(set(results) == {"wall_" + mode}, "Use one standalone world per mode")
+        else:
+            installed = results["installed"]
+            require(installed["status"] == case["status"] == "passed"
+                    and installed["detail"]["pack_sha256"] == DEPTHS_PACK, "Incomplete installed run")
+            build = installed["detail"]
+            require(build["extra_packages"] == dict(vastdepths=DEPTHS, foundry_depths=LINK)
+                    and build["verified_files"]["ironfurnaces_foundry"] == 585
+                    and len(build["libraries"]) == 4, "Missing installed pack evidence")
+            if first_build is None:
+                first_build = build
+            require(build == first_build, "Build changed between wall captures")
         detail = case["detail"]
         require(detail["columns"] == TIER_NAMES and detail["rows"] == SKINS
                 and detail["hot_light"] == [14] * 39 and detail["recipe"] == mode
@@ -125,7 +133,7 @@ def check(root, package, upstream=None):
             cells = samples(path)
             faces = identify(cells, bank, mode, heat == "hot")
             frames[f"{mode}/{path.name}"] = dict(sha256=sha, faces=faces)
-    return dict(package_sha256=PACKAGE, upstream_art_compared=upstream is not None, frames=frames)
+    return dict(package_sha256=expected, upstream_art_compared=upstream is not None, frames=frames)
 
 
 if __name__ == "__main__":
@@ -134,8 +142,10 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("--upstream", type=Path, help="Fabric 26.3/src/main/resources")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--standalone", action="store_true",
+                        help="Compare standalone dev.15 captures. Does not validate an installed pack.")
     args = parser.parse_args()
-    report = check(args.root, args.package, args.upstream)
+    report = check(args.root, args.package, args.upstream, standalone=args.standalone)
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
         f.write("\n")
