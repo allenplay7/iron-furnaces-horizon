@@ -91,6 +91,7 @@ jobs:
           python3 -m py_compile tools/test_windows_gameplay.py tools/test_depths.py tools/test_depths_terrain.py
           python3 -m py_compile tools/test_furnace_wall.py tools/check_wall_frames.py tools/test_wall_frames.py
           python3 tools/test_rebuild_pack_14.py
+          python3 tools/test_pack15.py
           python3 -m py_compile tools/check_pack14_build.py tools/check_pack14_results.py tools/test_pack14_results.py
           python3 -m py_compile tools/test_pack_swaps.py tools/test_augment_replacement.py tools/test_furnace_names.py tools/test_pack_names.py tools/test_anvil_names.py tools/test_names_package.py tools/test_reopen_package.py tools/test_menu_reopen.py
       - uses: actions/checkout@v4
@@ -249,12 +250,15 @@ jobs:
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
         run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev fe2aeab55844548807f4d4569ef6d4eae54906b1 cargo-horizon-mod
-      - name: Check the standalone package and each historical pack 14 archive
+      - name: Rebuild the dev.15 trio and check current and historical archives
         run: |
           set -euo pipefail
           cargo horizon-mod check dist/ironfurnaces_foundry-0.3.5-dev.15.hmod
           cmp .build/dev14-source/dist/ironfurnaces_foundry-0.3.5-dev.14.hmod .build/pack-14/ironfurnaces_foundry-0.3.5-dev.14.hmod
-          for file in .build/pack-14/*.hmod; do
+          python3 tools/build_trio15.py .build/pack-14 dist/ironfurnaces_foundry-0.3.5-dev.15.hmod .build/trio15
+          python3 tools/package_pack15.py 3 .build --native .build/trio15
+          python3 tools/package_pack15.py 3 .build
+          for file in .build/pack-14/*.hmod .build/trio15/*.hmod; do
             cargo horizon-mod check "$file"
           done
       - name: Assemble official source package and record direct native build result

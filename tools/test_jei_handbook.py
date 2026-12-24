@@ -59,9 +59,13 @@ REOPEN = dict(NAMES,
 
 def paired_sources(manifest, *, allow_timing=False):
     allowed = (EXPECTED, DISPLAY, TIMING, STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN) if allow_timing else (EXPECTED, DISPLAY)
+    pin = PIN
+    if allow_timing and manifest["horizon"] != PIN:
+        from trio15_pins import PIN as pin, SOURCES
+        allowed = (SOURCES,)
     pair = {m["id"]: (m["version"], m["sha256"]) for m in manifest["mods"]}
     require(manifest["target"] == "client" and not manifest["left_out"]
-            and manifest["horizon"] == PIN
+            and manifest["horizon"] == pin
             and len(manifest["mods"]) == len(pair) and pair in allowed,
             "Use an exact supported set of JEI and optional AE2 archives")
     return pair

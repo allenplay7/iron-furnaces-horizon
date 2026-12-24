@@ -14,11 +14,13 @@ from package_ae2_timing import verify_libraries
 from rebuild_pack_14 import PACKAGE
 from smoke import require
 from test_jei_handbook import PAGES, REOPEN, paired_sources
+from trio15_pins import SOURCES as TRIO15, ZIP_DIGESTS
 from test_page_package import PACKAGE as PREVIOUS
 
 
 DEPTHS_PACK = "2d52ca332474a2a517113dc5708872462febae60b67859efc2327fc81aa0465e"
-PACKS = {PREVIOUS: PAGES, PACKAGE: REOPEN, DEPTHS_PACK: REOPEN}
+PACKS = {PREVIOUS: PAGES, PACKAGE: REOPEN, DEPTHS_PACK: REOPEN,
+         **{sha: TRIO15 for sha in ZIP_DIGESTS.values()}}
 
 
 def regular_dir(folder):
@@ -47,7 +49,7 @@ def compare_tree(folder, expected):
 def check(version, package):
     root = version.resolve(strict=True)
     pack = digest(package)
-    require(pack in PACKS, "Expected unmodified 11.2, 14 or 14 with Vast Depths")
+    require(pack in PACKS, "Expected an unmodified 11.2, 14 or 15 pack")
     exe = root / "horizon-client.exe"
     manifest = root / "native-mods.json"
     require((root / ".installed").is_file() and exe.is_file(), "Incomplete installation")

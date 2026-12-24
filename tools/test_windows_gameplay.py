@@ -7,7 +7,8 @@ from zipfile import ZipFile
 from check_native_build import digest
 from check_windows_pack import check, DEPTHS_PACK, PACKAGE
 from smoke import CASES, main, require
-from test_combined_partners import REOPEN, prepare, validate
+from test_combined_partners import REOPEN, TRIO15, prepare, validate
+from trio15_pins import ZIP_DIGESTS
 from test_pack_hints import checked
 from test_furnace_wall import wall
 from test_inventory_sync import repeated_extraction
@@ -18,12 +19,13 @@ def setup(s):
     if any(name.startswith("wall_") for name in s.args.only.split(",")):
         require("," not in s.args.only, "Use a fresh run for each wall")
     archive = s.args.installed_pack
-    require(digest(archive) in (PACKAGE, DEPTHS_PACK), "Expected a verified pack 14 ZIP")
+    require(digest(archive) in (PACKAGE, DEPTHS_PACK, ZIP_DIGESTS[5], ZIP_DIGESTS[7]),
+            "Expected a verified five- or seven-mod pack 14 or 15 ZIP")
     receipt = check(s.args.game.parent, archive)
-    require(s.args.game.name == "horizon-client.exe" and validate(s) == REOPEN,
-            "Use the installed pack 14 client")
+    require(s.args.game.name == "horizon-client.exe" and validate(s) in (REOPEN, TRIO15),
+            "Use the matching installed client")
     prepare(s)
-    if receipt["pack_sha256"] == DEPTHS_PACK:
+    if receipt["pack_sha256"] in (DEPTHS_PACK, ZIP_DIGESTS[7]):
         from hosted_depths import install
         from package_depths import ARCHIVE
         from package_depths_pack import PROVIDER
