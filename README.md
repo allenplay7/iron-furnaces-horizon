@@ -14,6 +14,8 @@ For seven mods use **pack 15.1**. Its last three upgrade pages use the same furn
 
 For a seven-mod game, [build the pack 15.1 dedicated server](docs/FOUNDRY-DEPTHS-SERVER15.md) and use the same pack on each client. The guide includes two-player tests for AE2 withdrawals, spectator access and Rainbow ownership.
 
+[Automated AE2 jobs in pack 15.1](docs/FOUNDRY-AUTOMATION15.md) covers player-encoded patterns, power recovery, component-sensitive inputs and three requests sharing two factory lanes.
+
 ## Previous builds for Minecraft 26.3
 
 Use [Foundry 0.3.5-dev.14](docs/FOUNDRY-DEV14.md) or [five-mod pack 14](docs/FOUNDRY-PACK14.md) for Horizon Nightly 2026-12-20 and Minecraft Java 26.3. When you return to a furnace, its working slots appear first. Joining a player who is already managing augments keeps the shared tab open. Use matching AE2 +foundry.14 with this preview. Back up the entire stopped instance before testing on a copy.

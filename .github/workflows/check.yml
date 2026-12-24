@@ -97,6 +97,11 @@ jobs:
           python3 tools/test_windows_runtime.py
           python3 tools/test_windows_server15.py
           python3 tools/test_windows_depths15.py
+          python3 tools/test_ae2_depths15.py
+          python3 tools/test_ae2_processing_return.py --help > /dev/null
+          python3 tools/test_me_terminal.py --help > /dev/null
+          python3 tools/check_automation15_results.py --help > /dev/null
+          python3 tools/test_automation15_results.py --help > /dev/null
           python3 tools/check_depths_server15_results.py --help > /dev/null
           python3 tools/test_depths_server15_results.py --help > /dev/null
           python3 tools/check_dedicated15_results.py --help > /dev/null

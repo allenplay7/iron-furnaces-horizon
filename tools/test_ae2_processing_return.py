@@ -180,7 +180,8 @@ def same_product(s, mark):
 
 
 def run(args):
-    trio15 = getattr(args, "trio15_native", None)
+    depths = getattr(args, "depths15_pack", None)
+    trio15 = depths or getattr(args, "trio15_native", None)
     expected_pin = ("fe2aeab55844548807f4d4569ef6d4eae54906b1" if trio15 else
                     "c666da0ce8ba97d5542e9d321d40f9df10455e29")
     require(PIN == expected_pin, "Unexpected target SDK")
@@ -188,7 +189,9 @@ def run(args):
     timing_package = getattr(args, "ae2_timing_package", None)
     pack_dir = trio15 or getattr(args, "pack14_native", None)
     if pack_dir:
-        if trio15:
+        if depths:
+            from ae2_depths15 import check_build, check_sessions, install
+        elif trio15:
             from build_trio15 import check_build
         else:
             from check_pack14_build import check_build
@@ -261,6 +264,9 @@ def run(args):
                   checks=[])
     if pack_dir:
         result.update(ae2_mode="trio15-native" if trio15 else "pack14-native", package_hashes=hashes, offline_loopback=True)
+    if depths:
+        install(depths, s.world, result, server=True)
+        result.update(ae2_mode="depths15.1-native")
     mark = result["checks"].append
 
     def waiting():
@@ -290,6 +296,9 @@ def run(args):
             from test_ae2_ports import generator_recovery
             result["fixture"] = "One coal, disconnected and restored AE2 drive and terminal"
             result["energy_samples"] = generator_recovery(s, mark)
+            if depths:
+                from ae2_depths15 import empty_network
+                result["empty_network"] = empty_network(s)
             result["status"] = "passed"
             return
         if args.terminal_power:
@@ -883,7 +892,9 @@ def run(args):
     finally:
         try:
             s.stop()
-            if pack_dir and result["status"] == "passed":
+            if depths and result["status"] == "passed":
+                check_sessions(s, result)
+            elif pack_dir and result["status"] == "passed":
                 logs = []
                 for i in range(1, s.generation + 1):
                     log = s.root / f"server-{i}.log"
@@ -903,6 +914,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     runtime = ap.add_mutually_exclusive_group(required=True)
     runtime.add_argument("--ae2", type=lambda p: Path(p).resolve())
+    runtime.add_argument("--depths15-pack", type=lambda p: Path(p).resolve(),
+                         help="Use the seven-mod 15.1 ZIP with all four companion packages enabled")
     runtime.add_argument("--trio15-native", type=lambda p: Path(p).resolve(),
                          help="Directory with the three exact dev.15 native archives")
     runtime.add_argument("--pack14-native", type=lambda p: Path(p).resolve(),

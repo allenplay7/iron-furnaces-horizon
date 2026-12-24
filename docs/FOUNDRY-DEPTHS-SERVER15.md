@@ -37,6 +37,8 @@ python -B tools/test_hosted_player_menu.py @common --rainbow-owners --run-dir RU
 
 The first run checks recipes, fuel synchronization, shared menu state, three optional upgrades and competing AE2 terminal withdrawals. The second switches a player to spectator mode with the menu open. The last assigns the two real test identities to the machines and checks the Rainbow bonus through logout and reconnect.
 
+See [automated ME processing](FOUNDRY-AUTOMATION15.md) for the additional crafting CPU, terminal, provider and bus tests.
+
 ## Recheck the recorded results
 
 Put the 15.1 ZIP, Foundry-DepthsServer15.1-results.json, Foundry-DepthsServer15.1-screens.zip, Foundry-Windows15.1-results.json and Foundry-Survival15-results.json in the same directory. Verify the download hashes first.

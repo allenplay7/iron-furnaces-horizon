@@ -31,6 +31,13 @@ def finish(server, client, peer, wasm_clients, result):
                 cleanup.callback(peer.stop)
         for session in wasm_clients:
             check_wasm_log(session.log.read_text(encoding="utf-8", errors="replace").splitlines())
+        if result.get("pack_sha256") and result["status"] == "passed":
+            from ae2_depths15 import check_sessions
+            check_sessions(server, result)
+            if "outage" in result:
+                from ae2_depths15 import check_view
+                for stage in ("online", "offline", "restored"):
+                    check_view(result["network_view"][stage], stage != "offline")
         if wasm_clients:
             result["wasm_client_sessions"] = len(wasm_clients)
     except Exception:
@@ -43,11 +50,17 @@ def finish(server, client, peer, wasm_clients, result):
 def run(args):
     timing_package = getattr(args, "ae2_timing_package", None)
     stock_package = getattr(args, "stock_package", None)
-    trio15 = getattr(args, "trio15_native", None)
+    depths = getattr(args, "depths15_pack", None)
+    trio15 = depths or getattr(args, "trio15_native", None)
     if trio15:
-        from build_trio15 import check_build, VERSION, PIN as TRIO_PIN
+        from trio15_pins import VERSION, PIN as TRIO_PIN
+        if depths:
+            import ae2_depths15
+            check_build = ae2_depths15.check_build
+        else:
+            from build_trio15 import check_build
         require(PIN == TRIO_PIN, "Select the dev.15 SDK")
-        foundry_archive = trio15 / f"ironfurnaces_foundry-{VERSION}.hmod"
+        foundry_archive = None if depths else trio15 / f"ironfurnaces_foundry-{VERSION}.hmod"
         for target, engine in (("client", args.client), ("server", args.engine)):
             hashes, trio = check_build(trio15, engine, foundry_archive, target)
         package_hash = hashes["ae2_horizon"]
@@ -139,6 +152,8 @@ def run(args):
         result.setdefault("screens", {})[path.name] = sha256(path)
 
     def install(directory):
+        if depths:
+            ae2_depths15.install(depths, directory, result, server=directory == s.world)
         if args.native_pair:
             return
         mods = directory / "horizon-mods"
@@ -253,8 +268,12 @@ def run(args):
         if paired:
             s.command("item replace block 5 200 2 container.6 with minecraft:coal 4")
             s.condition('if data block 5 200 2 Items[{Slot:6b,id:"minecraft:coal",count:4}]')
+        if depths:
+            result["network_view"] = {"before_join": ae2_depths15.network_view(s)}
         connect(c)
         count(c, 0)
+        if depths:
+            result["network_view"]["joined"] = ae2_depths15.network_view(s, c)
         open_at(c, 4)
         c.ctl("click-slot", "302", "shift")
         count(c, 1)
@@ -267,6 +286,8 @@ def run(args):
         mark("player_took_one_ingot")
         c.ctl("close")
         open_at(c, 8)
+        if depths:
+            result["network_view"]["online"] = ae2_depths15.network_view(s, c)
         slots = [x["slot"] for x in c.ctl("menu")["slots"] if x["slot"] < 36
                  and (x.get("stack") or {}).get("item") == "minecraft:iron_ingot"]
         require(len(slots) == 1, slots)
@@ -280,6 +301,10 @@ def run(args):
         c.stop()
         if trio15:
             s.command("tick freeze")
+            if depths:
+                s.condition(f"unless entity @a[name={c.name}]")
+                s.sprint(40)
+                result["network_view"]["after_logout"] = ae2_depths15.network_view(s)
             s.command("data merge block 5 200 2 {Side5:0}")
             before = s.number("data get block 6 200 2", r"\benergy: (\d+)")
             require(before > 0, "Expected stored network energy before isolation")
@@ -303,6 +328,8 @@ def run(args):
         if trio15:
             s.condition("if data block 6 200 2 {energy:0}")
             terminal_stock(c, False)
+            if depths:
+                result["network_view"]["offline"] = ae2_depths15.network_view(s, c)
             capture(c, "terminal-outage")
             c.ctl("click-slot", "300", "shift")
             time.sleep(1)
@@ -315,6 +342,8 @@ def run(args):
             restored = s.number("data get block 6 200 2", r"\benergy: (\d+)")
             require(restored > cost, "Generator failed to supply network after reconnect")
             stored(True)
+            if depths:
+                result["network_view"]["restored"] = ae2_depths15.network_view(s, c)
             result["outage"].update(restored_fe=restored)
             mark("same_open_menu_refreshed_on_generator_reconnect")
         clients = [c]
@@ -369,6 +398,8 @@ if __name__ == "__main__":
     runtime.add_argument("--native-pair", action="store_true", help="test preview.8 with two offline players")
     for key in ("engine", "client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    runtime.add_argument("--depths15-pack", type=lambda p: Path(p).resolve(),
+                         help="Use the seven-mod 15.1 ZIP with all four companion packages enabled")
     runtime.add_argument("--trio15-native", type=lambda p: Path(p).resolve(),
                          help="Exact native dev.15 archives. Test the open terminal during power recovery.")
     runtime.add_argument("--stock-package", type=lambda p: Path(p).resolve())
