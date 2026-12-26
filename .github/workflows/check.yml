@@ -7,23 +7,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
       - uses: actions/checkout@v4
         with:
           repository: horizon-rust/horizon
-          ref: c666da0ce8ba97d5542e9d321d40f9df10455e29
+          ref: 0342a42bd8279d6d5ba4b06ef6f3271b797f5667
           path: .build/horizon
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: astryxion/Iron-Furnaces
           ref: e1fabfe21abf5b11de1efb2b2f773d5561539d4c
           path: .upstream/iron-furnaces
+          persist-credentials: false
       - name: Verify the exact official SDK index before compilation
         run: |
           set -euo pipefail
-          sdk_tag=sdk-c666da0ce8ba97d5542e9d321d40f9df10455e29
+          sdk_tag=sdk-0342a42bd8279d6d5ba4b06ef6f3271b797f5667
           mkdir -p "$RUNNER_TEMP/foundry-sdk-index"
           cd "$RUNNER_TEMP/foundry-sdk-index"
           for file in sdk.json SHA256SUMS SHA256SUMS.sig; do
@@ -44,7 +49,7 @@ jobs:
           done < SHA256SUMS.sig
           test "$verified" = true
           expected=$(awk '$2 == "sdk.json" {print $1}' SHA256SUMS)
-          test "$expected" = a7c01405a4f46e878138704581dd6229235df8c4041050bf255c302415566d3a
+          test "$expected" = 71eecbca0599a1aa042d04e66567a86277bc8ac87f4be35560a899c335634a47
           printf '%s  %s\n' "$expected" sdk.json | sha256sum -c -
           python3 - <<'PY'
           import json, pathlib, os, tomllib
@@ -62,14 +67,70 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools env -u HORIZON_PIN python3 -c 'from test_dedicated import PIN; assert PIN == "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"'
           PYTHONPATH=tools HORIZON_PIN=c666da0ce8ba97d5542e9d321d40f9df10455e29 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "c666da0ce8ba97d5542e9d321d40f9df10455e29"'
+          PYTHONPATH=tools HORIZON_PIN=fe2aeab55844548807f4d4569ef6d4eae54906b1 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "fe2aeab55844548807f4d4569ef6d4eae54906b1"'
+          PYTHONPATH=tools HORIZON_PIN=0342a42bd8279d6d5ba4b06ef6f3271b797f5667 python3 -c 'from test_dedicated import PIN; from test_hosted_client import PIN as client_pin; assert PIN == client_pin == "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"'
           if PYTHONPATH=tools HORIZON_PIN=invalid python3 -c 'import test_dedicated'; then
             echo 'Unexpected acceptance of unsupported SDK pin' >&2
             exit 1
           fi
       - name: Syntax-check disposable game test harnesses
-        run: python3 -m py_compile tools/smoke.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
+        run: python3 -m py_compile tools/smoke.py tools/test_blasting_fuels.py tools/test_blasting_pages.py tools/test_crystal_water.py tools/test_crystal_migration.py tools/test_wet_wall.py tools/test_rainbow_tickets.py tools/test_ticket_migration.py tools/test_furnace_light.py tools/test_light_migration.py tools/test_power.py tools/test_extras.py tools/check_power_visual.py tools/test_upgrade_save.py tools/test_dedicated.py tools/test_hosted_client.py tools/rendered_loopback_client.py tools/test_hosted_player_menu.py tools/instrument_jei_hitboxes.py
       - name: Test isolated Mojang input staging (offline unit tests)
         run: python3 tools/test_fetch_ci_minecraft.py
+      - name: Reject missing or stopped WASM partners
+        run: python3 tools/test_partner_loading.py
+      - name: Check private Linux control sockets for reconnects
+        run: python3 tools/test_loopback_socket.py
+      - name: Check native package and library identity
+        run: |
+          python3 tools/test_native_build.py
+          python3 tools/test_verified_candidate.py
+          python3 tools/test_hosted16.py
+          python3 tools/check_standalone16_results.py --help
+      - name: Test the installed offline server and pack builder
+        run: |
+          python3 tools/test_installed_mode.py
+          python3 tools/test_windows_pack.py
+          python3 -m py_compile tools/test_windows_gameplay.py tools/test_depths.py tools/test_depths_terrain.py
+          python3 -m py_compile tools/test_furnace_wall.py tools/check_wall_frames.py tools/test_wall_frames.py
+          python3 tools/test_rebuild_pack_14.py
+          python3 tools/test_pack15.py
+          python3 tools/check_survival15_results.py --help > /dev/null
+          python3 tools/test_windows_gameplay.py --help > /dev/null
+          python3 tools/test_windows_runtime.py
+          python3 tools/test_windows_server15.py
+          python3 tools/test_windows_depths15.py
+          python3 tools/test_ae2_depths15.py
+          python3 tools/test_ae2_processing_return.py --help > /dev/null
+          python3 tools/test_me_terminal.py --help > /dev/null
+          python3 tools/check_automation15_results.py --help > /dev/null
+          python3 tools/test_automation15_results.py --help > /dev/null
+          python3 tools/check_depths_server15_results.py --help > /dev/null
+          python3 tools/test_depths_server15_results.py --help > /dev/null
+          python3 tools/check_dedicated15_results.py --help > /dev/null
+          python3 -m py_compile tools/test_dedicated15_results.py
+          python3 -m py_compile tools/check_pack14_build.py tools/check_pack14_results.py tools/test_pack14_results.py
+          python3 -m py_compile tools/test_pack_swaps.py tools/test_augment_replacement.py tools/test_furnace_names.py tools/test_pack_names.py tools/test_anvil_names.py tools/test_names_package.py tools/test_reopen_package.py tools/test_menu_reopen.py
+      - uses: actions/checkout@v4
+        with:
+          repository: AllTheMods/AllTheModium
+          ref: b68d348df1efa129e8288eb170f04cc2543b7514
+          path: .build/material-data
+          persist-credentials: false
+          sparse-checkout: |
+            src/generated/resources/data/c/tags/item
+            src/generated/resources/data/allthemodium/recipe
+      - name: Verify conditional recipe inputs and the separate provider control
+        run: python3 tools/check_material_data.py .build/material-data
+      - name: Check legacy receipts, restored backups and target versions
+        run: |
+          python3 -m py_compile tools/check_server_runtime.py tools/test_rollback_guards.py
+          python3 tools/test_legacy_receipt.py
+          python3 tools/test_migration_provenance.py
+      - name: Check optional AE2 timing package and both native libraries
+        run: python3 tools/test_ae2_pair_build.py
+      - name: Verify the Foundry guide inventory and upgrade paths
+        run: python3 tools/test_guide_content.py
       - name: Test typed API adapter and machine rules
         run: python3 tools/check_v3.py --source .build/horizon --test
       - uses: actions/checkout@v4
@@ -77,14 +138,116 @@ jobs:
           repository: HippedPainter68/hippeds-jei
           ref: 4b0f4bb48744a7b2d01286e5781efd938858490d
           path: .build/jei
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gtlux34/ae2-horizon
+          ref: 94a3b27debcfff2460dd68ed9f307c0c34e22d79
+          path: .build/ae2-pinned
+          persist-credentials: false
+      - name: Rebuild the three pack 14 native archives and test the sidebar
+        run: |
+          set -euo pipefail
+          # The old pack is pinned to Minecraft 26.3. Reproduce it from its own source.
+          mkdir -p .build/dev14-source
+          git archive 6e7d4bf4decb0481e8eb0ba41997f442e1c061b5 -- tools native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev14-source
+          python3 .build/dev14-source/tools/package_v3.py
+          python3 .build/dev14-source/tools/rebuild_pack_14.py --native-only --ae2 .build/ae2-pinned \
+            --jei .build/jei --output .build/pack-14
+          (cd .build/pack-14 && sha256sum -c SHA256SUMS.txt)
+          python3 tools/test_page_layout.py .build/pack-14/jei_hzn-0.10.12+foundry.11.2.hmod
       - name: Test optional JEI adapter
         run: python3 tools/check_v3.py --source .build/horizon --jei-source .build/jei --test
+      - name: Verify the optional generator guide and its separate test variant
+        run: |
+          python3 tools/stage_jei_generator.py .build/jei .build/guide/jei
+          echo '6f62f095894545e97c58b9af7e30e772261f615f69bed51ea2e422b56d5b3c5b  .build/guide/jei_hzn-0.10.12+foundry.5.hmod' | sha256sum -c -
+          python3 tools/stage_jei_generator.py .build/jei .build/guide/observer --observer
+          python3 tools/check_v3.py --source .build/horizon --jei-source .build/guide/jei --test
+      - name: Verify and test the item guide with synchronized world fuel recipes
+        run: |
+          set -euo pipefail
+          python3 tools/stage_jei_generator.py .build/jei .build/handbook/jei --guide --sync-fuels
+          echo '14d157958d26f1274f3d739b801bacc66bbdca804bc8e7ac8ca7d9ea992ab2da  .build/handbook/jei_hzn-0.10.12+foundry.5.2.hmod' | sha256sum -c -
+          python3 tools/check_v3.py --source .build/horizon --jei-source .build/handbook/jei --test
       - name: Syntax-check survival and ME integration harnesses
-        run: python3 -m py_compile tools/test_survival_upgrades.py tools/test_me_terminal.py tools/test_recipe_awards.py
+        run: |
+          python3 -m py_compile tools/test_survival_upgrades.py tools/test_survival_drops.py \
+            tools/package_ae2_timing.py tools/test_ae2_local.py tools/test_ae2_lots.py \
+            tools/test_ae2_processing_return.py tools/test_me_terminal.py tools/test_recipe_awards.py \
+            tools/stage_ae2_wasm.py tools/test_ae2_ports.py tools/test_ae2_presence.py \
+            tools/stage_jei_generator.py tools/test_jei_generator.py \
+            tools/stage_legacy_rehearsal.py tools/stage_legacy_bridge.py tools/test_legacy_refusal.py \
+            tools/test_pattern_encoding.py tools/test_ae2_dispatch.py tools/ae2_timing_consumer.py \
+            tools/test_crafting_table.py tools/test_foundry_save_migration.py tools/test_foundry_rollback.py tools/stage_ae2_preview.py \
+            tools/test_registry_partners.py tools/test_combined_partners.py tools/stage_jade_preview.py tools/test_furnace_wall.py \
+            tools/test_jade_factory.py tools/test_hosted_jade.py tools/test_generator_migration.py \
+            tools/jei_handbook.py tools/test_jei_handbook.py tools/stage_jei_display.py tools/test_rainbow_owners.py \
+            tools/check_discovery.py tools/test_ae2_contention.py tools/test_spectator_menu.py \
+            tools/test_menu_scales.py tools/test_inventory_sync.py tools/test_rendered_settings.py tools/test_hopper_claims.py \
+            tools/test_jei_packaged_transfer.py tools/test_jei_custom_fuels.py \
+            tools/package_transfer_notice.py tools/package_five_mods.py tools/test_transfer_notice.py \
+            tools/test_pack_automation.py tools/test_factory_transfer.py tools/test_pack_crafting.py \
+            tools/test_pack_survival.py tools/test_pack_drops.py tools/test_pack_install.py \
+            tools/test_page_controls.py tools/test_page_package.py tools/package_page_controls.py \
+            tools/test_launcher_reloads.py tools/test_pack_hints.py tools/test_stock_upgrade.py \
+            tools/test_hosted_player_menu.py tools/test_dedicated.py tools/test_power.py
       - name: Check original art, recipes and registrations
         run: python3 tools/test_content.py
       - name: Build unified native package
         run: python3 tools/package_v3.py
+      - name: Check reproducibility of the opt-in legacy server bridge
+        run: |
+          set -euo pipefail
+          # Rebuild the migration fixture from the reviewed input it accepts.
+          # Never add its one-time missing-mod exception to a game package.
+          mkdir -p .build/dev5-source
+          git archive 98b00c493088c2cfeb829fc516908603b6182a43 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev5-source
+          python3 .build/dev5-source/tools/package_v3.py
+          prior=.build/dev5-source/dist/ironfurnaces_foundry-0.3.5-dev.5.hmod
+          mkdir -p .build/dev6-source
+          git archive 03678d5a040e05c62c53232e088f881e676eedd6 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev6-source
+          python3 .build/dev6-source/tools/package_v3.py
+          last=.build/dev6-source/dist/ironfurnaces_foundry-0.3.5-dev.6.hmod
+          python3 tools/check_ui_delta.py "$prior" "$last"
+          mkdir -p .build/dev7-source
+          git archive 64d4d252cc4ddceca9cc37d8f5fba8d374d2b504 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev7-source
+          python3 .build/dev7-source/tools/package_v3.py
+          gen=.build/dev7-source/dist/ironfurnaces_foundry-0.3.5-dev.7.hmod
+          python3 tools/check_ui_delta.py --generation "$last" "$gen"
+          mkdir -p .build/dev8-source
+          git archive 6bbe7cd6daf86a7a9bbaf42abf3127c3acfa0140 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev8-source
+          python3 .build/dev8-source/tools/package_v3.py
+          wet=.build/dev8-source/dist/ironfurnaces_foundry-0.3.5-dev.8.hmod
+          python3 tools/check_ui_delta.py --water "$gen" "$wet"
+          mkdir -p .build/dev9-source
+          git archive 38037b3ed16758bceff6e93b07871ed64769744b -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev9-source
+          python3 .build/dev9-source/tools/package_v3.py
+          tickets=.build/dev9-source/dist/ironfurnaces_foundry-0.3.5-dev.9.hmod
+          python3 tools/check_ui_delta.py --tickets "$wet" "$tickets"
+          mkdir -p .build/dev10-source
+          git archive b4f20994f09691596f0664c419ad2843e65b9ff9 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev10-source
+          python3 .build/dev10-source/tools/package_v3.py
+          light=.build/dev10-source/dist/ironfurnaces_foundry-0.3.5-dev.10.hmod
+          python3 tools/check_ui_delta.py --light "$tickets" "$light"
+          mkdir -p .build/dev11-source
+          git archive 279e8b1b57c0d2243a5245d53059c5215f739210 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev11-source
+          python3 .build/dev11-source/tools/package_v3.py
+          hints=.build/dev11-source/dist/ironfurnaces_foundry-0.3.5-dev.11.hmod
+          python3 tools/check_ui_delta.py --hints "$light" "$hints"
+          mkdir -p .build/dev12-source
+          git archive 32416871d2e66b9a3b0e6eb71f5a165bc88c3643 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev12-source
+          python3 .build/dev12-source/tools/package_v3.py
+          swaps=.build/dev12-source/dist/ironfurnaces_foundry-0.3.5-dev.12.hmod
+          python3 tools/check_ui_delta.py --swaps "$hints" "$swaps"
+          mkdir -p .build/dev13-source
+          git archive 853dc370823219345f8352a6185e68b77daf9250 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev13-source
+          python3 .build/dev13-source/tools/package_v3.py
+          names=.build/dev13-source/dist/ironfurnaces_foundry-0.3.5-dev.13.hmod
+          python3 tools/check_ui_delta.py --names "$swaps" "$names"
+          python3 tools/check_ui_delta.py --reopen "$names" .build/dev14-source/dist/ironfurnaces_foundry-0.3.5-dev.14.hmod
+          python3 tools/stage_legacy_bridge.py "$prior" .build/legacy-bridge
+          echo '08422a64ba1c9236bdd3228536db07d7793e8c10ef3653194aaf3f942dc09017  .build/legacy-bridge/legacy-bridge.hmod' | sha256sum -c -
       - name: Verify packaged registry dependency graph against the pinned Horizon source
         run: |
           python3 - <<'PY'
@@ -99,11 +262,33 @@ jobs:
           assert registry, 'missing registry dependency closure'
           for pkg in registry:
               assert pinned.get(key(pkg)) == pkg, ('SDK dependency graph drift', pkg, pinned.get(key(pkg)))
-          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.2.hmod') as archive:
+          with zipfile.ZipFile('dist/ironfurnaces_foundry-0.3.5-dev.17.hmod') as archive:
               assert archive.read('Cargo.lock') == source, 'packaged lock differs from checked source'
           PY
       - name: Install the official Horizon SDK CLI from the exact engine checkout
-        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev c666da0ce8ba97d5542e9d321d40f9df10455e29 cargo-horizon-mod
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev 0342a42bd8279d6d5ba4b06ef6f3271b797f5667 cargo-horizon-mod
+      - name: Rebuild the dev.15 trio and check current and historical archives
+        run: |
+          set -euo pipefail
+          cargo horizon-mod check dist/ironfurnaces_foundry-0.3.5-dev.17.hmod
+          cmp .build/dev14-source/dist/ironfurnaces_foundry-0.3.5-dev.14.hmod .build/pack-14/ironfurnaces_foundry-0.3.5-dev.14.hmod
+          mkdir -p .build/dev15-source
+          git archive 0c4d6409a3289f75e47a19e2b7067aad2fd2ea84 -- tools/package_v3.py native-v3 content/ironfurnaces LICENSE NOTICE MODIFICATIONS.md | tar -x -C .build/dev15-source
+          python3 .build/dev15-source/tools/package_v3.py
+          python3 tools/build_trio15.py .build/pack-14 .build/dev15-source/dist/ironfurnaces_foundry-0.3.5-dev.15.hmod .build/trio15
+          python3 tools/package_pack15.py 3 .build --native .build/trio15
+          python3 tools/package_pack15.py 3 .build
+          python3 tools/package_guide15.py .build/trio15 .build/guide15 --viewer-only
+          for file in .build/pack-14/*.hmod .build/trio15/*.hmod .build/guide15/*.hmod; do
+            cargo horizon-mod check "$file"
+          done
+      - name: Test the Foundry adapter with the exact pack 15.1 viewer
+        run: |
+          set -euo pipefail
+          viewers=(.build/guide15/*.hmod)
+          test "${#viewers[@]}" = 1
+          python3 -m zipfile -e "${viewers[0]}" .build/guide15-source
+          python3 tools/check_v3.py --source .build/horizon --jei-source .build/guide15-source --test
       - name: Assemble official source package and record direct native build result
         id: direct_native
         working-directory: .build/migration-v3/mod
@@ -113,19 +298,15 @@ jobs:
           status=0
           cargo horizon-mod build > "$RUNNER_TEMP/foundry-direct-build.log" 2>&1 || status=$?
           cat "$RUNNER_TEMP/foundry-direct-build.log"
-          if [[ "$status" -eq 0 ]]; then
-            echo "result=passed" >> "$GITHUB_OUTPUT"
-          elif [[ "$status" -eq 1 ]] &&
-            grep -Fxq 'error: ironfurnaces_foundry: uses game-modifying native features ([[native.mixin]]) which are not yet supported by direct `cargo horizon-mod build`' "$RUNNER_TEMP/foundry-direct-build.log" &&
-            [[ "$(grep -c '^error:' "$RUNNER_TEMP/foundry-direct-build.log")" -eq 1 ]]; then
-            # The pinned CLI writes a source archive before its direct-link refusal.
-            # Keep that refusal as a failed gate below; allow independent checks
-            # to produce diagnostic evidence first. Never remove the mixins.
-            echo "result=unsupported" >> "$GITHUB_OUTPUT"
-            echo "::warning::Direct native linking unsupported; launcher compilation and gameplay are not verified."
-          else
-            exit "$status"
-          fi
+          PYTHONPATH=../../../tools python3 - "$status" "$RUNNER_TEMP/foundry-direct-build.log" <<'PY'
+          import sys
+          from pathlib import Path
+          from stage_verified_candidate import direct_result
+          result = direct_result(int(sys.argv[1]), Path(sys.argv[2]).read_text())
+          if result == "unsupported":
+              print("::warning::This SDK cannot directly link mixins. Launcher compilation is required.")
+          PY
+          echo "status=$status" >> "$GITHUB_OUTPUT"
           test -f target/horizon-mod/ironfurnaces_foundry.hmod
       - name: Check official source package for registry submission
         working-directory: .build/migration-v3/mod
@@ -144,7 +325,7 @@ jobs:
           source = tomllib.loads(pathlib.Path('native-v3/Cargo.toml').read_text())
           assert source.pop('dev-dependencies')['horizon-mod-api']['features'] == ['testing']
           for archive in (
-              'dist/ironfurnaces_foundry-0.3.5-dev.2.hmod',
+              'dist/ironfurnaces_foundry-0.3.5-dev.17.hmod',
               '.build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod',
           ):
               with zipfile.ZipFile(archive) as bundle:
@@ -158,46 +339,61 @@ jobs:
           # after both distribution archives have already been verified.
           cp ../../../native-v3/Cargo.toml Cargo.toml
           cargo test
-      # upload-artifact v4 excludes hidden directories by default. Copy the
-      # exact official SDK output out of .build/ before regenerating the staging tree.
-      - name: Stage the SDK-checked source package and checksum
-        run: |
-          set -euo pipefail
-          mkdir -p release-candidate
-          cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod release-candidate/ironfurnaces_foundry-0.3.5-dev.2.hmod
-          (cd release-candidate && sha256sum ironfurnaces_foundry-0.3.5-dev.2.hmod > SHA256SUMS)
-          cat release-candidate/SHA256SUMS
+      - name: Keep the SDK archive for comparison before rebuilding the staging tree
+        run: cp .build/migration-v3/mod/target/horizon-mod/ironfurnaces_foundry.hmod "$RUNNER_TEMP/sdk-source.hmod"
       - name: Check deterministic unified package
         run: |
-          cp dist/ironfurnaces_foundry-0.3.5-dev.2.hmod.sha256 /tmp/first.sha256
+          cp dist/ironfurnaces_foundry-0.3.5-dev.17.hmod.sha256 /tmp/first.sha256
           python3 tools/package_v3.py
-          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.2.hmod.sha256
-      - name: Record direct native linking status
-        env:
-          DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
+          cmp /tmp/first.sha256 dist/ironfurnaces_foundry-0.3.5-dev.17.hmod.sha256
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Linux launcher dependencies
         run: |
-          printf 'Direct native build: %s\nActual launcher compile and gameplay: not verified by this workflow\n' "$DIRECT_NATIVE_RESULT" > release-candidate/VALIDATION.txt
-      - name: Save the SDK-checked source package for launcher testing
-        if: steps.direct_native.outputs.result == 'passed'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinput0 libasound2t64 libasound2-dev libudev1 libudev-dev pkg-config
+      - name: Prepare isolated Minecraft inputs
+        run: python3 tools/fetch_ci_minecraft.py .build/horizon/research-lock.json "$RUNNER_TEMP/foundry-minecraft"
+      - name: Compile the exact package and mixins with the signed launcher
+        run: |
+          python3 tools/build_launcher_client.py dist/ironfurnaces_foundry-0.3.5-dev.17.hmod \
+            "$RUNNER_TEMP/foundry-client" --trust-native-code --minecraft "$RUNNER_TEMP/foundry-minecraft"
+      - name: Require the native libraries and signed runtime before staging
+        env:
+          DIRECT_STATUS: ${{ steps.direct_native.outputs.status }}
+        run: |
+          set -euo pipefail
+          python3 tools/stage_verified_candidate.py dist/ironfurnaces_foundry-0.3.5-dev.17.hmod \
+            "$RUNNER_TEMP/sdk-source.hmod" "$RUNNER_TEMP/foundry-client" release-candidate \
+            "$DIRECT_STATUS" "$RUNNER_TEMP/foundry-direct-build.log"
+          (cd release-candidate && sha256sum -c SHA256SUMS)
+      - name: Compile the matching Linux dedicated server
+        run: |
+          python3 tools/build_launcher_server.py dist/ironfurnaces_foundry-0.3.5-dev.17.hmod \
+            "$RUNNER_TEMP/foundry-client" "$RUNNER_TEMP/foundry-server" --trust-native-code
+      - name: Verify offline dedicated gameplay on the release branch
+        id: offline
+        if: >-
+          github.repository == 'allenplay7/iron-furnaces-horizon' &&
+          github.ref == 'refs/heads/port/foundry-4d72ee1' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        timeout-minutes: 40
+        run: |
+          python3 tools/verify_hosted16.py dist/ironfurnaces_foundry-0.3.5-dev.17.hmod \
+            "$RUNNER_TEMP/foundry-client" "$RUNNER_TEMP/foundry-server" \
+            "$RUNNER_TEMP/foundry-world" "$RUNNER_TEMP/verified-offline.json" --accept-eula
+      - name: Save verified dedicated results without game files
+        if: steps.offline.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.2-nightly-candidate
-          path: release-candidate/
+          name: iron-furnaces-foundry-0.3.5-dev.17-offline
+          path: ${{ runner.temp }}/verified-offline.json
           if-no-files-found: error
-      - name: Save diagnostic source archive (not release-ready)
-        if: steps.direct_native.outputs.result == 'unsupported'
+      - name: Save the launcher-compiled source package
         uses: actions/upload-artifact@v4
         with:
-          name: iron-furnaces-foundry-0.3.5-dev.2-diagnostic-source-only
+          name: iron-furnaces-foundry-0.3.5-dev.17-nightly-candidate
           path: release-candidate/
           if-no-files-found: error
-      - name: Enforce direct native build gate
-        env:
-          DIRECT_NATIVE_RESULT: ${{ steps.direct_native.outputs.result }}
-        run: |
-          if [[ "$DIRECT_NATIVE_RESULT" != passed ]]; then
-            echo "::error::Direct native build unsupported; exact launcher compilation and gameplay evidence required before release."
-            exit 1
-          fi
-      # Full game tests need the matching SDK and privately prepared Minecraft resources.
-      # This workflow deliberately claims source/content checks only.

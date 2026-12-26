@@ -129,6 +129,34 @@ def mixed_bank_observation(s, pos, inventory):
     return result
 
 
+def reload_mixed_bank(s, pos):
+    s.call("save")
+    s.stop()
+    s.start()
+    for _ in range(20):
+        s.call("wait", 10)
+        s.sprint(1)
+        block = s.call("block", *pos)
+        if block.get("loaded") and block.get("block") == "ironfurnaces:iron_furnace":
+            break
+    else:
+        raise AssertionError("Diagnostic reload chunk not ready")
+    s.command("gamemode survival")
+    s.call("wait", 4)
+
+
+def check_gold_transfer(s, pos, phase):
+    from test_inventory_sync import authoritative_count
+    observed = mixed_bank_observation(s, pos, s.call("inventory"))
+    observed["clear_query_gold"] = authoritative_count(s, "minecraft:gold_ingot")
+    require(observed["client_gold"] == observed["clear_query_gold"] == 1
+            and observed["client_gold_locations"] == [dict(section="hotbar", slot=8, count=1)]
+            and observed["nearby_gold_entities"] == 0 and observed["furnace_gold"] == 0,
+            ("Mixed-bank inventory mismatch", phase, observed))
+    s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
+    return observed
+
+
 def mixed_bank_persistence(s, pos):
     """Failure-only checks: distinguish a menu ghost from saved duplicate gold."""
     observations = {}
@@ -158,19 +186,7 @@ def mixed_bank_persistence(s, pos):
         s.sprint(40)
         s.call("wait", 4)
         capture("settled_40_ticks")
-        s.call("save")
-        s.stop()
-        s.start()
-        for _ in range(20):
-            s.call("wait", 10)
-            s.sprint(1)
-            block = s.call("block", *pos)
-            if block.get("loaded") and block.get("block") == "ironfurnaces:iron_furnace":
-                break
-        else:
-            raise AssertionError("Diagnostic reload chunk not ready")
-        s.command("gamemode survival")
-        s.call("wait", 4)
+        reload_mixed_bank(s, pos)
         capture("reloaded")
     except (RuntimeError, AssertionError, TimeoutError, OSError, KeyError, ValueError) as error:
         # Keep the original failing assertion and never print raw control
@@ -197,6 +213,10 @@ def stale_bank_awards(s):
     # result and its legitimate recipe; inject only the two stale entries.
     s.command('data merge block 4 200 2 {RecipesUsed:{"minecraft:crafting_table":1,'
               '"foundry_qa:missing_recipe":1}}')
+    # On this SDK, reloading sparse NBT keeps only through the last occupied
+    # slot (result 2). Do not advance a machine tick to repair the inventory.
+    loaded_width = len(s.slots(pos))
+    require(loaded_width == 3, ("Expected sparse furnace fixture", loaded_width))
     for key in (gold, crafting, missing):
         require(s.integer(pos, 'RecipesUsed."' + key + '"') == 1,
                 ("Mixed bank was not established", key))
@@ -221,6 +241,8 @@ def stale_bank_awards(s):
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 1)
     before = s.call("state")["player"]["xp"]["total"]
     before_click = mixed_bank_observation(s, pos, inventory_before)
+    opened_width = len(s.slots(pos))
+    require(opened_width == 19, ("Player inventory offset at open", opened_width))
     s.call("click-slot", 302, "shift")
     # Wait for both client inventory and furnace state; never repeat the click.
     for _ in range(10):
@@ -241,7 +263,12 @@ def stale_bank_awards(s):
     require(gold_after_click == 1,
             ("Mixed-bank output did not transfer exactly once", gold_before, gold_after_click))
     s.call("close")
-    s.sprint(200)
+    s.call("wait", 4)
+    closed = check_gold_transfer(s, pos, "closed")
+    s.sprint(40)
+    s.call("wait", 4)
+    settled = check_gold_transfer(s, pos, "settled_40_ticks")
+    s.sprint(160)
     s.call("wait", 4)
     after = s.call("state")["player"]["xp"]["total"]
     require(after - before == 1, ("Mixed bank changed gold XP", before, after))
@@ -259,7 +286,15 @@ def stale_bank_awards(s):
     s.expect_slot(pos, 2, "minecraft:gold_ingot", 0)
     final_gold = s.call("inventory")["counts"].get("minecraft:gold_ingot", 0)
     require(final_gold == 1, ("Mixed-bank final gold count", final_gold))
+    reload_mixed_bank(s, pos)
+    reloaded = check_gold_transfer(s, pos, "reloaded")
+    require(s.call("state")["player"]["xp"]["total"] == after, "XP changed on reload")
+    for key in (gold, crafting):
+        require(s.command("recipe take @s " + key)["chat"] == absent,
+                ("Mixed bank repeated a recipe award on reload", key))
     return dict(real_recipe=gold, stale_crafting=crafting, missing_id=missing,
+                closed=closed, settled_40_ticks=settled, reloaded=reloaded,
+                loaded_width=loaded_width, opened_width=opened_width,
                 output=1, inventory_before=gold_before, inventory_after=gold_after_click,
                 inventory_final=final_gold, collected_xp=after - before, duplicate_xp=0,
                 stale_crafting_awarded=False, subsequent_ticks=320)

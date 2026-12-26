@@ -6,6 +6,17 @@
     "requires_tool": true,
     "sounds": "minecraft:copper_block"
   },
+  "state_light": {
+    "properties": [
+      "lit",
+      "light_mode"
+    ],
+    "values": {
+      "true,legacy": 13,
+      "true,normal": 14
+    },
+    "default": 0
+  },
   "state_properties": {
     "type": {
       "type": "enum",
@@ -22,10 +33,19 @@
         "1",
         "2"
       ]
+    },
+    "light_mode": {
+      "type": "enum",
+      "values": [
+        "legacy",
+        "normal",
+        "off"
+      ]
     }
   },
   "default_state": {
     "type": "0",
-    "jovial": "0"
+    "jovial": "0",
+    "light_mode": "legacy"
   }
 }

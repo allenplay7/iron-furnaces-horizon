@@ -1,6 +1,9 @@
 """Isolated real loopback clients for the rendered menu fixture (from draft #8)."""
 import json
+import os
+from pathlib import Path
 import subprocess
+import tempfile
 import time
 
 from smoke import require
@@ -14,13 +17,24 @@ class LoopbackClient:
         self.fixture = fixture
         self.name = name
         self.rendered = rendered
-        self.directory = args.run_dir / ("client" + suffix)
+        games = getattr(args, "client_games", None)
+        self.directory = (games or args.run_dir) / ("client" + suffix)
         self.directory.mkdir()
-        self.sock = self.directory / "ctl.sock"
+        # Keep the control endpoint beside the logs when only client files
+        # are placed on a separate volume. The server owns the world lock.
+        self.sock = (args.run_dir / ("client" + suffix + "-ctl.sock")
+                     if games else self.directory / "ctl.sock")
+        self._socket_dir = None
         self.log = args.run_dir / ("client" + suffix + ".log")
         self.process = None
 
     def start(self):
+        if os.name == "posix":
+            # Horizon binds inside .horizon-control-<pid>-<counter>/s
+            # beside the endpoint first. Even when ctl.sock fits, the
+            # staged name can exceed sockaddr_un on an Actions runner.
+            self._socket_dir = tempfile.TemporaryDirectory(prefix="if-ctl-", dir="/tmp")
+            self.sock = Path(self._socket_dir.name) / "ctl.sock"
         env = {k: v for k, v in self.fixture.env.items()
                if not k.startswith("HORIZON_SESSION")}
         for key in ("HORIZON_HOME", "HORIZON_LAUNCHER_HOME", "XDG_DATA_HOME",
@@ -31,7 +45,9 @@ class LoopbackClient:
         env["HORIZON_CONTROL"] = str(self.sock)
         address = f"127.0.0.1:{self.fixture.port}"
         display = [] if self.rendered else ["--headless"]
-        if self.rendered and self.args.wsl_distro:
+        if self.rendered and (self.args.wsl_distro or getattr(self.args, "offscreen", False)
+                              or getattr(self.args, "rainbow_owners", False)
+                              or getattr(self.args, "spectator_menu", False)):
             display = ["--offscreen"]
         with self.log.open("w") as log:
             self.process = subprocess.Popen(
@@ -43,17 +59,17 @@ class LoopbackClient:
                 stderr=subprocess.STDOUT,
             )
 
-    def ctl(self, *words):
+    def ctl(self, *words, timeout=8):
         proc = subprocess.run(
-            [str(self.args.ctl), "--socket", str(self.sock), "--timeout", "8", *words],
-            timeout=12, text=True, capture_output=True)
+            [str(self.args.ctl), "--socket", str(self.sock), "--timeout", str(timeout), *words],
+            timeout=timeout + 4, text=True, capture_output=True)
         require(proc.returncode == 0, (self.name, words, proc.stdout, proc.stderr))
         answer = json.loads(proc.stdout)
         require(not answer.get("error"), answer)
         return answer
 
-    def until(self, predicate):
-        end = time.monotonic() + (360 if self.args.wsl_distro else 120)
+    def until(self, predicate, *, timeout=None):
+        end = time.monotonic() + (timeout if timeout is not None else (360 if self.args.wsl_distro else 120))
         last = None
         while time.monotonic() < end:
             require(self.process.poll() is None,
@@ -83,4 +99,7 @@ class LoopbackClient:
             except Exception:
                 self.process.kill()
                 self.process.wait(timeout=10)
+        if self._socket_dir is not None:
+            self._socket_dir.cleanup()
+            self._socket_dir = None
 

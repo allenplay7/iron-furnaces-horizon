@@ -4,6 +4,7 @@ import argparse
 import os
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,16 +14,23 @@ def main():
     parser.add_argument('--test', action='store_true')
     parser.add_argument('--jei-source', type=Path, help='Compile the optional adapter with a local Hippeds JEI checkout.')
     args = parser.parse_args()
+    # Share compiled dependencies, while isolating each adapter's source.
+    # Removed modules must never be supplied by an earlier viewer checkout.
+    parent = ROOT / '.build/migration-v3'
+    parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='check-', dir=parent) as work:
+        check(args, Path(work))
+
+
+def check(args, dest):
     source = args.source.resolve()
-    dest = ROOT / '.build/migration-v3/check-project'
-    dest.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(ROOT / 'native-v3/src', dest / 'src', dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'native-v3/src', dest / 'src')
     manifest = (ROOT / 'native-v3/Cargo.toml').read_text()
     manifest = manifest.replace('.horizon/sdk/api', source.as_posix())
     if args.jei_source:
         # Reproduce the launcher's optional Cargo alias in the isolated test project.
         jei = dest / 'jei_hzn'
-        shutil.copytree(args.jei_source.resolve() / 'src', jei / 'src', dirs_exist_ok=True)
+        shutil.copytree(args.jei_source.resolve() / 'src', jei / 'src')
         jei_manifest = (args.jei_source / 'Cargo.toml').read_text()
         (jei / 'Cargo.toml').write_text(jei_manifest.replace('.horizon/sdk/api', source.as_posix()))
         manifest = manifest.replace(

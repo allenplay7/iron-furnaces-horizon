@@ -32,6 +32,7 @@ impl Hooks for IronFurnaces {
         ui::item_tooltip(h, e.stack, e.lines);
     }
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        ui::display::register(r);
         r.register_recipe_type("ironfurnaces:generator_blasting");
         r.register_raw_recipe_serializer(
             "ironfurnaces:generator_blasting",
@@ -52,13 +53,12 @@ impl Hooks for IronFurnaces {
             r.block_entity_part(&kind, Machine)
                 .expect("unique machine part");
             let heater = id == "ironfurnaces:heater";
-            let slots = if heater { 1 } else { 19 };
+            let slots = ui::container_width(id);
             r.block_container(
                 &block,
                 ModContainer {
                     slots,
                     // Side settings are world-relative; the custom handlers enforce them.
-                    facing: None,
                     faces: std::array::from_fn(|_| (0..slots).collect()),
                     inputs: if heater {
                         vec![0]
@@ -81,10 +81,10 @@ impl Hooks for IronFurnaces {
                 },
             );
             let tier = rules::Tier::from_block(id);
-            r.block_entity_capability_before_game(&ENERGY, &kind, move |_, _, _, offer| {
+            r.block_entity_capability_offer_before_game(&ENERGY, &kind, move |_, _, _, offer| {
                 offer.offer(move |_, at| Box::new(power::MachineEnergy(at, tier)));
             });
-            r.block_entity_capability_before_game(&ITEMS, &kind, |_, _, _, offer| {
+            r.block_entity_capability_offer_before_game(&ITEMS, &kind, |_, _, _, offer| {
                 offer.offer(|_, at| Box::new(inventory::MachineItems(at)));
             });
         }
@@ -151,13 +151,23 @@ impl Hooks for IronFurnaces {
             let _ = config::load_text(&e.config.text);
         }
     }
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        ui::display::joined(host, event);
+    }
+    fn client_player_logging_out(&self, _: &mut dyn ClientHost, _: &mut ClientPlayerLoggingOutEvent) {
+        ui::display::clear();
+    }
+    fn server_tick(&self, host: &mut dyn ServerHost, _: &mut ServerTickEvent<'_>) {
+        ui::display::flush(host);
+    }
     fn config_reloading(&self, _: HostSide, e: &mut ConfigReloadingEvent<'_>) {
-        if e.config.mod_id == MOD_ID {
-            let _ = config::load_text(&e.config.text);
+        if e.config.mod_id == MOD_ID && config::load_text(&e.config.text).is_ok() {
+            ui::display::changed();
         }
     }
     fn config_unloading(&self, _: &mut dyn ServerHost, e: &mut ConfigUnloadingEvent<'_>) {
         if e.config.mod_id == MOD_ID {
+            ui::display::clear();
             config::reset();
         }
     }

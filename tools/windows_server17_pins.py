@@ -1,0 +1,6 @@
+"""Windows server profile for the December 25 SDK."""
+PIN = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
+PACKAGE = "a8d485fece603b6dd84ad7178635334fc93a521b1b4dd1b55ac002f2ff57ba62"
+VERSION = "0.3.5-dev.17"
+TAG = "nightly-2026-12-25-0342a42"
+RUNTIME_INDEX = "84ccb4c81ea87761fb7cbb506ae701bc00d3fda9086935a26a9264bf37af4d2e"

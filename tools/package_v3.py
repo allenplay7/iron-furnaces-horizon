@@ -33,7 +33,12 @@ def runtime_cargo_manifest(path):
     return runtime
 
 
-def package():
+def package(*, workspace=None):
+    """Read the checkout and keep all generated files in the selected workspace."""
+    if workspace is None:
+        workspace = ROOT
+    elif any(workspace.iterdir()):
+        raise FileExistsError("An isolated build requires an empty workspace")
     native = ROOT / 'native-v3'
     content = ROOT / 'content/ironfurnaces'
     manifest = tomllib.loads((native / 'horizon-mod.toml').read_text())
@@ -56,7 +61,7 @@ def package():
     # Native archives accept root README/LICENSE/NOTICE prefixes, not arbitrary
     # Markdown filenames. Preserve the complete modification notice under one.
     entries['NOTICE-MODIFICATIONS.md'] = (ROOT / 'MODIFICATIONS.md').read_bytes()
-    stage = ROOT / '.build/migration-v3/mod'
+    stage = workspace / '.build/migration-v3/mod'
     stage.mkdir(parents=True, exist_ok=True)
     # Only our generated stage may be replaced; never touch a user's installed mod.
     for path in stage.rglob('*'):
@@ -66,7 +71,7 @@ def package():
         path = stage / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    out = ROOT / 'dist' / f'{manifest["id"]}-{manifest["version"]}.hmod'
+    out = workspace / 'dist' / f'{manifest["id"]}-{manifest["version"]}.hmod'
     out.parent.mkdir(exist_ok=True)
     # Stored entries avoid different zlib versions emitting different deflate
     # streams on Windows/Linux. The small source package stays reproducible.

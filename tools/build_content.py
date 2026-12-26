@@ -34,6 +34,35 @@ UI_LABELS = {
     "copy_settings": "Right click a furnace to copy its settings.",
     "apply_settings": "Sneak and right click to apply copied settings.",
     "facing": "Facing",
+    "hint_one_tick": "Base cook time  1 tick",
+    "hint_cook": "Base cook time  {ticks} ticks",
+    "hint_batch": "Up to {count} items per batch",
+    "hint_bonus": "Generator bonus  {rate} FE/t",
+    "hint_tiers": "Run all nine base generators.",
+    "hint_buffers": "Leave room in their buffers.",
+    "hint_owner": "One Rainbow generator per owner.",
+    "hint_upgrade": "Right-click to upgrade",
+    "hint_from": "From  {block}",
+    "hint_to": "To  {block}",
+    "hint_install": "Right-click a furnace to install",
+    "hint_faster": "Halves cooking time",
+    "hint_speed_cost": "Doubles fuel use per batch",
+    "hint_efficient": "Doubles batches per fuel item",
+    "hint_slower": "Adds 25% to cooking time",
+    "hint_parallel": "Cooks in parallel lanes",
+    "hint_powered": "Requires FE instead of fuel",
+    "hint_generate": "Turns fuel into FE",
+    "hint_no_cooking": "Disables cooking",
+    "hint_smoke": "Uses smoking recipes only",
+    "hint_blast": "Uses blasting recipes only",
+    "hint_pumpkin": "Right-click for a pumpkin skin",
+    "hint_gift": "Right-click for a gift wrap skin",
+    "hint_remove": "To remove, sneak and right-click",
+    "hint_empty": "with an empty hand.",
+    "hint_fuel_left": "Fuel uses left  {count}",
+    "hint_rainbow": "Craft a Rainbow Furnace",
+    "hint_core": "Surround one Rainbow Core",
+    "hint_plates": "with eight pieces of plating.",
 }
 EXTERNAL_TAGS = frozenset({"c:ingots/silver", "c:ingots/allthemodium", "c:ingots/vibranium", "c:ingots/unobtainium", "c:storage_blocks/allthemodium", "c:storage_blocks/vibranium", "c:storage_blocks/unobtainium"})
 VANILLA_TAGS = {
@@ -130,13 +159,21 @@ def block_definition(tier: str) -> dict:
     state_properties = {name: {"type": "enum", "values": ["0", "1", "2"]}
                         for name in ("type", "jovial")}
     default_state = {"type": "0", "jovial": "0"}
+    if tier == "crystal":
+        # Fabric's BlockCrystalFurnace implements SimpleWaterloggedBlock.
+        # The wet and dry states share the original 72 model selectors.
+        state_properties["waterlogged"] = {"type": "boolean"}
+        default_state["waterlogged"] = "false"
     if tier == "million":
         state_properties["rainbow"] = {"type": "boolean"}
         default_state["rainbow"] = "false"
-    # The pinned registry checker predates the state_light declaration. The
-    # furnace template already supplies its lit-state emission, so leaving the
-    # override out keeps the package compatible with both checkers.
+    # Fabric Registration.furnaceBlockProperties emits 14. Keep lit for
+    # the model and sync the server's light suppression separately.
+    state_properties["light_mode"] = {"type": "enum", "values": ["legacy", "normal", "off"]}
+    default_state["light_mode"] = "legacy"
     return {"template": "minecraft:furnace", "properties": properties,
+            "state_light": {"properties": ["lit", "light_mode"],
+                            "values": {"true,legacy": 13, "true,normal": 14}, "default": 0},
             "state_properties": state_properties, "default_state": default_state}
 
 

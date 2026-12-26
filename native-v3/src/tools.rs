@@ -173,8 +173,10 @@ pub fn interact(host: &mut dyn ServerHost, click: &BlockClick<'_>) -> Option<Int
                 };
                 let mut installed = s.clone();
                 let _ = installed.set_count(1);
+                // Creative swaps neither spend the held stack nor eject the old augment.
+                let creative = player.is_creative(host).unwrap_or(false);
                 let result: Result<(), ()> = host.transaction(|host, tx| {
-                    if !player.is_creative(host).unwrap_or(false)
+                    if !creative
                         && hand.extract(host, tx, &ItemResource::of(s), 1) != 1
                     {
                         return Err(());
@@ -182,7 +184,7 @@ pub fn interact(host: &mut dyn ServerHost, click: &BlockClick<'_>) -> Option<Int
                     entity
                         .set_item_slot(host, tx, slot, Some(installed))
                         .map_err(|_| ())?;
-                    if let Some(previous) = previous {
+                    if let Some(previous) = previous.filter(|_| !creative) {
                         level
                             .spawn_item(
                                 host,

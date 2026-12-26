@@ -1,7 +1,7 @@
 """Exercise player-driven furnace input and output with a rendered offline client.
 
 The server commands arrange a disposable fixture and observe authoritative
-inventory state; they do not transfer ingredients or results into the furnace.
+inventory state. The separate generator scenario supplies fuel by command.
 A simultaneous headless peer checks that the result belongs only to the actor.
 """
 import argparse
@@ -13,13 +13,30 @@ from pathlib import Path
 import time
 import uuid
 
-from smoke import require
+from smoke import create_scratch, require
 from test_dedicated import Dedicated, PIN, POS
 from test_hosted_client import provenance, sha256
 from rendered_loopback_client import LoopbackClient
 
 ACTOR = "FurnaceMenuCI"
 PEER = "FurnaceMenuPeer"
+
+
+class LauncherFixture(Dedicated):
+    """Use the launcher's server command with the selected native client build."""
+
+    def server_command(self):
+        client = self.args.client
+        self.env["HORIZON_LAUNCHER_HOME"] = str(client.parents[2])
+        return [str(self.args.launcher), "server", "--dir", str(self.world),
+                "--version", client.parent.name]
+
+
+class InstalledFixture(Dedicated):
+    """Start the selected native program in dedicated mode, without launcher staging."""
+
+    def server_command(self):
+        return [str(self.args.client), "--resources", str(self.args.resources), "--dedicated", "--nogui"]
 
 
 def run(args):
@@ -29,23 +46,67 @@ def run(args):
         "blasting": ("raw_iron", "raw iron", "iron_ingot", "raw_gold"),
         "smoking": ("beef", "raw beef", "cooked_beef", "chicken"),
     }[mode]
-    provenance(args.engine, "server")
+    if args.engine:
+        provenance(args.engine, "server")
+    else:
+        require(args.client.parent.parent.name == "versions"
+                and re.fullmatch(r"native-[0-9a-f]+-[0-9a-f]+", args.client.parent.name),
+                "Select an installed native client in an isolated launcher home")
     provenance(args.client, "client")
+    if args.jei_world_fuels or args.stack_partners:
+        from trio15_pins import SOURCES as TRIO15, GUIDE_TRIO
+        from test_jei_handbook import HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, STOCK, paired_sources
+        from test_jei_custom_fuels import hosted, write_pack
+        record = json.loads(args.client.with_name("native-mods.json").read_bytes())
+        from package_ae2_timing import verify_libraries
+        pair = paired_sources(record, allow_timing=True)
+        verify_libraries(record, args.client, pair)
+        if args.engine:
+            server = json.loads(args.engine.with_name("native-mods.json").read_bytes())
+            require(not server["left_out"] and len(server["mods"]) == len(pair)
+                    and {m["id"]: (m["version"], m["sha256"]) for m in server["mods"]} == pair,
+                    "Client/server source mismatch")
+            verify_libraries(server, args.engine, pair)
     require(not args.run_dir.exists(), "Expected a fresh run directory")
     require(not args.run_dir.is_relative_to(args.resources), "Keep resources separate")
-    fixture = Dedicated(args, fixture_client=True)
+    create_scratch(args.client_games, args.run_dir, args.resources)
+    fixture_type = LauncherFixture if args.launcher else Dedicated
+    if args.installed_server:
+        require((args.client.parent / ".installed").is_file(), "Expected an installed Horizon build")
+        fixture_type = InstalledFixture
+    fixture = fixture_type(args, fixture_client=True)
+    if args.server_tables:
+        create_scratch(args.server_tables, args.run_dir, args.resources)
+        overlay = fixture.world / ".horizon-cache" / "mod-content"
+        overlay.parent.mkdir()
+        overlay.symlink_to(args.server_tables, target_is_directory=True)
+        require(overlay.samefile(args.server_tables), "Could not isolate server resource tables")
     allowlist = [{"uuid": str(uuid.UUID(bytes=hashlib.md5(
         f"OfflinePlayer:{name}".encode(), usedforsecurity=False
     ).digest(), version=3)), "name": name} for name in (ACTOR, PEER)]
     (fixture.world / "whitelist.json").write_text(json.dumps(allowlist), encoding="utf-8")
     actor = LoopbackClient(args, fixture, ACTOR, "-actor", rendered=True)
-    peer = LoopbackClient(args, fixture, PEER, "-peer")
-    result = {"sdk": PIN, "server_sha256": sha256(args.engine),
+    peer = LoopbackClient(args, fixture, PEER, "-peer", rendered=args.spectator_menu or bool(args.stack_partners))
+    result = {"sdk": PIN,
               "client_sha256": sha256(args.client),
               "classification": "rendered offline loopback client menu clicks; headless peer; command fixture setup",
               "checks": [], "jei_observer": args.jei, "recipe_mode": mode,
               "ingredient": ingredient, "output": output}
 
+    if args.launcher:
+        record = json.loads(args.client.with_name("native-mods.json").read_text())
+        result.update(launcher_sha256=sha256(args.launcher), native_version=args.client.parent.name,
+                      native_sources={m["id"]: (m["version"], m["sha256"]) for m in record["mods"]},
+                      classification="Launcher server, offline loopback, two native test clients")
+        expected = {"ironfurnaces_foundry", "jei_hzn"} if args.jei else {"ironfurnaces_foundry"}
+        if args.jei_world_fuels or args.stack_partners:
+            expected = set(pair)
+        require(set(result["native_sources"]) == expected, "Unexpected launcher mod set")
+    elif args.installed_server:
+        result.update(server_sha256=result["client_sha256"], native_version=args.client.parent.name,
+                      server_mode="installed client --dedicated --nogui")
+    else:
+        result["server_sha256"] = sha256(args.engine)
     if args.wsl_distro:
         records = [json.loads(binary.with_name("native-mods.json").read_text())
                    for binary in (args.client, args.engine)]
@@ -54,7 +115,8 @@ def run(args):
         require(sources(records[0]) == sources(records[1]), "Client/server source mismatch")
         result["native_sources"] = sources(records[0])
         if args.jei:
-            require(set(result["native_sources"]) == {"ironfurnaces_foundry", "jei_hzn"},
+            expected = set(pair) if args.jei_world_fuels or args.stack_partners else {"ironfurnaces_foundry", "jei_hzn"}
+            require(set(result["native_sources"]) == expected,
                     "Expected the paired JEI and Foundry builds")
         result["classification"] = "Windows rendered actor and headless peer, offline Linux WSL loopback"
 
@@ -93,6 +155,21 @@ def run(args):
                 return
             time.sleep(0.2)
         raise AssertionError((client.name, item, count, last))
+
+    def check_gui_atlas():
+        if args.require_gui_atlas:
+            # Check the pinned renderer's rejection diagnostics after the
+            # rendered actor has opened the menu and exercised the recipe.
+            log = actor.log.read_text(encoding="utf-8", errors="replace")
+            require(bool(log.strip()), "Missing rendered client diagnostics")
+            warnings = [line for line in log.splitlines()
+                        if "atlas ironfurnaces:gui skipped" in line
+                        or "atlas ironfurnaces:gui:" in line
+                        or ("sprite source " in line and "ironfurnaces:" in line
+                            and "skipped" in line)]
+            result["gui_atlas_diagnostics"] = warnings
+            require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
+            mark("no_gui_atlas_rejection_diagnostics")
 
     def jei_file(name):
         # Only the fresh actor's isolated directories are searched, never a
@@ -583,6 +660,34 @@ def run(args):
         mark("jei_actual_player_ingredient_transfer")
 
     try:
+        if args.jei_world_fuels or args.stack_partners:
+            (actor.directory / "options.txt").write_text("tutorialStep:none\nchatVisibility:2\n", encoding="ascii")
+            result.update(native_sources=pair, jei_observer=False)
+            if args.jei_world_fuels:
+                write_pack(fixture.world / "world")
+            if args.stack_partners:
+                from hosted_silver import install, named_menu, race, shared_page, verify_sessions
+                (peer.directory / "options.txt").write_bytes((actor.directory / "options.txt").read_bytes())
+                result["partners"] = install(args.stack_partners, pair, fixture, (actor, peer))
+                if args.depths:
+                    from hosted_depths import install as install_depths
+                    require(pair in (REOPEN, TRIO15, GUIDE_TRIO), "The optional recipes require pack 14 or 15")
+                    result["extra_packages"] = install_depths(
+                        args.depths, fixture.world, actor.directory, peer.directory)
+                if args.wsl_distro:
+                    result["classification"] = "Offline WSL dedicated server and two rendered Windows survival clients"
+                elif args.launcher:
+                    result["classification"] = "Offline launcher server and two rendered survival clients"
+                elif args.installed_server:
+                    result["classification"] = "Installed native build in dedicated mode and two rendered survival clients"
+                else:
+                    result["classification"] = "Offline dedicated server and two rendered survival clients"
+        if args.server_hints:
+            config = fixture.world / "config/ironfurnaces_foundry.json"
+            config.parent.mkdir(exist_ok=True)
+            with config.open("x", encoding="utf-8") as stream:
+                json.dump({"furnaces": {"gold_furnace": {"speed": 41}},
+                           "misc": {"lightupdates": False}}, stream)
         fixture.start()
         fixture.seed("iron", count=1)
         # Reset the seeded ingredients before either player connects.
@@ -600,13 +705,55 @@ def run(args):
         fixture.command("tick unfreeze")
         for client in (actor, peer):
             client.start()
-            client.until(lambda state: bool(state.get("server") and state.get("player")))
+            client.until(lambda state: bool(state.get("server") and state.get("player")),
+                         timeout=args.join_timeout)
             fixture.condition(f"if entity @a[name={client.name}]")
             fixture.command(f"gamemode survival {client.name}")
             fixture.command(f"clear {client.name}")
         mark("two_clients_joined")
+        if args.stack_partners and args.jei_world_fuels and pair in (NAMES, REOPEN, TRIO15, GUIDE_TRIO):
+            result["named_frames"] = named_menu(fixture, actor, peer)
+            mark("two_open_named_furnace_menus")
+            if pair in (REOPEN, TRIO15, GUIDE_TRIO):
+                result["shared_page"] = shared_page(fixture, actor, peer, eventually)
+                mark("shared_tab_retained_then_reset_both_orders")
+                if args.depths:
+                    from hosted_depths import progression
+                    result["depths"] = progression(fixture, actor, peer, eventually)
+                    mark("both_players_crafted_and_applied_upgrades_without_losing_inputs")
+        if args.furnace_light:
+            from test_furnace_light import multiplayer
+            result["light"] = multiplayer(fixture, actor, peer, args.run_dir if args.server_hints else None)
+            mark("server_light_setting_reaches_both_clients")
+            result.update(status="passed", simultaneous_clients=2,
+                          classification="Offline server lighting, rendered actor and headless peer")
+            return
+        if args.rainbow_owners:
+            from test_rainbow_owners import exercise
+            def prepare_return(client):
+                from hosted_silver import install_client
+                require(install_client(args.stack_partners, pair, client.directory) == result["partners"],
+                        "Changed reconnect partners")
+                if args.depths:
+                    require(install_depths(args.depths, client.directory) == result["extra_packages"],
+                            "Changed reconnect content")
+
+            result["rainbow"] = exercise(fixture, actor, peer, mark,
+                                         prepare_return if args.stack_partners else None)
+            result.update(status="passed", simultaneous_clients=2)
+            return
         iron_recipe = "iron_ingot_from_smelting_raw_iron"
         gold_recipe = "gold_ingot_from_smelting_raw_gold"
+        if args.spectator_menu:
+            from test_spectator_menu import exercise
+            for client in (actor, peer):
+                reset_recipe(client, gold_recipe)
+            result["spectator"] = exercise(fixture, actor, peer, mark, gold_recipe,
+                                           take_recipe, eventually, inventory_count)
+            check_gui_atlas()
+            result.update(status="passed", simultaneous_clients=2, ingredient="raw_gold",
+                          output="gold_ingot", classification="Two rendered offline clients, spectator and survival")
+            return
         if args.verify_recipe_awards:
             for client in (actor, peer):
                 reset_recipe(client, iron_recipe)
@@ -622,6 +769,32 @@ def run(args):
         actor.until(lambda state: state.get("screen") not in (None, "", "playing"))
         result["opened_menu"] = actor.ctl("menu")
         mark("player_opened_menu")
+        if args.jei_world_fuels:
+            result["world_fuels"] = hosted(fixture, actor, mark, peer if args.stack_partners else None)
+            for client in (actor, peer):
+                require(client.process.poll() is None, "Client exited during reload")
+                fixture.condition(f"if entity @a[name={client.name}]")
+                inventory_count(client, ingredient, int(client is actor))
+                inventory_count(client, "coal", int(client is actor))
+            mark("both_clients_online_after_reload_and_inventories_intact")
+            if args.stack_partners:
+                result["silver"] = race(fixture, actor, peer, mark, eventually)
+                if pair in (STOCK, HINTS, NOTICE_PAIR, PAGES, SWAPS, NAMES, REOPEN, TRIO15, GUIDE_TRIO):
+                    for attempt in result["silver"]["attempts"]:
+                        require(attempt["initial_client_counts"] in ([0, 0], attempt["server_counts"]),
+                                ("Premature client inventory change", attempt))
+                    mark("no_simultaneous_client_claims")
+            check_gui_atlas()
+            result.update(status="passed", simultaneous_clients=2)
+            return
+        if args.jei_generator:
+            from test_jei_generator import check_generator_pages
+            result["jei_observer"] = not args.viewer_replay
+            result["generator"] = check_generator_pages(
+                fixture, actor, jei_click, jei_hit, jei_wait, jei_text, mark, args.viewer_replay)
+            check_gui_atlas()
+            result.update(status="passed", simultaneous_clients=2)
+            return
         # Native furnace GUI uses hotbar IDs 0/1 and output ID 302,
         # matching the existing integrated-world menu smoke test.
         if args.jei:
@@ -659,19 +832,7 @@ def run(args):
             take_recipe(peer, iron_recipe, False)
             take_recipe(actor, iron_recipe, False)
             mark("only_iron_recipient_learned_smelting")
-        if args.require_gui_atlas:
-            # Check the pinned renderer's rejection diagnostics after the
-            # rendered actor has opened the menu and exercised the recipe.
-            log = actor.log.read_text(encoding="utf-8", errors="replace")
-            require(bool(log.strip()), "Missing rendered client diagnostics")
-            warnings = [line for line in log.splitlines()
-                        if "atlas ironfurnaces:gui skipped" in line
-                        or "atlas ironfurnaces:gui:" in line
-                        or ("sprite source " in line and "ironfurnaces:" in line
-                            and "skipped" in line)]
-            result["gui_atlas_diagnostics"] = warnings
-            require(not warnings, ("Foundry GUI atlas or sprite rejected", warnings))
-            mark("no_gui_atlas_rejection_diagnostics")
+        check_gui_atlas()
         if args.factory_auto_split:
             # Command setup only; both setting changes below are real rendered
             # mouse clicks and the dedicated server is the authoritative oracle.
@@ -708,6 +869,56 @@ def run(args):
                 return [x, y]
 
             origin = open_factory()
+            def setting(x, y, expected, *, right=False):
+                # Each state change needs a click and a server observation.
+                px, py = (str(round(o + d)) for o, d in zip(origin, (x, y)))
+                actor.ctl("click-at", px, py, *(["right"] if right else []))
+                eventually(f"if data block {POS} {{{expected}}}")
+
+            def check_page(visible, hidden):
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    ids = {w["id"] for w in actor.ctl("ui")["widgets"]}
+                    if (all(f"slot-{n}" in ids for n in visible)
+                            and all(f"slot-{n}" not in ids for n in hidden)):
+                        return
+                    time.sleep(0.2)
+                raise AssertionError(("Stale tab layout", visible, hidden, sorted(ids)))
+
+            augments, lanes = (303, 304, 305), (309, 310, 315, 316)
+            setting(166, 9, "AugmentTab:1")
+            check_page(augments, lanes)
+            setting(166, 9, "AugmentTab:0")
+            check_page(lanes, augments)
+            mark("rendered_augment_tab_exchanges_visible_slots")
+            for x, key in ((205, "AutoInput"), (251, "AutoOutput")):
+                for value in (1, 0):
+                    setting(x, 67, f"{key}:{value}")
+            mark("rendered_automatic_input_output_toggle_both_ways")
+            for mode in (1, 2, 3, 4):
+                setting(192 + 18 * mode, 97, f"RedstoneMode:{mode}")
+            for value in range(1, 16):
+                setting(263, 116, f"RedstoneValue:{value}")
+            setting(263, 116, "RedstoneValue:15")
+            setting(193, 116, "RedstoneValue:14")
+            for value in range(13, -1, -1):
+                setting(193, 116, f"RedstoneValue:{value}")
+            setting(193, 116, "RedstoneValue:0")
+            setting(192, 97, "RedstoneMode:0,RedstoneValue:0")
+            mark("rendered_five_redstone_modes_and_bounded_value")
+            sides_off = ",".join(f"Side{n}:0" for n in range(6))
+            setting(228, 136, sides_off)
+            for side in range(6):
+                x, y = 198 + 30 * (side % 3), 29 + 18 * (side // 3)
+                for value in (1, 2, 3, 4, 0):
+                    setting(x, y, f"Side{side}:{value}")
+                for value in (4, 3, 2, 1):
+                    setting(x, y, f"Side{side}:{value}", right=True)
+            fixture.condition(f"if data block {POS} {{Side0:1,Side1:1,Side2:1,Side3:1,Side4:1,Side5:1}}")
+            setting(228, 136, sides_off)
+            fixture.slot(9, "raw_iron", 5)
+            fixture.slot(10, "raw_iron", 0)
+            mark("rendered_six_faces_forward_reverse_reset_keeps_inventory")
             main_click = click_split(origin, (16, 63))
             eventually(f"if data block {POS} {{AutoSplit:1}}")
             eventually(f'if data block {POS} Items[{{Slot:9b,id:"minecraft:raw_iron",count:3}}]')
@@ -1093,6 +1304,14 @@ def run(args):
         finally:
             try:
                 fixture.stop()
+                if args.stack_partners and result.get("status") == "passed":
+                    verify_sessions(fixture, (actor, peer))
+                    if args.depths:
+                        from hosted_depths import verify_offline
+                        result["local_server"] = verify_offline(fixture.world, allowlist)
+            except Exception as error:
+                result.update(status="failed", error=str(error))
+                raise
             finally:
                 if args.jei:
                     for name in ("categories.txt", "tabs.txt", "station-screen.txt",
@@ -1105,23 +1324,87 @@ def run(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    for key in ("engine", "client", "ctl", "resources", "run-dir"):
+    server = ap.add_mutually_exclusive_group(required=True)
+    server.add_argument("--engine", type=lambda path: Path(path).resolve())
+    server.add_argument("--launcher", type=lambda path: Path(path).resolve(),
+                        help="use launcher server with --client from an isolated launcher home")
+    server.add_argument("--installed-server", action="store_true",
+                        help="run the same installed native client in dedicated mode for a five-mod test")
+    ap.add_argument("--server-tables", type=lambda path: Path(path).resolve(),
+                    help="fresh scratch folder for dedicated resource tables (requires directory symlinks)")
+    ap.add_argument("--server-start-timeout", type=int, default=300,
+                    help="seconds to allow for dedicated server resource loading")
+    for key in ("client", "ctl", "resources", "run-dir"):
         ap.add_argument("--" + key, type=lambda path: Path(path).resolve(), required=True)
     ap.add_argument("--verify-recipe-awards", action="store_true",
                     help="check recipe discovery for the winner and absence for the peer")
+    ap.add_argument("--server-hints", action="store_true",
+                    help="capture a gold furnace hint before and after server-only config reloads")
+    ap.add_argument("--furnace-light", action="store_true",
+                    help="measure the effect of a server light setting on both clients")
     ap.add_argument("--factory-auto-split", action="store_true",
                     help="test both rendered factory Auto Split buttons, distribution and restart")
     ap.add_argument("--contested-restart", action="store_true",
                     help="restart with two pending furnaces and race two rendered players for one result")
     ap.add_argument("--wsl-distro", help="Run the exported server under this WSL distribution")
+    ap.add_argument("--client-games", type=lambda value: Path(value).resolve(),
+                    help="fresh scratch directory for the two clients, separate from the server and logs")
+    ap.add_argument("--join-timeout", type=int,
+                    help="seconds to allow each client to load resources and join on first startup")
+    ap.add_argument("--offscreen", action="store_true",
+                    help="render the interactive clients without opening visible windows")
     ap.add_argument("--accept-eula", action="store_true")
+    ap.add_argument("--rainbow-owners", action="store_true",
+                    help="check two-player Rainbow ownership, disconnect and reconnect")
+    ap.add_argument("--spectator-menu", action="store_true",
+                    help="switch to spectator with a furnace open and check the survival recipient")
     ap.add_argument("--require-gui-atlas", action="store_true",
                     help="fail on pinned renderer diagnostics for rejected Foundry GUI atlas or sprites")
+    ap.add_argument("--jei-generator", action="store_true", help="read generator FE pages and measure output")
+    ap.add_argument("--depths", type=Path, help="directory with Vast Depths and foundry_depths for pack 14 or 15")
+    ap.add_argument("--stack-partners", type=Path,
+                    help="add Jade and Vast Ores to the native trio and race two rendered clients for silver")
+    ap.add_argument("--jei-world-fuels", action="store_true", help="test a server-only fuel data pack")
+    ap.add_argument("--viewer-replay", type=Path, help="replay recorded coordinates on the uninstrumented viewer")
     ap.add_argument("--jei", action="store_true",
                     help="drive the rendered JEI overlay using the read-only hitbox observer")
     ap.add_argument("--jei-mode", choices=("smelting", "blasting", "smoking"), default="smelting",
                     help="use a fresh furnace with this recipe mode")
     args = ap.parse_args()
+    if args.join_timeout is not None and args.join_timeout <= 0:
+        ap.error("--join-timeout must be positive")
+    if args.server_start_timeout <= 0:
+        ap.error("--server-start-timeout must be positive")
+    if args.installed_server and not args.stack_partners:
+        ap.error("--installed-server requires --stack-partners with exact native source checks")
+    if args.server_tables and args.wsl_distro:
+        ap.error("--server-tables needs a local server")
+    if args.client_games and args.server_tables and (
+            args.server_tables.is_relative_to(args.client_games)
+            or args.client_games.is_relative_to(args.server_tables)):
+        ap.error("Use separate directories for --client-games and --server-tables")
+    if args.spectator_menu and (args.jei or args.contested_restart or args.factory_auto_split or args.rainbow_owners):
+        ap.error("--spectator-menu requires a standalone Foundry menu test")
+    if args.jei_world_fuels and (not args.jei or args.jei_generator or args.jei_mode != "smelting"
+                                 or args.contested_restart):
+        ap.error("--jei-world-fuels requires --jei alone with the default scenario")
+    if args.rainbow_owners and (args.jei or args.contested_restart or args.factory_auto_split or args.require_gui_atlas):
+        ap.error("--rainbow-owners runs independently of menu and viewer checks")
+    if args.depths and not args.stack_partners:
+        ap.error("--depths requires --stack-partners")
+    if args.stack_partners and not (args.jei_world_fuels or args.rainbow_owners or args.spectator_menu):
+        ap.error("--stack-partners needs a world-fuel, ownership or spectator test")
+    if args.viewer_replay and not args.jei_generator:
+        ap.error("--viewer-replay requires --jei-generator")
+    if not args.engine and args.wsl_distro:
+        ap.error("--wsl-distro requires a dedicated --engine export")
+    if args.jei_generator and (not args.jei or args.jei_mode != "smelting" or args.contested_restart):
+        ap.error("--jei-generator requires --jei with the default scenario")
+    if args.server_hints and not args.furnace_light:
+        ap.error("--server-hints requires the furnace light reload scenario")
+    if args.furnace_light and (args.jei or args.contested_restart or args.factory_auto_split
+                               or args.rainbow_owners or args.spectator_menu or args.require_gui_atlas):
+        ap.error("--furnace-light requires a standalone Foundry fixture without menu checks")
     if args.factory_auto_split and (args.jei or args.contested_restart):
         ap.error("--factory-auto-split requires the ordinary Foundry-only rendered fixture")
     if args.verify_recipe_awards and (args.jei or not args.contested_restart):

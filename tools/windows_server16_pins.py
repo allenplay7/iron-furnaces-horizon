@@ -1,0 +1,6 @@
+"""Immutable server profile included in the standalone dev.16 zipapp."""
+PIN = "4d72ee15124290ff73153c4e6ae696e730b69484"
+PACKAGE = "c5508282f212ab1241a062a53fec468518cf1a1edcd2d163497f511990e72c7b"
+VERSION = "0.3.5-dev.16"
+TAG = "nightly-2026-12-23-4d72ee1"
+RUNTIME_INDEX = "d9c013e069b54266650ea0dc60c8ebeb0b669dd59548e8b13a0afa11c367ef41"

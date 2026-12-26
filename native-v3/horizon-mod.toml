@@ -1,7 +1,7 @@
 id = "ironfurnaces_foundry"
 namespaces = ["ironfurnaces"]
 name = "Iron Furnaces: Foundry Edition"
-version = "0.3.5-dev.2"
+version = "0.3.5-dev.17"
 description = "Unofficial Rust port of Astryxion's Iron Furnaces: upgraded furnaces, electric factories, generators and wireless heating."
 authors = ["allenplay7"]
 api = "0.2"
@@ -12,8 +12,8 @@ capabilities = ["registries"]
 ironfurnaces = { version = "*", reason = "Install only one Iron Furnaces port. Both use the ironfurnaces namespace. Back up your world before switching." }
 
 [native]
-game = "26.3"
-horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+game = "26.4.1"
+horizon = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
 mixins = "4b21053b491513f3991272cca1898e39889de06c"
 
 # Compatibility hooks for dynamic menu layout; the typed API's Screen event has no data slots.
@@ -26,7 +26,7 @@ bindings = [
  { name = "screen", ty = "&mut OpenNativeScreen", value = "&mut *self" },
  { name = "window", ty = "i32", value = "window" },
  { name = "id", ty = "i16", value = "id" },
- { name = "value", ty = "i16", value = "value" },
+ { name = "value", ty = "i32", value = "value" },
 ]
 [[native.mixin]]
 id = "hidden-slots"
@@ -74,6 +74,30 @@ helper = "src/mixins/machine_click_after.rs"
 bindings = [
  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
  { name = "packet", ty = "&play::ContainerClick", value = "p" },
+]
+
+# A sparse load can leave a shorter backing inventory until the first tick.
+[[native.mixin]]
+id = "machine-open"
+target = "horizon_client::game::lan_actions::menus::Game<'_>::open_block_menu_with_opener"
+kind = "HEAD"
+helper = "src/mixins/machine_open.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "pos", ty = "(i32, i32, i32)", value = "pos" },
+]
+
+# Reopen on working slots after successful admission, preserving concurrent views.
+[[native.mixin]]
+id = "machine-page"
+target = "horizon_client::game::native_hooks::Game<'_>::mod_container_guest_opener_changed"
+kind = "HEAD"
+helper = "src/mixins/machine_page.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "conn", ty = "u32", value = "conn" },
+ { name = "pos", ty = "(i32, i32, i32)", value = "pos" },
+ { name = "open", ty = "bool", value = "open" },
 ]
 
 [[native.module]]

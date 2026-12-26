@@ -1,6 +1,6 @@
 """Run real furnace tests on a disposable, loopback-only dedicated Horizon server.
 
-Requires a matching native server export and privately prepared Minecraft 26.3
+Requires a matching native server export and privately prepared Minecraft 26.3 or 26.4.1
 resources. No client is connected: this checks the dedicated simulation, not
 multiplayer synchronization or JEI. Never upload the export, resources or world.
 """
@@ -26,6 +26,9 @@ from smoke import TIERS, require
 SUPPORTED_PINS = (
     "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
     "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+    "fe2aeab55844548807f4d4569ef6d4eae54906b1",
+    "4d72ee15124290ff73153c4e6ae696e730b69484",
+    "0342a42bd8279d6d5ba4b06ef6f3271b797f5667",
 )
 PIN = os.environ.get("HORIZON_PIN", SUPPORTED_PINS[0])
 if PIN not in SUPPORTED_PINS:
@@ -102,7 +105,8 @@ class Dedicated:
 
         engine = linux_path(self.args.engine)
         home = linux_path(self.world)
-        resources = engine.rsplit("/", 1)[0] + "/.local/horizon-client/26.3"
+        from check_native_build import game_for_pin
+        resources = engine.rsplit("/", 1)[0] + "/.local/horizon-client/" + game_for_pin(PIN)
         return ["wsl.exe", "-d", distro, "--cd", home, "--exec",
                 "env", "-i", "PATH=/usr/bin:/bin", "HOME=" + home,
                 "HORIZON_NO_AUDIO=1", "HORIZON_NO_DISCORD=1",
@@ -131,7 +135,7 @@ class Dedicated:
         self.reader.start()
         # Queue before the main loop to preserve exact paid ticks on restart.
         self.send("tick freeze")
-        self.wait(r"Done \(", timeout=300)
+        self.wait(r"Done \(", timeout=getattr(self.args, "server_start_timeout", 300))
         self.command("tick freeze")
         self.command("forceload add 4 2")
         deadline = time.monotonic() + 45
@@ -577,6 +581,23 @@ class Dedicated:
             "new_outputs": {"iron_ingot": 1, "gold_ingot": 1},
             "energy_debit": 8000, "restarts": 2, "duplicate_check_ticks": 160,
         }
+
+    def factory_mixed_split(self):
+        """The last occupied group is selected before the first donor seeds vacancies."""
+        observations = []
+        for initial, expected in ((8, [(6, 1, 1, 6)]), (2, [(1, 1, 0, 6), (1, 1, 3, 3)])):
+            self.factory_fixture(tier="gold")
+            self.command(f"data merge block {POS} {{energy:0,AutoSplit:1}}")
+            self.command(f"item replace block {POS} container.8 with minecraft:raw_iron {initial}")
+            self.command(f"item replace block {POS} container.11 with minecraft:raw_gold 6")
+            for counts in expected:
+                self.sprint(1)
+                for slot, count in enumerate(counts, 8):
+                    item = "raw_iron" if slot < (11 if initial == 8 else 10) else "raw_gold"
+                    self.slot(slot, item, count)
+                self.condition(f"if data block {POS} {{energy:0}}")
+                observations.append(counts)
+        self.results["factory_mixed_split"] = observations
 
     def factory_auto_split_safety(self):
         """Port the existing local-world factory safety fixture to dedicated CI."""
@@ -2006,6 +2027,7 @@ class Dedicated:
         self.factory_reservation_restart()
         self.factory_independent_blocked_lane_restart()
         self.factory_auto_split_safety()
+        self.factory_mixed_split()
         self.factory_storage_retry_restart()
         self.factory_redstone_pause_restart()
         self.ordinary_redstone_reset_restart()
@@ -2027,6 +2049,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("engine", "resources", "run-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--offline", action="store_true",
+                        help="Use offline mode on the loopback-only test server.")
     parser.add_argument("--accept-eula", action="store_true",
                         help="Only pass if you have accepted the Minecraft EULA.")
     args = parser.parse_args()
@@ -2051,8 +2075,8 @@ def main():
         parser.error(f"Native export must record server target and exact Horizon revision {PIN}")
     with args.engine.open("rb") as binary:
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
-    session = Dedicated(args)
-    result = {"expected_sdk": PIN, "recorded_sdk": provenance["horizon"],
+    session = Dedicated(args, fixture_client=args.offline)
+    result = {"offline": args.offline, "expected_sdk": PIN, "recorded_sdk": provenance["horizon"],
               "recorded_target": provenance["target"], "engine_sha256": digest,
               "native_export_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
               "classification": "dedicated gameplay, no clients", "cases": session.results}

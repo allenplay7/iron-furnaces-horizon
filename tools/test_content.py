@@ -1,5 +1,6 @@
 """Content integrity tests against the actual upstream source and art."""
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -25,9 +26,16 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(self.files[f"assets/ironfurnaces/blockstates/{block}.json"], original.read_bytes())
             definition = self.value(f"data/ironfurnaces/horizon/block/{block}.json")
             self.assertEqual(definition["template"], "minecraft:furnace")
-            # The pinned registry checker supplies furnace light from the
-            # template and rejects the newer explicit state_light override.
-            self.assertNotIn("state_light", definition)
+            if block == "crystal_furnace":
+                self.assertEqual(definition["state_properties"]["waterlogged"], {"type": "boolean"})
+                self.assertEqual(definition["default_state"]["waterlogged"], "false")
+            else:
+                self.assertNotIn("waterlogged", definition["state_properties"])
+                self.assertNotIn("waterlogged", definition["default_state"])
+            self.assertEqual(definition["state_properties"]["light_mode"], {"type": "enum", "values": ["legacy", "normal", "off"]})
+            self.assertEqual(definition["default_state"]["light_mode"], "legacy")
+            self.assertEqual(definition["state_light"], {
+                "properties": ["lit", "light_mode"], "values": {"true,legacy": 13, "true,normal": 14}, "default": 0})
             for name in ("type", "jovial"):
                 self.assertEqual(definition["state_properties"][name], {"type": "enum", "values": ["0", "1", "2"]})
                 self.assertEqual(definition["default_state"][name], "0")
@@ -100,6 +108,9 @@ class ContentTests(unittest.TestCase):
         source = self.resources / "data/ironfurnaces/recipe/generator_blasting"
         recipes = [b.read_json(path) for path in source.glob("*.json")]
         self.assertEqual(len(recipes), 12)
+        from test_blasting_fuels import FUELS
+        self.assertEqual({"minecraft:" + key: fe for key, fe in FUELS.items()},
+                         {r["ingredient"]: r["energy"] for r in recipes})
         self.assertEqual(self.value("data/ironfurnaces/generator_blasting.json"),
                          {recipe["ingredient"]: recipe["energy"] for recipe in recipes})
         for path in source.glob("*.json"):
@@ -167,6 +178,21 @@ class ContentTests(unittest.TestCase):
         broken["assets/ironfurnaces/blockstates/iron_furnace.json"] = b.encoded({"variants": {"type=0": {}}})
         with self.assertRaisesRegex(ValueError, "Missing or unsupported block states"):
             b.validate_content(broken)
+
+    def test_inventory_hint_translations_and_arguments(self):
+        language = "assets/ironfurnaces/lang/en_us.json"
+        english = self.value(language)
+        self.assertEqual(english, json.loads((b.DEFAULT_OUTPUT / language).read_bytes()))
+        ui = (b.ROOT / "native-v3/src/ui.rs").read_text(encoding="utf-8")
+        calls = re.findall(r'hint\(\s*"(\w+)",\s*"([^"]+)"', ui)
+        labels = {f"gui.ironfurnaces.hint_{key}": fallback for key, fallback in calls}
+        self.assertEqual(len(labels), 29)
+        self.assertEqual(labels, {k: v for k, v in english.items() if k.startswith("gui.ironfurnaces.hint_")})
+        placeholders = {"cook": "ticks", "bonus": "rate", "batch": "count",
+                        "from": "block", "to": "block", "fuel_left": "count"}
+        for key, fallback in calls:
+            expected = [placeholders[key]] if key in placeholders else []
+            self.assertEqual(re.findall(r"{(\w+)}", fallback), expected, key)
 
     def test_menu_output_is_result_only(self):
         menu = self.value("data/ironfurnaces/horizon/menu/furnace.json")

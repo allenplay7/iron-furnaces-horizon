@@ -309,6 +309,30 @@ def generator_economics(s):
     return found
 
 
+def factory_mixed_split(s):
+    """Four active lanes, one donor per idle pass, no power or cooking."""
+    pos = (4, 200, 2)
+    iron, gold = "minecraft:raw_iron", "minecraft:raw_gold"
+    def check(items):
+        for slot, (item, count) in enumerate(items, 8):
+            s.expect_slot(pos, slot, item, count)
+        require(s.integer(pos, "energy") == 0, "Unpowered factory changed energy")
+
+    for count in (8, 2):
+        s.machine(pos, tier="gold", mode="factory")
+        s.merge(pos, energy=0, AutoSplit=1)
+        s.replace(pos, 8, iron, count)
+        s.replace(pos, 11, gold, 6)
+        s.sprint(1)
+        if count == 8:
+            check([(iron, 6), (iron, 1), (iron, 1), (gold, 6)])
+        else:
+            check([(iron, 1), (iron, 1), (gold, 0), (gold, 6)])
+            s.sprint(1)
+            check([(iron, 1), (iron, 1), (gold, 3), (gold, 3)])
+    return {"first_donor": [6, 1, 1, 6], "limited": [[1, 1, 0, 6], [1, 1, 3, 3]]}
+
+
 def factory_safety(s):
     pos=(4,200,2)
     s.machine(pos,mode="factory")
@@ -317,8 +341,8 @@ def factory_safety(s):
     s.sprint(1)
     for slot in (9,10): s.expect_slot(pos,slot,"minecraft:raw_iron",32)
     s.sprint(159)
-    for slot in (9,10):
-        s.expect_slot(pos,slot,"minecraft:raw_iron",31)
+    for slot, count in ((9, 32), (10, 30)):
+        s.expect_slot(pos,slot,"minecraft:raw_iron",count)
         s.expect_slot(pos,slot+6,"minecraft:iron_ingot",1)
     require(s.integer(pos,"energy")==0,"Auto split duplicated available energy")
     s.machine(pos,mode="factory")
@@ -870,18 +894,111 @@ def wireless_unloaded(s):
     return {"source_distance":1014,"initial_chunk":"unloaded","cost":2000,"result":"one smelt"}
 
 
+def running_rainbow(s):
+    owner = s.owner()
+    for index, tier in enumerate(("copper", "iron", "silver", "gold", "diamond", "emerald",
+                                  "crystal", "obsidian", "netherite")):
+        pos = (index, 200, 10)
+        s.machine(pos, tier, "generator")
+        s.merge(pos, Owner=owner)
+        s.replace(pos, 6, "minecraft:coal", 64)
+    rainbow, heater = (12, 200, 10), (13, 200, 10)
+    s.machine(rainbow, "million", "generator")
+    s.merge(rainbow, Owner=owner, Side5=2)
+    s.setblock(heater, "ironfurnaces:heater")
+    return rainbow, heater
+
+
+def rainbow_sample(s, rainbow, heater):
+    block = s.call("block", *rainbow)["state"]
+    return dict(state=block, rate=s.integer(rainbow, "GenerationRate"),
+                bonus=s.integer(rainbow, "RainbowGen"), received=s.integer(heater, "energy"))
+
+
+def generator_swap(s):
+    """A generator that switches mode must retire both its rate and its model."""
+    rainbow, heater = running_rainbow(s)
+    s.sprint(5)
+
+    def sample():
+        return rainbow_sample(s, rainbow, heater)
+
+    before = sample()
+    require(before["rate"] == 50000 and before["bonus"] == 1 and "rainbow=true" in before["state"], before)
+    require(before["received"] > 0, before)
+    s.interact(rainbow, "ironfurnaces:augment_factory")
+    s.expect_slot(rainbow, 5, "ironfurnaces:augment_factory", 1)
+    s.sprint(1)
+    after = sample()
+    s.sprint(4)
+    settled = sample()
+    require(after == settled and after["received"] == before["received"], (before, after, settled))
+    require(after["bonus"] == after["rate"] == 0 and "rainbow=false" in after["state"]
+            and "lit=false" in after["state"], after)
+
+    # Reinstall the generator, then remove it without a replacement.
+    s.interact(rainbow, "ironfurnaces:augment_generator")
+    s.sprint(2)
+    resumed = sample()
+    require(resumed["rate"] == 50000 and resumed["bonus"] == 1
+            and resumed["received"] - settled["received"] == 100000, resumed)
+    s.command("item replace block 12 200 10 container.5 with minecraft:air")
+    s.expect_slot(rainbow, 5, "ironfurnaces:augment_generator", 0)
+    s.sprint(1)
+    removed = sample()
+    require(removed == dict(settled, received=resumed["received"]), removed)
+
+    # Emulate saved flags after the previous build has already reconciled
+    # the augment signature. A transition-only fix would miss this case.
+    s.merge(rainbow, RainbowGen=1, GenerationRate=50000, FactoryActive=1, energy=12345)
+    s.call("save")
+    s.stop()
+    s.start()
+    require(s.integer(rainbow, "RainbowGen") == 1, "Stale fixture did not survive restart")
+    s.sprint(1)
+    repaired = sample()
+    require(repaired == removed and s.integer(rainbow, "FactoryActive") == 0, repaired)
+    require(s.integer(rainbow, "energy") == 12345, "Repair changed stored energy")
+    return dict(before=before, after=after, settled=settled, resumed=resumed,
+                removed=removed, repaired=repaired, retained_fe=12345)
+
+
+def factory_swap(s):
+    """Leave a running factory, then a fuelled generator, retaining only stored FE."""
+    pos = (4, 200, 2)
+    s.machine(pos, "iron", "factory")
+    s.merge(pos, energy=8000)
+    s.replace(pos, 9, "minecraft:raw_iron")
+    s.sprint(10)
+
+    def check(active, rate, energy):
+        state = s.call("block", *pos)["state"]
+        found = [s.integer(pos, key) for key in ("FactoryActive", "GenerationRate", "energy")]
+        require(found == [active, rate, energy], (state, found))
+        require(("lit=true" if active or rate else "lit=false") in state, state)
+        return found
+
+    require(s.integer(pos, "FactoryActive") == 1 and s.integer(pos, "energy") == 7750,
+            "Expected a paid factory operation")
+    s.interact(pos, "ironfurnaces:augment_generator")
+    s.sprint(1)
+    s.expect_slot(pos, 5, "ironfurnaces:augment_generator", 1)
+    require(s.integer(pos, "FactoryActive") == 0, "Old factory still active")
+    s.replace(pos, 6, "minecraft:coal")
+    s.sprint(2)
+    generator = check(0, 40, 7830)
+    s.command("item replace block 4 200 2 container.5 with minecraft:air")
+    s.sprint(1)
+    furnace = check(0, 0, 7830)
+    s.sprint(320)
+    require(check(0, 0, 7830) == furnace, "Removed generator restarted")
+    s.expect_slot(pos, 2, "minecraft:iron_ingot", 0)
+    return dict(fields=["FactoryActive", "GenerationRate", "energy"], factory_fe=7750,
+                generator=generator, furnace=furnace, guard_ticks=320)
+
+
 def rainbow_network(s):
-    owner=s.owner()
-    for index,tier in enumerate(("copper","iron","silver","gold","diamond","emerald","crystal","obsidian","netherite")):
-        pos=(index,200,10)
-        s.machine(pos,tier,"generator")
-        s.merge(pos,Owner=owner)
-        s.replace(pos,6,"minecraft:coal",64)
-    rainbow,heater=(12,200,10),(13,200,10)
-    s.machine(rainbow,"million","generator")
-    s.merge(rainbow,Owner=owner,Side5=2)
-    s.setblock(heater,"minecraft:air")
-    s.setblock(heater,"ironfurnaces:heater")
+    rainbow, heater = running_rainbow(s)
     s.sprint(10)
     require(s.integer(rainbow,"RainbowGen")==1,"Complete owned network did not activate rainbow output")
     energy=s.integer(heater,"energy")
@@ -898,12 +1015,25 @@ def rainbow_network(s):
 def modes_and_skins(s):
     pos=(4,200,2)
     s.machine(pos)
-    s.interact(pos,"ironfurnaces:augment_smoking")
-    s.sprint(1)
-    require("type=1" in s.call("block",*pos)["state"],"Smoking augment did not select smoker model")
-    s.interact(pos,"ironfurnaces:augment_factory")
-    s.sprint(1)
-    require("type=1" in s.call("block",*pos)["state"],"Factory mode replaced recipe-mode model")
+    models = {}
+    for slot, name in ((3, "smoking"), (5, "factory")):
+        item = f"ironfurnaces:augment_{name}"
+        s.interact(pos, item)
+        s.expect_slot(pos, slot, item, 1)
+        s.sprint(1)
+        tick = s.numeric("time query gametime")
+        state = s.call("block", *pos)["state"]
+        models[name] = {"initial": state}
+        # The rendered client may receive the block change after the tick
+        # counter. Wait only for the view, without advancing the simulation.
+        for _ in range(10):
+            if "type=1" in state:
+                break
+            s.call("wait", 2)
+            state = s.call("block", *pos)["state"]
+        require(s.numeric("time query gametime") == tick, "Model check advanced the world")
+        require("type=1" in state, (name, state, s.slots(pos)[3:6]))
+        models[name]["settled"] = state
     for item,skin in [("item_spooky",1),("item_xmas",2)]:
         s.interact(pos,f"ironfurnaces:{item}")
         s.sprint(1)
@@ -913,11 +1043,12 @@ def modes_and_skins(s):
     require("jovial=0" in s.call("block",*pos)["state"],"Skin reset did not restore tier artwork")
     s.expect_slot(pos,3,"ironfurnaces:augment_smoking",1)
     s.expect_slot(pos,5,"ironfurnaces:augment_factory",1)
-    return {"recipe_model":"smoking","factory_mode":"preserves recipe model","seasonal_skins":"applied and reset"}
+    return {"recipe_model":"smoking","factory_mode":"preserves recipe model",
+            "seasonal_skins":"applied and reset","models":models}
 
 
 CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
-       "factory_lanes":factory_lanes,"factory_safety":factory_safety,
+       "factory_lanes":factory_lanes,"factory_safety":factory_safety, "factory_mixed_split":factory_mixed_split,
        "factory_tier_batches":factory_tier_batches,"factory_recipe_modes":factory_recipe_modes,
        "generator_economics":generator_economics,"power_reload":power_reload,
        "factory_reservation_restart":factory_reservation_restart,
@@ -927,7 +1058,8 @@ CASES={"migration":migration,"vanilla_upgrade":vanilla_upgrade,
        "factory_hopper_pattern":factory_hopper_pattern,
        "hopper_routes":hopper_routes,"redstone":redstone,"wireless":wireless,
        "wireless_unloaded":wireless_unloaded,
-       "rainbow_network":rainbow_network,"modes_skins":modes_and_skins,"copy_reload":copy_and_reload}
+       "rainbow_network":rainbow_network,"generator_swap":generator_swap,"factory_swap":factory_swap,
+       "modes_skins":modes_and_skins,"copy_reload":copy_and_reload}
 
 
 def main():

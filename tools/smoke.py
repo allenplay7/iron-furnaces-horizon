@@ -26,6 +26,17 @@ def require(condition, detail):
         raise AssertionError(detail)
 
 
+def create_scratch(path, run, resources):
+    """Reserve an optional, empty directory outside both the run and its inputs."""
+    if path is None:
+        return
+    path = path.resolve()
+    for other in (run.resolve(), resources.resolve()):
+        require(not path.is_relative_to(other) and not other.is_relative_to(path),
+                "Keep scratch space separate from the run and prepared resources")
+    path.mkdir(parents=True, exist_ok=False)
+
+
 def numeric_reply(command, reply):
     # Match the actual 26.3 en_us messages, not any final integer: an error
     # can contain a coordinate or NBT slot index that is not a query result.
@@ -181,16 +192,18 @@ class Session:
             self.endpoint.unlink()
         args = [str(self.args.game), "--resources", str(self.args.resources),
                 "--game-dir", str(self.game_dir), "--control-socket", str(self.endpoint),
-                "--dev-mod", str(self.args.content), "--world", WORLD, "--seed", "5",
+                "--world", WORLD, "--seed", "5",
                 "--creative", "--name", "FurnaceTest", "--no-pause",
                 "--render-distance", "2", "--timeout-seconds", "1200"]
+        if not getattr(self.args, "installed_pack", None):
+            args.extend(["--dev-mod", str(self.args.content)])
         if not self.args.windowed:
             args.append("--headless")
         elif self.args.offscreen:
             args.append("--offscreen")
         with (self.run / f"client-{self.generation}.log").open("w",encoding="utf-8") as log:
             self.process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, **self.options)
-        deadline = time.monotonic()+180
+        deadline = time.monotonic() + getattr(self.args, "startup_timeout", 180)
         while not self.endpoint.is_file():
             if self.process.poll() is not None:
                 # Report fixed categories only; never print the raw client log in CI.
@@ -214,7 +227,8 @@ class Session:
             if time.monotonic() >= deadline:
                 raise TimeoutError("Game did not create control endpoint")
             time.sleep(.1)
-        self.call("wait-ready", 60, timeout=65)
+        ready_timeout = getattr(self.args, "startup_timeout", 60)
+        self.call("wait-ready", ready_timeout, timeout=ready_timeout + 5)
         state = self.call("state")
         require(state.get("world") == WORLD, state)
         self.command("tick freeze")
@@ -592,18 +606,25 @@ CASES={"timings":timings,"economics":economics,"augments":augments,"upgrades":up
        "menu":menu,"hoppers":hoppers,"blocked":blocked,"batch_capacity":batch_capacity,
        "remainders":remainders,"augment_swap":augment_swap,"persistence":persistence}
 
-def main():
+def main(prepare=None, *, partner=False, installed=False, session_class=Session):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--game",type=Path,required=True)
     p.add_argument("--ctl",type=Path,required=True)
     p.add_argument("--resources",type=Path,required=True)
-    p.add_argument("--content",type=Path,default=ROOT/".build/migration-v3/mod")
+    if not installed:
+        p.add_argument("--content",type=Path,default=ROOT/".build/migration-v3/mod")
     p.add_argument("--run-dir",type=Path,required=True)
     p.add_argument("--windowed",action="store_true",help="Start a rendered game; required for menu clicks")
     p.add_argument("--offscreen",action="store_true",help="Render without a visible window (requires --windowed)")
     p.add_argument("--keep-going",action="store_true",help="Record failures and try the remaining independent cases")
     p.add_argument("--only",default=",".join(CASES))
+    if partner:
+        p.add_argument("--partner", type=Path, required=True)
+    if installed:
+        p.add_argument("--installed-pack", type=Path, required=True)
     args=p.parse_args()
+    if installed:
+        args.content = args.game.parent / "horizon-native-mods" / "ironfurnaces_foundry"
     if args.offscreen and not args.windowed:
         p.error("--offscreen requires --windowed")
     for name in ("game","ctl","resources","content"):
@@ -612,8 +633,10 @@ def main():
     if args.run_dir.resolve().is_relative_to(args.resources): p.error("run directory must be outside resources")
     selected=args.only.split(",")
     if not all(name in CASES for name in selected): p.error("unknown case in --only")
-    session=Session(args)
+    session=session_class(args)
     try:
+        if prepare:
+            prepare(session)
         session.start()
         for name in selected:
             if name=="menu" and not args.windowed:
